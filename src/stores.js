@@ -1,15 +1,14 @@
 // Gestione supermercati, percorsi reparti, colori e copia configurazione
 import { state } from "./state.js";
-import { HEX_CHROMATIC_ROWS, HEX_GRAY_ROWS, SVG_CHK, SVG_CIRCLED_PLUS, SVG_FILTER_CLEAR, SVG_X, TRASH_OFFICE, infoBtn } from "./data.js";
+import { HEX_CHROMATIC_ROWS, HEX_GRAY_ROWS, SVG_CIRCLED_PLUS, SVG_FILTER_CLEAR, TRASH_OFFICE, infoBtn } from "./data.js";
 import { $, autoTextColor, esc, norm, normHex6, now, storeChipHtml, storeHasColors, uuid } from "./calculations.js";
 import { allCategoriesSorted, allStoresSorted, getAll, getOne, putOne, setDefaultStore, settings, txDone } from "./storage.js";
-import { bindSwipeDelete, closeModal, confirmDialog, customDropdown, forceUppercaseInput, infoPop, modal, selectAllOnFocus, showToast, showUndoToast, singleFilterHtml, swipeWrap, updateSingleFilterUI, wireCustomDropdown, wireSingleFilter } from "./ui.js";
+import { bindSwipeDelete, closeModal, confirmDialog, customDropdown, forceUppercaseInput, infoPop, modal, releaseModalKeyboard, selectAllOnFocus, showToast, showUndoToast, singleFilterHtml, swipeWrap, updateSingleFilterUI, wireCustomDropdown, wireSingleFilter } from "./ui.js";
 import { openNewCategoryWindow } from "./categories.js";
 import { countArchivedReceiptsForStore, deleteStaleTombstonesInTx, findOrphanStoreMatch, prepareFrozenReceiptsForStoreDelete, promptArchiveRelink, unifyOrphanStoreIdsInTx } from "./archive.js";
 
 export function openStoreForm() {
   const ssPromise = allStoresSorted();
-  let confirmed = "";
   const setStatus = (msg, type = "") => {
     const el = $("#storeNameStatus");
     if (!el) return;
@@ -73,7 +72,7 @@ export function openStoreForm() {
   };
   modal(
     "Nuovo supermercato",
-    `<div class="field" style="margin-bottom:28px"><div class="label-row"><label for="storeName">Nome <span class="label-hint">(max 20 caratteri)</span></label><span class="field-status" id="storeNameStatus" aria-live="polite"></span></div><div class="name-box"><input id="storeName" type="text" maxlength="20" autocomplete="off" autocapitalize="characters"><button type="button" class="name-no" id="storeNameNew" aria-label="Annulla" title="Annulla">${SVG_X}</button><button type="button" class="name-ok" id="storeNameOk" aria-label="Conferma nome" title="Conferma nome">${SVG_CHK}</button></div><div class="store-name-tip">In caso di pi\xF9 punti vendita appartenenti alla stessa catena, \xE8 consigliabile inserire anche la localit\xE0 (es. NOMECATENA LOCALITA').</div></div>`,
+    `<div class="field" style="margin-bottom:28px"><div class="label-row"><label for="storeName">Nome <span class="label-hint">(max 20 caratteri)</span></label><span class="field-status" id="storeNameStatus" aria-live="polite"></span></div><div class="name-box"><input id="storeName" type="text" maxlength="20" enterkeyhint="done" autocomplete="off" autocapitalize="characters"></div><div class="store-name-tip">In caso di pi\xF9 punti vendita appartenenti alla stessa catena, \xE8 consigliabile inserire anche la localit\xE0 (es. NOMECATENA LOCALITA').</div></div>`,
     [
       { label: "Annulla", class: "btn-plain", action: () => closeModal(false) },
       { label: "Configura", class: "btn-primary", action: async () => {
@@ -88,40 +87,20 @@ export function openStoreForm() {
       } }
     ],
     { closeButton: false, alignTop: true, backdropClose: false, themed: true, onClose: async () => {
-      if (confirmed && !(await getAll("stores")).some((x) => x.nameNormalized === norm(confirmed))) {
-        const { relinked } = await create(confirmed);
-        showToast(relinked ? "Supermercato aggiunto e ricollegato allo storico" : "Supermercato aggiunto");
-      }
       await renderStores();
     } }
   );
-  forceUppercaseInput($("#storeName"));
-  const nb = $("#storeName").closest(".name-box"), updNb = () => {
-    const v = $("#storeName").value.trim();
-    nb.classList.toggle("dirty", !!v && v !== confirmed);
-  };
-  $("#storeNameOk").addEventListener("click", async () => {
-    const name = await check();
-    if (name) {
-      confirmed = name;
-      $("#storeName").blur();
-      updNb();
+  const storeNameInp = $("#storeName");
+  forceUppercaseInput(storeNameInp);
+  storeNameInp.addEventListener("input", () => setStatus(""));
+  storeNameInp.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.keyCode === 13) {
+      e.preventDefault();
+      storeNameInp.blur();
+      releaseModalKeyboard();
     }
   });
-  $("#storeName").addEventListener("input", () => {
-    confirmed = "";
-    setStatus("");
-    updNb();
-  });
-  $("#storeNameNew").addEventListener("mousedown", (e) => e.preventDefault());
-  $("#storeNameNew").addEventListener("click", () => {
-    $("#storeName").value = "";
-    confirmed = "";
-    setStatus("");
-    updNb();
-    $("#storeName").blur();
-  });
-  $("#storeName")?.focus({ preventScroll: true });
+  storeNameInp?.focus({ preventScroll: true });
 }
 
 export async function renderStores() {
@@ -754,7 +733,7 @@ export async function openManageCategories(storeId) {
   };
   const showManageModal = async (savedScroll = null) => {
     const st = await settings(), allStores = await allStoresSorted();
-    const body = `<div class="store-name-sticky"><div class="field" style="margin:0 0 6px"><label for="storeNameInput">Nome <span class="label-hint">(max 20 caratteri)</span></label></div><div class="name-copy-row"><div class="field" style="flex:1;min-width:0;margin:0"><div class="name-box"><input id="storeNameInput" type="text" maxlength="20" value="${esc(s.name)}" autocomplete="off" autocapitalize="characters"><button type="button" class="name-no" id="storeNameNo" aria-label="Annulla modifica nome" title="Ripristina il nome precedente">${SVG_X}</button><button type="button" class="name-ok" id="storeNameOk" aria-label="Conferma nome" title="Conferma nome">${SVG_CHK}</button></div></div><button type="button" class="btn btn-secondary copy-icon-btn store-color-icon-btn" id="storeColorBtn" aria-label="Personalizza colori supermercato" title="Colori supermercato">${colorSvg}</button></div></div>
+    const body = `<div class="store-name-sticky"><div class="field" style="margin:0 0 6px"><label for="storeNameInput">Nome <span class="label-hint">(max 20 caratteri)</span></label></div><div class="name-copy-row"><div class="field" style="flex:1;min-width:0;margin:0"><div class="name-box"><input id="storeNameInput" type="text" maxlength="20" enterkeyhint="done" value="${esc(s.name)}" autocomplete="off" autocapitalize="characters"></div></div><button type="button" class="btn btn-secondary copy-icon-btn store-color-icon-btn" id="storeColorBtn" aria-label="Personalizza colori supermercato" title="Colori supermercato">${colorSvg}</button></div></div>
     <div id="manageCategoryContent"></div>`;
     modal("Configurazione supermercato", body, [], { closeButton: true, backdropClose: false, alignTop: true, themed: true, onClose: () => {
       if (state.page === "stores") renderStores();
@@ -764,7 +743,7 @@ export async function openManageCategories(storeId) {
       h.querySelector("h2").insertAdjacentHTML("beforeend", infoBtn);
       h.insertAdjacentHTML("afterend", '<div class="info-pop" hidden>Personalizza i colori di identificazione del supermercato, aggiungi i reparti che utilizzi e trascinali per ordinarli secondo il tuo percorso di spesa.</div>');
     }
-    const nameIn = $("#storeNameInput"), nbox = nameIn.closest(".name-box");
+    const nameIn = $("#storeNameInput");
     forceUppercaseInput(nameIn);
     const syncNamePreview = () => {
       const hasColors = storeHasColors(s);
@@ -784,47 +763,50 @@ export async function openManageCategories(storeId) {
       const prevScroll = getManageScroll();
       openStoreColorModal(nameIn.value.trim() || s.name, prevScroll);
     });
-    const updName = () => {
-      nbox.classList.toggle("dirty", nameIn.value.trim() !== s.name);
-    };
-    nameIn.addEventListener("input", updName);
-    nameIn.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        $("#storeNameOk").click();
-      }
-    });
-    $("#storeNameOk").addEventListener("click", async () => {
+    let skipNextBlur = false;
+    const saveStoreName = async () => {
       const name = nameIn.value.trim().toLocaleUpperCase("it");
       nameIn.value = name;
-      if (!name) {
-        showToast("Inserisci il nome del supermercato.");
-        return;
-      }
-      if (name.length > 20) {
-        showToast("Il nome del supermercato pu\xF2 contenere al massimo 20 caratteri.");
-        return;
-      }
-      if (name === s.name) {
-        nameIn.blur();
-        return;
-      }
-      if ((await getAll("stores")).some((x) => x.id !== storeId && x.nameNormalized === norm(name))) {
-        showToast("Esiste gi\xE0 un supermercato con questo nome.");
+      if (name === s.name) return;
+      const err = !name
+        ? "Inserisci il nome del supermercato."
+        : name.length > 20
+          ? "Il nome del supermercato pu\xF2 contenere al massimo 20 caratteri."
+          : (await getAll("stores")).some((x) => x.id !== storeId && x.nameNormalized === norm(name))
+            ? "Esiste gi\xE0 un supermercato con questo nome."
+            : "";
+      if (err) {
+        showToast(err);
+        nameIn.value = s.name;
         return;
       }
       s.name = name;
       s.nameNormalized = norm(name);
       s.updatedAt = now();
       await putOne("stores", s);
-      nameIn.blur();
-      updName();
       showToast("Nome aggiornato");
+    };
+    nameIn.addEventListener("blur", () => {
+      if (skipNextBlur) {
+        skipNextBlur = false;
+        return;
+      }
+      saveStoreName();
     });
-    $("#storeNameNo").addEventListener("click", () => {
-      nameIn.value = s.name;
-      updName();
-      nameIn.blur();
+    nameIn.addEventListener("keydown", async (e) => {
+      if (e.key === "Enter" || e.keyCode === 13) {
+        e.preventDefault();
+        skipNextBlur = true;
+        await saveStoreName();
+        nameIn.blur();
+        releaseModalKeyboard();
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        skipNextBlur = true;
+        nameIn.value = s.name;
+        nameIn.blur();
+        releaseModalKeyboard();
+      }
     });
     paint(savedScroll);
     if (savedScroll && (savedScroll.m > 0 || savedScroll.b > 0)) {

@@ -93,20 +93,23 @@ export function filterBySearch(list, rawQuery, getLabel) {
 
 export function applyDropdownSearch(container, rows, rawQuery, getLabel, opts = {}) {
   const q = searchNorm(rawQuery);
+  const keepFirst = opts.keepFirst;
   const keepLast = opts.keepLast;
   const anchor = opts.insertBefore || null;
   let vis = 0;
   const items = rows.map((row, idx) => {
     if (row.dataset.origIdx === undefined) row.dataset.origIdx = String(idx);
     const origIdx = Number(row.dataset.origIdx);
-    const pinnedLast = !!(keepLast && keepLast(row));
-    const rank = pinnedLast ? 99 : searchRank(getLabel(row), q);
-    const hide = !!q && !pinnedLast && rank < 0;
+    const pinnedFirst = !!(keepFirst && keepFirst(row));
+    const pinnedLast = !pinnedFirst && !!(keepLast && keepLast(row));
+    const rank = pinnedFirst ? -1 : (pinnedLast ? 99 : searchRank(getLabel(row), q));
+    const hide = !!q && !pinnedFirst && !pinnedLast && rank < 0;
     row.hidden = hide;
-    if (!hide && !pinnedLast) vis++;
-    return { row, rank: q ? rank : 0, origIdx, pinnedLast };
+    if (!hide && !pinnedFirst && !pinnedLast) vis++;
+    const pinOrder = q ? (pinnedFirst ? -1 : (pinnedLast ? 1 : 0)) : (pinnedLast ? 1 : 0);
+    return { row, rank: q ? rank : 0, origIdx, pinOrder };
   });
-  items.sort((a, b) => (a.pinnedLast - b.pinnedLast) || (a.rank - b.rank) || (a.origIdx - b.origIdx));
+  items.sort((a, b) => (a.pinOrder - b.pinOrder) || (a.rank - b.rank) || (a.origIdx - b.origIdx));
   items.forEach(({ row }) => container.insertBefore(row, anchor));
   return vis;
 }

@@ -2414,6 +2414,60 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
   .receipt-adj-compact .receipt-adj-submit{min-width:86px;padding:0 10px;font-size:13px}
 }
 
+/* v. 1.87 */
+/* Finestra Modifica assegnazioni: riquadro articolo 3D cliccabile verso Dettagli articolo, azione "Salva e metti nel carrello" e separatore Altri supermercati */
+.modal.modal-themed:has(.assign-editor){--m-pt:14px;--m-px:14px;--m-pb:calc(14px + env(safe-area-inset-bottom));min-height:0}
+.modal:has(.assign-editor) .modal-header{margin:0 0 8px}
+.assign-editor{gap:10px}
+.assign-product-card.assign-product-card-3d{width:100%;padding:8px 12px;font-family:inherit;text-align:left;cursor:pointer;appearance:none;-webkit-appearance:none;background:linear-gradient(180deg,#ffffff 0%,#f0f5fa 100%);border:1.5px solid #b8cfe3;box-shadow:inset 0 1px 0 #ffffff,0 3px 0 #a8bfd4,0 5px 10px rgba(20,54,82,.12);transition:transform .08s ease,box-shadow .08s ease,background .12s ease}
+.assign-product-card.assign-product-card-3d:active{transform:translateY(2px);background:linear-gradient(180deg,#f5f9fd 0%,#e3eef8 100%);box-shadow:inset 0 1px 2px rgba(20,54,82,.10),0 1px 0 #a8bfd4,0 2px 5px rgba(20,54,82,.08)}
+.assign-qty-row{padding:6px 11px}
+.custom-dropdown-divider{padding:6px 11px 4px;margin-top:3px;border-top:1px dashed #c7d9ea;background:#f4f8fc;color:#526e8a;font-size:11px;font-weight:800;letter-spacing:.35px;text-transform:uppercase;line-height:1.2;user-select:none;pointer-events:none}
+.modal:has(.assign-editor) .modal-actions:has(.assign-cart-save-btn){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 8px;margin-top:10px;padding-top:2px}
+.modal:has(.assign-editor) .modal-actions:has(.assign-cart-save-btn) .assign-cart-save-btn{grid-column:1 / -1;width:100%;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.modal:has(.assign-editor) .modal-actions:has(.assign-cart-save-btn) .btn{width:100%;min-width:0}
+.assign-cart-save-btn .assign-cart-ico{width:19px;height:19px;flex:0 0 19px;display:block}
+/* Riquadro unificato "Supermercati e prezzi" compattato in Modifica assegnazioni */
+.assign-pricing-card{overflow:visible}
+.assign-pricing-head{display:flex;align-items:center;gap:8px;padding:6px 11px;background:#f4f8fc;border-bottom:1px solid #d9e6f2;border-radius:12px 12px 0 0}
+.assign-pricing-head .product-stores-icon{width:24px;height:24px;flex:0 0 24px;border-radius:7px}
+.assign-pricing-head .product-stores-icon svg{width:14px;height:14px}
+.assign-pricing-head .product-stores-title{font-size:13.5px;line-height:1.15}
+.assign-pricing-card .assign-store-field{margin:0!important;padding:6px 11px 7px;border-bottom:1px solid #e1ebe6}
+.assign-pricing-card .assign-store-field .custom-dropdown-trigger{min-height:36px;padding:5px 11px}
+.assign-pricing-card .assign-discount-row{padding:6px 11px!important}
+.assign-pricing-card .assign-discount-row .name-box input{min-height:35px;height:35px;padding-top:4px;padding-bottom:4px}
+.assign-pricing-card #quickManualBox{padding-bottom:3px!important}
+.assign-pricing-card .assign-free-offer-row{padding:2px 11px 6px}
+.assign-pricing-card .assign-total-row{padding:8px 11px;border-radius:0 0 12px 12px}
+@media(max-height:700px){
+  .modal.modal-themed:has(.assign-editor){--m-pt:11px;--m-pb:calc(11px + env(safe-area-inset-bottom))}
+  .modal:has(.assign-editor) .modal-header{margin:0 0 6px}
+  .modal.modal-themed:has(.assign-editor):has(.assign-cart-save-btn) .assign-editor,.assign-editor{gap:8px}
+  .assign-pricing-head{padding:5px 10px;gap:7px}
+  .assign-pricing-head .product-stores-icon{width:22px;height:22px;flex:0 0 22px;border-radius:6px}
+  .assign-pricing-head .product-stores-icon svg{width:13px;height:13px}
+  .assign-pricing-card .assign-store-field{padding:5px 10px 6px}
+  .assign-pricing-card .assign-discount-row{padding:5px 10px!important}
+  .assign-pricing-card .assign-free-offer-row{padding:1px 10px 5px}
+  .assign-pricing-card .assign-total-row{padding:7px 10px}
+  .modal:has(.assign-editor) .modal-actions:has(.assign-cart-save-btn){margin-top:8px;gap:6px 8px}
+  .modal:has(.assign-editor) .modal-actions:has(.assign-cart-save-btn) .btn{min-height:40px;padding-top:8px;padding-bottom:8px}
+}
+@media(max-width:360px){
+  .modal:has(.assign-editor) .modal-actions:has(.assign-cart-save-btn) .btn{padding-left:8px;padding-right:8px;font-size:14px}
+}
+/* Standard Mobile Pulito: campi di testo e numerici a piena larghezza senza icone interne Annulla/Conferma */
+.name-box.dirty input,.archive-meta-card .name-box.dirty input[type=text]{padding-right:12px}
+.manual-amount-box .name-box.editing input,.product-editor .store-price-row .name-box.editing .price-input{padding-left:8px!important;padding-right:8px!important;text-align:right!important}
+.assign-qty-row .qty-row .name-box.editing input#quickQty,.new-prod-qty-row .qty-row.new-prod-qty-ctrl .name-box.editing input#addNewProdQty{padding-left:8px!important;padding-right:8px!important;text-align:center!important}
+.prod-net-row .prod-net-qty-ctrl .prod-qty-box.editing input#prodPackQty,.prod-qty-box.editing input#prodPackQty,.prod-pieces-box.editing input#prodPackPieces{padding-left:10px!important;padding-right:10px!important;text-align:right!important}
+.brand-ghost{padding:10px 12px}
+/* Schermata Lista: riquadri articolo sempre su 3 righe (2a riga: Marca a sx, prezzo unitario €/[um] in corsivo a dx) */
+.shopping-list-row .item-mid-row{display:flex;align-items:baseline;justify-content:space-between;gap:8px;width:100%;min-width:0}
+.shopping-list-row .item-mid-row .row-brand{flex:1;min-width:0;min-height:15.4px}
+.shopping-list-row .item-mid-row .row-unit-price{flex:0 0 auto;margin-left:auto;font-size:12.5px;font-weight:400;font-style:italic;line-height:1.18;color:var(--muted);white-space:nowrap;text-align:right}
+
 
 
 

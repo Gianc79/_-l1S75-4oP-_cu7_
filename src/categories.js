@@ -1,9 +1,9 @@
 // Gestione reparti (categorie) e associazione articoli
 import { state } from "./state.js";
-import { SVG_CHK, SVG_CIRCLED_PLUS, SVG_X, TRASH_OFFICE, infoBtn } from "./data.js";
+import { SVG_CIRCLED_PLUS, TRASH_OFFICE, infoBtn } from "./data.js";
 import { $, displayUnit, esc, filterBySearch, norm, now, productDisplayParts, productSearchText, uuid } from "./calculations.js";
 import { allCategoriesSorted, allProductsSorted, categoryMap, getAll, getOne, putOne, txDone } from "./storage.js";
-import { attachSearchClear, bindSwipeDelete, closeModal, confirmDialog, decorateInput, forceUppercaseInput, infoPop, modal, releaseModalKeyboard, showToast, showUndoToast, swipeWrap, updateNav } from "./ui.js";
+import { attachSearchClear, bindSwipeDelete, closeModal, confirmDialog, forceUppercaseInput, infoPop, modal, releaseModalKeyboard, showToast, showUndoToast, swipeWrap, updateNav } from "./ui.js";
 import { openProductForm } from "./products.js";
 import { countArchivedReceiptsForCategory, deleteStaleTombstonesInTx, findOrphanCategoryMatch, prepareFrozenReceiptsForCategoryDelete, promptArchiveRelink, unifyOrphanCategoryIdsInTx } from "./archive.js";
 
@@ -149,36 +149,30 @@ export function openNewCategoryWindow(onClose, opts = {}) {
     el.textContent = msg;
     el.className = "field-status" + (type === "info" ? " is-info" : type === "error" ? " is-error" : "");
   };
-  let dec;
   const add = async () => {
     const name = input().value.trim().toLocaleUpperCase("it");
     if (!name) {
       setStatus("");
       showToast("Inserisci il nome del reparto.");
-      input().classList.remove("caret-hidden");
       input().focus();
       return;
     }
     if (name.length > 25) {
       setStatus("Massimo 25 caratteri.", "error");
-      input().classList.remove("caret-hidden");
       input().focus();
       return;
     }
     if ((await getAll("categories")).some((x) => x.nameNormalized === norm(name))) {
       setStatus("Reparto gi\xE0 presente.", "error");
-      input().classList.remove("caret-hidden");
       input().focus();
       return;
     }
     const { relinked } = await createCategoryRecord(name);
     input().value = "";
-    if (dec) dec.setInitial("");
-    input().classList.remove("caret-hidden");
     input().focus();
     setStatus(relinked ? "Reparto aggiunto e ricollegato allo storico." : "Nuovo reparto aggiunto.", "info");
   };
-  modal("Nuovo reparto", '<div class="field" style="margin-bottom:28px"><div class="label-row"><label for="categoryName">Nome <span class="label-hint">(max 25 caratteri)</span></label><span class="field-status" id="catNameStatus" aria-live="polite"></span></div><input id="categoryName" type="text" maxlength="25" placeholder="Es. SALUMI" autocomplete="off" autocapitalize="characters"></div>', [
+  modal("Nuovo reparto", '<div class="field" style="margin-bottom:28px"><div class="label-row"><label for="categoryName">Nome <span class="label-hint">(max 25 caratteri)</span></label><span class="field-status" id="catNameStatus" aria-live="polite"></span></div><input id="categoryName" type="text" maxlength="25" enterkeyhint="done" placeholder="Es. SALUMI" autocomplete="off" autocapitalize="characters"></div>', [
     { label: "Chiudi", class: "btn-plain", action: () => {
       if (keepModalOnClose) {
         state.currentModal = null;
@@ -192,7 +186,6 @@ export function openNewCategoryWindow(onClose, opts = {}) {
     { label: "Aggiungi", class: "btn-primary", action: add }
   ], { closeButton: false, backdropClose: false, alignTop: true, themed: true, keepModalOnClose, onClose });
   forceUppercaseInput(input());
-  dec = decorateInput(input(), { initial: "", keepFocus: true, onNo: () => setStatus("") });
   input().addEventListener("input", () => setStatus(""));
   $("#modalRoot").querySelectorAll("[data-modal-action]").forEach((b) => {
     b.addEventListener("mousedown", (e) => e.preventDefault());
@@ -201,9 +194,10 @@ export function openNewCategoryWindow(onClose, opts = {}) {
     }
   });
   input().addEventListener("keydown", (e) => {
-    if (e.key === "Enter") {
+    if (e.key === "Enter" || e.keyCode === 13) {
       e.preventDefault();
       input().blur();
+      releaseModalKeyboard();
     }
   });
   setTimeout(() => input()?.focus(), 80);
@@ -268,62 +262,51 @@ export async function openCategoryForm(id, keep = false) {
   if (!c) return;
   const all = (await allProductsSorted()).filter((p) => p.categoryId === id);
   const addProdIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3.5" width="13.5" height="15.5" rx="3" fill="#2d6ea9"/><path d="M6 7.5h7.5M6 11h5" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round"/><circle cx="17.2" cy="17.2" r="5.2" fill="#159447" stroke="#ffffff" stroke-width="1.3"/><path d="M17.2 14.5v5.4M14.5 17.2h5.4" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/></svg>';
-  const body = `<div class="field"><label for="categoryName">Nome <span class="label-hint">(max 25 caratteri)</span></label><div class="name-box"><input id="categoryName" type="text" maxlength="25" value="${esc(c.name)}" placeholder="Es. SALUMI" autocomplete="off" autocapitalize="characters"><button type="button" class="name-no" id="categoryNameNo" aria-label="Ripristina il nome precedente" title="Ripristina il nome precedente">${SVG_X}</button><button type="button" class="name-ok" id="categoryNameOk" aria-label="Conferma nome" title="Conferma nome">${SVG_CHK}</button></div></div><div class="field" style="margin-bottom:8px"><div class="label-row"><label>Articoli in questo reparto <span class="count" id="catMembersCount"></span></label><button type="button" class="create-product-btn-square cat-add-product-btn" id="catAddProduct" aria-label="Aggiungi articolo" title="Aggiungi articolo">${addProdIcon}</button></div></div><div class="field"><input id="catMembersSearch" type="search" class="search-input" maxlength="25" placeholder="Cerca articolo o marca..." aria-label="Cerca articolo o marca" autocomplete="off"></div><div id="catMembers"></div>`;
+  const body = `<div class="field"><label for="categoryName">Nome <span class="label-hint">(max 25 caratteri)</span></label><div class="name-box"><input id="categoryName" type="text" maxlength="25" enterkeyhint="done" value="${esc(c.name)}" placeholder="Es. SALUMI" autocomplete="off" autocapitalize="characters"></div></div><div class="field" style="margin-bottom:8px"><div class="label-row"><label>Articoli in questo reparto <span class="count" id="catMembersCount"></span></label><button type="button" class="create-product-btn-square cat-add-product-btn" id="catAddProduct" aria-label="Aggiungi articolo" title="Aggiungi articolo">${addProdIcon}</button></div></div><div class="field"><input id="catMembersSearch" type="search" class="search-input" maxlength="25" placeholder="Cerca articolo o marca..." aria-label="Cerca articolo o marca" autocomplete="off"></div><div id="catMembers"></div>`;
   modal("Dettagli reparto", body, [], { closeButton: true, backdropClose: false, alignTop: true, themed: true, onClose: async () => {
     await renderCategories();
     window.scrollTo(0, state.catScrollY);
   } });
-  const input = $("#categoryName"), box = input.closest(".name-box"), undo = $("#categoryNameNo"), okBtn = $("#categoryNameOk");
+  const input = $("#categoryName");
   forceUppercaseInput(input);
-  const showEditIcons = () => box.classList.add("dirty");
+  let skipNextBlur = false;
   const save = async () => {
     const name = input.value.trim().toLocaleUpperCase("it");
     input.value = name;
-    if (name === c.name) {
-      box.classList.remove("dirty");
-      return;
-    }
+    if (name === c.name) return;
     const err = !name ? "Inserisci il nome del reparto." : name.length > 25 ? "Il nome del reparto pu\xF2 contenere al massimo 25 caratteri." : (await getAll("categories")).some((x) => x.id !== id && x.nameNormalized === norm(name)) ? "Esiste gi\xE0 un reparto con questo nome." : "";
     if (err) {
       showToast(err);
       input.value = c.name;
-      box.classList.remove("dirty");
       return;
     }
     c.name = name;
     c.nameNormalized = norm(name);
     c.updatedAt = now();
     await putOne("categories", c);
-    box.classList.remove("dirty");
     showToast("Nome aggiornato");
   };
-  input.addEventListener("focus", showEditIcons);
-  input.addEventListener("click", showEditIcons);
-  input.addEventListener("input", showEditIcons);
   input.addEventListener("blur", () => {
-    if (box.classList.contains("dirty")) save();
+    if (skipNextBlur) {
+      skipNextBlur = false;
+      return;
+    }
+    save();
   });
-  input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") {
+  input.addEventListener("keydown", async (e) => {
+    if (e.key === "Enter" || e.keyCode === 13) {
       e.preventDefault();
-      okBtn.click();
+      skipNextBlur = true;
+      await save();
+      input.blur();
+      releaseModalKeyboard();
     } else if (e.key === "Escape") {
       e.preventDefault();
-      undo.click();
+      skipNextBlur = true;
+      input.value = c.name;
+      input.blur();
+      releaseModalKeyboard();
     }
-  });
-  undo.addEventListener("mousedown", (e) => e.preventDefault());
-  okBtn.addEventListener("mousedown", (e) => e.preventDefault());
-  okBtn.addEventListener("click", async () => {
-    await save();
-    input.blur();
-    releaseModalKeyboard();
-  });
-  undo.addEventListener("click", () => {
-    input.value = c.name;
-    box.classList.remove("dirty");
-    input.blur();
-    releaseModalKeyboard();
   });
   const list = $("#catMembers"), ms = $("#catMembersSearch");
   ms.value = (state.catDetailQuery || "").slice(0, 25);

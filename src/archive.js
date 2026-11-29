@@ -1617,9 +1617,7 @@ export async function openArchiveCurrentListModal() {
         </div>
         <div class="archive-note-input-row">
           <div class="name-box">
-            <input id="archiveNoteInput" type="text" maxlength="20" autocomplete="off">
-            <button type="button" class="name-no" id="archiveNoteNo" aria-label="Annulla" title="Annulla">${SVG_X}</button>
-            <button type="button" class="name-ok" id="archiveNoteOk" aria-label="Conferma nome" title="Conferma nome">${SVG_CHK}</button>
+            <input id="archiveNoteInput" type="text" maxlength="20" enterkeyhint="done" autocomplete="off">
           </div>
           <div class="archive-cal-btn" id="archiveCalBtn" title="Scegli data spesa">
             ${CALENDAR_ICON_SVG}
@@ -1933,50 +1931,38 @@ export async function openArchiveCurrentListModal() {
   });
 
   const noteInp = $("#archiveNoteInput");
-  const noteBox = noteInp?.closest(".name-box");
   let confirmedNoteVal = "";
   const clearNoteMissing = () => {
     if (!noteInp) return;
     noteInp.classList.remove("invalid", "is-missing");
     noteInp.placeholder = "";
   };
-  const syncNoteDirty = () => {
-    if (!noteInp || !noteBox) return;
-    noteBox.classList.toggle("dirty", noteInp.value !== confirmedNoteVal);
-  };
-  if (noteInp && noteBox) {
+  if (noteInp) {
+    noteInp.addEventListener("focus", () => {
+      confirmedNoteVal = noteInp.value;
+    });
     noteInp.addEventListener("input", () => {
       if (noteInp.value.length > 20) noteInp.value = noteInp.value.slice(0, 20);
       if (noteInp.value.trim()) clearNoteMissing();
-      syncNoteDirty();
     });
-    $("#archiveNoteNo")?.addEventListener("mousedown", (e) => e.preventDefault());
-    $("#archiveNoteNo")?.addEventListener("click", () => {
-      noteInp.value = confirmedNoteVal;
-      if (noteInp.value.trim()) clearNoteMissing();
-      syncNoteDirty();
-      noteInp.blur();
-      releaseModalKeyboard();
-    });
-    $("#archiveNoteOk")?.addEventListener("mousedown", (e) => e.preventDefault());
-    const confirmArchiveNote = () => {
+    const commitArchiveNote = (fromBlur = false) => {
       confirmedNoteVal = noteInp.value.trim().slice(0, 20);
       noteInp.value = confirmedNoteVal;
       if (confirmedNoteVal) clearNoteMissing();
-      syncNoteDirty();
-      noteInp.blur();
-      releaseModalKeyboard();
+      if (!fromBlur) {
+        noteInp.blur();
+        releaseModalKeyboard();
+      }
     };
-    $("#archiveNoteOk")?.addEventListener("click", confirmArchiveNote);
+    noteInp.addEventListener("blur", () => commitArchiveNote(true));
     noteInp.addEventListener("keydown", (e) => {
       if (e.key === "Enter" || e.keyCode === 13) {
         e.preventDefault();
-        confirmArchiveNote();
+        commitArchiveNote(false);
       } else if (e.key === "Escape") {
         e.preventDefault();
         noteInp.value = confirmedNoteVal;
         if (noteInp.value.trim()) clearNoteMissing();
-        syncNoteDirty();
         noteInp.blur();
         releaseModalKeyboard();
       }
@@ -2156,9 +2142,7 @@ export async function openReceiptDetailWindow(receiptId, archiveOpts = {}, detai
           <span class="receipt-hero-date">${dt}</span>
         </div>
         <div class="name-box receipt-hero-note-box">
-          <input id="receiptNoteInput" type="text" maxlength="20" value="${esc(currentReceipt.note || "")}" placeholder="Nome spesa" autocomplete="off" aria-label="Nome spesa">
-          <button type="button" class="name-no" id="receiptNoteNo" aria-label="Annulla" title="Annulla">${SVG_X}</button>
-          <button type="button" class="name-ok" id="receiptNoteOk" aria-label="Conferma nome" title="Conferma nome">${SVG_CHK}</button>
+          <input id="receiptNoteInput" type="text" maxlength="20" enterkeyhint="done" value="${esc(currentReceipt.note || "")}" placeholder="Nome spesa" autocomplete="off" aria-label="Nome spesa">
         </div>
       </div>
     </div>
@@ -2186,8 +2170,6 @@ export async function openReceiptDetailWindow(receiptId, archiveOpts = {}, detai
             <span class="receipt-adj-sign ${adjType === "deduct" ? "is-deduct" : "is-add"}" id="adjSignIndicator" aria-hidden="true">${adjType === "deduct" ? "\u2212" : "+"}</span>
             <div class="name-box receipt-adj-amt-box is-disabled">
               <input type="text" inputmode="decimal" enterkeyhint="done" id="adjAmountInput" maxlength="7" placeholder="0,00" autocomplete="off" translate="no" spellcheck="false" aria-label="Importo in euro" disabled readonly tabindex="-1" aria-disabled="true">
-              <button type="button" class="name-no" id="adjAmountNo" aria-label="Annulla" title="Annulla">${SVG_X}</button>
-              <button type="button" class="name-ok" id="adjAmountOk" aria-label="Conferma importo" title="Conferma importo">${SVG_CHK}</button>
             </div>
             <span class="receipt-adj-eur">\u20AC</span>
           </div>
@@ -2265,26 +2247,13 @@ export async function openReceiptDetailWindow(receiptId, archiveOpts = {}, detai
     ro.observe(heroStickyEl);
   }
   const noteInp = $("#receiptNoteInput");
-  const noteBox = noteInp?.closest(".name-box");
   let savedNoteVal = currentReceipt.note || "";
-  const syncReceiptNoteDirty = () => {
-    if (!noteInp || !noteBox) return;
-    noteBox.classList.toggle("dirty", noteInp.value !== savedNoteVal);
-  };
-  if (noteInp && noteBox) {
+  if (noteInp) {
+    let skipNextNoteBlur = false;
     noteInp.addEventListener("input", () => {
       if (noteInp.value.length > 20) noteInp.value = noteInp.value.slice(0, 20);
-      syncReceiptNoteDirty();
     });
-    $("#receiptNoteNo")?.addEventListener("mousedown", (e) => e.preventDefault());
-    $("#receiptNoteNo")?.addEventListener("click", () => {
-      noteInp.value = savedNoteVal;
-      syncReceiptNoteDirty();
-      noteInp.blur();
-      releaseModalKeyboard();
-    });
-    $("#receiptNoteOk")?.addEventListener("mousedown", (e) => e.preventDefault());
-    const saveReceiptNote = async () => {
+    const saveReceiptNote = async (closeKb = false) => {
       const nextNote = noteInp.value.trim().slice(0, 20);
       noteInp.value = nextNote;
       if (nextNote !== savedNoteVal) {
@@ -2293,19 +2262,27 @@ export async function openReceiptDetailWindow(receiptId, archiveOpts = {}, detai
         savedNoteVal = nextNote;
         showToast("Nome spesa aggiornato");
       }
-      syncReceiptNoteDirty();
-      noteInp.blur();
-      releaseModalKeyboard();
+      if (closeKb) {
+        noteInp.blur();
+        releaseModalKeyboard();
+      }
     };
-    $("#receiptNoteOk")?.addEventListener("click", saveReceiptNote);
-    noteInp.addEventListener("keydown", (e) => {
+    noteInp.addEventListener("blur", () => {
+      if (skipNextNoteBlur) {
+        skipNextNoteBlur = false;
+        return;
+      }
+      saveReceiptNote(false);
+    });
+    noteInp.addEventListener("keydown", async (e) => {
       if (e.key === "Enter" || e.keyCode === 13) {
         e.preventDefault();
-        saveReceiptNote();
+        skipNextNoteBlur = true;
+        await saveReceiptNote(true);
       } else if (e.key === "Escape") {
         e.preventDefault();
+        skipNextNoteBlur = true;
         noteInp.value = savedNoteVal;
-        syncReceiptNoteDirty();
         noteInp.blur();
         releaseModalKeyboard();
       }
@@ -2478,10 +2455,6 @@ export async function openReceiptDetailWindow(receiptId, archiveOpts = {}, detai
   bindAdjRecordsInteractions();
 
   let confirmedAmtVal = "";
-  const syncAmtDirty = () => {
-    if (!amtInp || !amtBox) return;
-    amtBox.classList.toggle("dirty", !amtInp.disabled && amtInp.value !== confirmedAmtVal);
-  };
   const syncAdjAmountEnabled = (clearValue = false) => {
     const enabled = !!selectedPreset;
     if (addAdjBtn) addAdjBtn.disabled = !enabled;
@@ -2503,7 +2476,6 @@ export async function openReceiptDetailWindow(receiptId, archiveOpts = {}, detai
         releaseModalKeyboard();
       }
     }
-    syncAmtDirty();
   };
 
   presetSelect?.addEventListener("change", () => {
@@ -2558,54 +2530,61 @@ export async function openReceiptDetailWindow(receiptId, archiveOpts = {}, detai
 
   if (amtInp && amtBox) {
     selectAllOnFocus(amtInp);
+    let skipNextAmtBlur = false;
     amtInp.addEventListener("focus", () => {
-      if (amtInp.disabled) amtInp.blur();
+      if (amtInp.disabled) {
+        amtInp.blur();
+        return;
+      }
+      confirmedAmtVal = amtInp.value;
     });
     amtInp.addEventListener("input", () => {
       if (amtInp.disabled) return;
       const clean = sanitizeReceiptAmountInput(amtInp.value);
       if (amtInp.value !== clean) amtInp.value = clean;
-      syncAmtDirty();
     });
-    $("#adjAmountNo")?.addEventListener("mousedown", (e) => e.preventDefault());
-    $("#adjAmountNo")?.addEventListener("click", () => {
-      amtInp.value = confirmedAmtVal;
-      syncAmtDirty();
-      amtInp.blur();
-      releaseModalKeyboard();
-    });
-    $("#adjAmountOk")?.addEventListener("mousedown", (e) => e.preventDefault());
-    const confirmAmtInput = () => {
+    const confirmAmtInput = (fromBlur = false) => {
       const raw = amtInp.value.trim();
       if (!raw) {
         confirmedAmtVal = "";
         amtInp.value = "";
-        syncAmtDirty();
-        amtInp.blur();
-        releaseModalKeyboard();
+        if (!fromBlur) {
+          amtInp.blur();
+          releaseModalKeyboard();
+        }
         return;
       }
       const cents = eurosFromInput(raw);
       if (cents === null || Number.isNaN(cents) || cents <= 0 || cents > 999999) {
-        showToast("Inserisci un importo valido maggiore di zero (max 9999,99 \u20AC).");
-        amtInp.focus();
+        if (!fromBlur) {
+          showToast("Inserisci un importo valido maggiore di zero (max 9999,99 \u20AC).");
+          amtInp.focus();
+        }
         return;
       }
       confirmedAmtVal = (cents / 100).toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false });
       amtInp.value = confirmedAmtVal;
-      syncAmtDirty();
-      amtInp.blur();
-      releaseModalKeyboard();
+      if (!fromBlur) {
+        amtInp.blur();
+        releaseModalKeyboard();
+      }
     };
-    $("#adjAmountOk")?.addEventListener("click", confirmAmtInput);
+    amtInp.addEventListener("blur", () => {
+      if (skipNextAmtBlur) {
+        skipNextAmtBlur = false;
+        return;
+      }
+      if (!amtInp.disabled) confirmAmtInput(true);
+    });
     amtInp.addEventListener("keydown", (e) => {
       if (e.key === "Enter" || e.keyCode === 13) {
         e.preventDefault();
-        confirmAmtInput();
+        skipNextAmtBlur = true;
+        confirmAmtInput(false);
       } else if (e.key === "Escape") {
         e.preventDefault();
+        skipNextAmtBlur = true;
         amtInp.value = confirmedAmtVal;
-        syncAmtDirty();
         amtInp.blur();
         releaseModalKeyboard();
       }

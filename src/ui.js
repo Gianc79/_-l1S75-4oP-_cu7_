@@ -548,7 +548,7 @@ export function modal(title, body, buttons = [], opts = {}) {
   if (opts.themed) modalClasses.push("modal-themed");
   if (opts.headerThemed) modalClasses.push("modal-header-themed");
   if (opts.stickyFooter) modalClasses.push("modal-has-sticky-footer");
-  const actionsHtml = buttons.length ? `<div class="modal-actions">${buttons.map((b, i) => `<button type="button" class="btn ${b.class || "btn-secondary"}"${b.id ? ` id="${esc(b.id)}"` : ""}${b.disabled ? " disabled" : ""} data-modal-action="${i}">${esc(b.label)}</button>`).join("")}</div>` : "";
+  const actionsHtml = buttons.length ? `<div class="modal-actions">${buttons.map((b, i) => `<button type="button" class="btn ${b.class || "btn-secondary"}"${b.id ? ` id="${esc(b.id)}"` : ""}${b.disabled ? " disabled" : ""} data-modal-action="${i}">${b.labelHtml || esc(b.label)}</button>`).join("")}</div>` : "";
   const bodyHtml = opts.stickyFooter ? `<div class="modal-scroll-body">${body}</div>` : body;
   const footerHtml = opts.stickyFooter ? `<div class="modal-sticky-footer">${opts.stickyFooterHtml || ""}${actionsHtml}</div>` : actionsHtml;
   const sectionHtml = `<section class="${modalClasses.join(" ")}" role="dialog" aria-modal="true" aria-label="${esc(title || "Finestra")}" tabindex="-1">${headerHtml}${bodyHtml}${footerHtml}</section>`;
@@ -959,7 +959,6 @@ export function modal(title, body, buttons = [], opts = {}) {
   const scrollTarget = modalEl.querySelector(".modal-scroll-body") || modalEl;
   scrollTarget.addEventListener("scroll", updateScrollTopButton, { passive: true });
   updateScrollTopButton();
-  decorateAuto();
 }
 
 export function decorateInput(inp, opts = {}) {
@@ -1040,12 +1039,7 @@ export function decorateInput(inp, opts = {}) {
   return { upd, setInitial: (v) => { initial = v; upd(); } };
 }
 
-export function decorateAuto() {
-  ["newCatName"].forEach((id) => {
-    const i = document.getElementById(id);
-    if (i && !i.closest(".name-box")) decorateInput(i, { keepFocus: id === "newCatName" });
-  });
-}
+export function decorateAuto() {}
 
 export function attachSearchClear(inp, cb) {
   const box = document.createElement("div");
@@ -1519,9 +1513,10 @@ export function wireSingleFilter(id, { onSelect, searchMaxLength = null, searchU
 }
 
 export function customDropdown(id, selectedId, options, includeNone = true, inline = false, searchable = false) {
-  const choices = (includeNone ? [{ id: "", name: "Nessuno", menuName: "Nessuno", labelHtml: "", menuHtml: "", disabled: false }] : []).concat(options.map((x) => ({ id: x.id, name: x.name, menuName: x.menuName || x.name, labelHtml: x.labelHtml || "", menuHtml: x.menuHtml || "", disabled: !!x.disabled })));
-  const current = choices.find((x) => x.id === (selectedId || "")) || choices[0] || { id: "", name: "Nessuno", menuName: "Nessuno", labelHtml: "", menuHtml: "" };
-  return `<div class="custom-dropdown${inline ? " inline-dd" : ""}" data-custom-dropdown="${esc(id)}"><input type="hidden" id="${esc(id)}" value="${esc(current.id)}"><button type="button" class="custom-dropdown-trigger" id="${esc(id)}Trigger" aria-haspopup="listbox" aria-expanded="false"><span id="${esc(id)}Label"${current.id === "__none__" ? ' class="it"' : ""}>${current.labelHtml || esc(current.name)}</span><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button><div class="custom-dropdown-menu" id="${esc(id)}Menu" role="listbox" hidden>${searchable ? '<div class="dd-search-wrap"><input type="text" class="dd-search" placeholder="Cerca\u2026" autocomplete="off"><button type="button" class="dd-clear" hidden aria-label="Cancella testo">\xD7</button></div>' : ""}${choices.map((x) => `<button type="button" class="custom-dropdown-option ${x.id === current.id ? "selected" : ""}${x.disabled ? " is-disabled" : ""}" role="option" aria-selected="${x.id === current.id ? "true" : "false"}" ${x.disabled ? 'disabled aria-disabled="true"' : ""} data-dropdown-id="${esc(id)}" data-value="${esc(x.id)}" data-label="${esc(x.name)}"${x.labelHtml ? ` data-label-html="${esc(x.labelHtml)}"` : ""}>${x.menuHtml || x.labelHtml || esc(x.menuName || x.name)}</button>`).join("")}</div></div>`;
+  const choices = (includeNone ? [{ id: "", name: "Nessuno", menuName: "Nessuno", labelHtml: "", menuHtml: "", disabled: false, divider: false }] : []).concat(options.map((x) => ({ id: x.id, name: x.name, menuName: x.menuName || x.name, labelHtml: x.labelHtml || "", menuHtml: x.menuHtml || "", disabled: !!x.disabled, divider: !!x.divider })));
+  const selectable = choices.filter((x) => !x.divider);
+  const current = selectable.find((x) => x.id === (selectedId || "")) || selectable[0] || { id: "", name: "Nessuno", menuName: "Nessuno", labelHtml: "", menuHtml: "" };
+  return `<div class="custom-dropdown${inline ? " inline-dd" : ""}" data-custom-dropdown="${esc(id)}"><input type="hidden" id="${esc(id)}" value="${esc(current.id)}"><button type="button" class="custom-dropdown-trigger" id="${esc(id)}Trigger" aria-haspopup="listbox" aria-expanded="false"><span id="${esc(id)}Label"${current.id === "__none__" ? ' class="it"' : ""}>${current.labelHtml || esc(current.name)}</span><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button><div class="custom-dropdown-menu" id="${esc(id)}Menu" role="listbox" hidden>${searchable ? '<div class="dd-search-wrap"><input type="text" class="dd-search" placeholder="Cerca\u2026" autocomplete="off"><button type="button" class="dd-clear" hidden aria-label="Cancella testo">\xD7</button></div>' : ""}${choices.map((x) => x.divider ? `<div class="custom-dropdown-divider" role="presentation">${esc(x.name)}</div>` : `<button type="button" class="custom-dropdown-option ${x.id === current.id ? "selected" : ""}${x.disabled ? " is-disabled" : ""}" role="option" aria-selected="${x.id === current.id ? "true" : "false"}" ${x.disabled ? 'disabled aria-disabled="true"' : ""} data-dropdown-id="${esc(id)}" data-value="${esc(x.id)}" data-label="${esc(x.name)}"${x.labelHtml ? ` data-label-html="${esc(x.labelHtml)}"` : ""}>${x.menuHtml || x.labelHtml || esc(x.menuName || x.name)}</button>`).join("")}</div></div>`;
 }
 
 export function wireCustomDropdown(id) {
@@ -1532,7 +1527,7 @@ export function wireCustomDropdown(id) {
     const runSearch = () => {
       dcl.hidden = !ds0.value;
       const opts = [...mn.querySelectorAll(".custom-dropdown-option")];
-      applyDropdownSearch(mn, opts, ds0.value, (o) => o.dataset.label, { keepLast: (o) => o.dataset.value === "__new__" });
+      applyDropdownSearch(mn, opts, ds0.value, (o) => o.dataset.label, { keepFirst: (o) => o.dataset.value === "__new__" });
     };
     dcl.addEventListener("mousedown", (e) => e.preventDefault());
     dcl.addEventListener("click", () => {

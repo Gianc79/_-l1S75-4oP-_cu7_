@@ -1,6 +1,6 @@
 // Gestione lista della spesa, aggiunta/modifica articoli, importi e sconti
 import { state } from "./state.js";
-import { SVG_CHK, SVG_CIRCLED_PLUS, SVG_CIRCLE_X, SVG_FILTER_CLEAR, SVG_X, TRASH_OFFICE, infoBtn } from "./data.js";
+import { SVG_CIRCLED_PLUS, SVG_CIRCLE_X, SVG_FILTER_CLEAR, TRASH_OFFICE, infoBtn } from "./data.js";
 import { $, displayUnit, esc, eurosFromInput, filterBySearch, fitStoreChipLabels, fmtQtyUnit, money, moneyPerUnit, norm, now, parseQty, productDisplayParts, productSearchText, qtyValid, quantityStepValue, storeChipHtml, storeHasColors, uuid } from "./calculations.js";
 import { activeItems, activeList, allCategoriesSorted, allProductsSorted, allStoresSorted, delOne, getAll, getOne, putOne, replaceItems, settings, snapshotItems, storeIdsForProduct, txDone, visibleListItems } from "./storage.js";
 import { attachSearchClear, bindSwipeDelete, closeModal, confirmDialog, customDropdown, infoPop, modal, releaseModalKeyboard, selectAllOnFocus, showToast, showUndoToast, singleFilterHtml, swipeWrap, updateFloatingAddButton, updateScrollTopButton, updateSingleFilterUI, wireCustomDropdown, wireSingleFilter } from "./ui.js";
@@ -70,8 +70,6 @@ export function wireManualAmount(initialVal = "", initialFreeOffer = false) {
   const manualRow = $("#quickManualBox");
   const freeCb = $("#manualFreeOffer");
   const clearBtn = $("#manualPriceClear");
-  const noBtn = $("#manualPriceNo");
-  const okBtn = $("#manualPriceOk");
 
   const hasPositiveVal = (v) => {
     if (!v) return false;
@@ -182,21 +180,29 @@ export function wireManualAmount(initialVal = "", initialFreeOffer = false) {
     inp.blur();
   });
 
-  const commit = () => {
+  const commit = (fromBlur = false) => {
     const val = inp.value.trim();
     if (!val) {
       savedVal = "";
       inp.value = "";
       syncState(false);
       inp.dispatchEvent(new Event("input"));
-      inp.blur();
-      releaseModalKeyboard();
-      return;
+      if (!fromBlur) {
+        inp.blur();
+        releaseModalKeyboard();
+      }
+      return true;
     }
     const cents = eurosFromInput(val);
     if (Number.isNaN(cents)) {
-      showToast("Importo non valido.");
-      return;
+      if (!fromBlur) {
+        showToast("Importo non valido.");
+        return false;
+      }
+      inp.value = hasPositiveVal(savedVal) ? savedVal : "";
+      syncState(false);
+      inp.dispatchEvent(new Event("input"));
+      return false;
     }
     if (cents <= 0) {
       savedVal = "";
@@ -207,8 +213,11 @@ export function wireManualAmount(initialVal = "", initialFreeOffer = false) {
     }
     syncState(false);
     inp.dispatchEvent(new Event("input"));
-    inp.blur();
-    releaseModalKeyboard();
+    if (!fromBlur) {
+      inp.blur();
+      releaseModalKeyboard();
+    }
+    return true;
   };
 
   const cancel = () => {
@@ -224,22 +233,11 @@ export function wireManualAmount(initialVal = "", initialFreeOffer = false) {
     releaseModalKeyboard();
   };
 
-  noBtn?.addEventListener("mousedown", (e) => e.preventDefault());
-  noBtn?.addEventListener("click", (e) => {
-    e.preventDefault();
-    cancel();
-  });
-  okBtn?.addEventListener("mousedown", (e) => e.preventDefault());
-  okBtn?.addEventListener("click", (e) => {
-    e.preventDefault();
-    commit();
-  });
-
   inp.addEventListener("keydown", (e) => {
     if (e.key === "Enter" || e.keyCode === 13) {
       e.preventDefault();
       e.stopPropagation();
-      commit();
+      commit(false);
     } else if (e.key === "Escape") {
       e.preventDefault();
       cancel();
@@ -248,7 +246,7 @@ export function wireManualAmount(initialVal = "", initialFreeOffer = false) {
 
   inp.addEventListener("blur", () => {
     if (box && box.classList.contains("editing")) {
-      cancel();
+      commit(true);
     }
   });
 }
@@ -256,25 +254,13 @@ export function wireManualAmount(initialVal = "", initialFreeOffer = false) {
 export function wireProductNameEdit(p) {
   const inp = $("#quickProductName");
   if (!inp) return { saveName: async () => true };
-  const box = inp.closest(".name-box");
   let savedName = p.name;
-  const showIcons = () => box?.classList.add("dirty");
-  inp.addEventListener("focus", showIcons);
-  inp.addEventListener("click", showIcons);
-  inp.addEventListener("input", showIcons);
-  $("#quickProductNameNo")?.addEventListener("click", () => {
-    inp.value = savedName;
-    box?.classList.remove("dirty");
-    inp.blur();
-  });
-  inp.addEventListener("blur", () => {
-    if (inp.value.trim() === savedName) box?.classList.remove("dirty");
-  });
+  let skipNextBlur = false;
   const saveName = async () => {
     const val = inp.value.trim();
     if (!val) {
       showToast("Inserisci il nome dell'articolo.");
-      inp.focus();
+      inp.value = savedName;
       return false;
     }
     if (val !== savedName) {
@@ -282,7 +268,7 @@ export function wireProductNameEdit(p) {
       const normVal = norm(val);
       if (allP.some((x) => x.id !== p.id && x.nameNormalized === normVal)) {
         showToast("Articolo gi\xE0 presente.");
-        inp.focus();
+        inp.value = savedName;
         return false;
       }
       p.name = val;
@@ -292,28 +278,39 @@ export function wireProductNameEdit(p) {
       savedName = val;
       showToast("Nome articolo aggiornato");
     }
-    box?.classList.remove("dirty");
-    inp.blur();
     return true;
   };
-  $("#quickProductNameOk")?.addEventListener("click", saveName);
-  inp.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") {
+  inp.addEventListener("blur", () => {
+    if (skipNextBlur) {
+      skipNextBlur = false;
+      return;
+    }
+    saveName();
+  });
+  inp.addEventListener("keydown", async (e) => {
+    if (e.key === "Enter" || e.keyCode === 13) {
       e.preventDefault();
-      saveName();
+      skipNextBlur = true;
+      await saveName();
+      inp.blur();
+      releaseModalKeyboard();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      skipNextBlur = true;
+      inp.value = savedName;
+      inp.blur();
+      releaseModalKeyboard();
     }
   });
   return { saveName };
 }
 
-export function wireListPrice(p, prices) {
+export function wireListPrice(p, prices, initialEditedPrices = null) {
   const inp = $("#listPriceInput");
   const box = inp?.closest(".name-box");
   const clearBtn = $("#listPriceClear");
-  const noBtn = $("#listPriceNo");
-  const okBtn = $("#listPriceOk");
   const storeEl = $("#quickStore");
-  const editedPrices = new Map();
+  const editedPrices = initialEditedPrices instanceof Map ? new Map(initialEditedPrices) : new Map();
   if (!inp || !storeEl) return { editedPrices };
 
   const dbPriceFor = (sid) => {
@@ -377,6 +374,7 @@ export function wireListPrice(p, prices) {
   };
 
   loadForStore(currentSid);
+  for (const [sid, minor] of editedPrices.entries()) updateStoreOptionPrice(sid, minor);
 
   const startEdit = () => {
     if (!currentSid || !box || box.classList.contains("editing")) return;
@@ -476,17 +474,6 @@ export function wireListPrice(p, prices) {
     inp.blur();
     releaseModalKeyboard();
   };
-
-  noBtn?.addEventListener("mousedown", (e) => e.preventDefault());
-  noBtn?.addEventListener("click", (e) => {
-    e.preventDefault();
-    cancel();
-  });
-  okBtn?.addEventListener("mousedown", (e) => e.preventDefault());
-  okBtn?.addEventListener("click", (e) => {
-    e.preventDefault();
-    commit(false);
-  });
 
   inp.addEventListener("keydown", (e) => {
     if (e.key === "Enter" || e.keyCode === 13) {
@@ -749,17 +736,24 @@ export async function renderList() {
         lastStore = storeKey;
       }
       const price = prices.find((x) => x.productId === item.productId && x.storeId === item.storeId);
-      const hasManual = (item.manualUnitPriceMinor !== undefined && item.manualUnitPriceMinor !== null) || (item.manualAmountMinor !== undefined && item.manualAmountMinor !== null);
-      const itemTotalCents = item.manualUnitPriceMinor !== undefined && item.manualUnitPriceMinor !== null
+      const hasManualUnit = item.manualUnitPriceMinor !== undefined && item.manualUnitPriceMinor !== null;
+      const hasManualAmount = item.manualAmountMinor !== undefined && item.manualAmountMinor !== null;
+      const hasManual = hasManualUnit || hasManualAmount;
+      const itemTotalCents = hasManualUnit
         ? Math.round(item.manualUnitPriceMinor * item.quantity)
         : item.manualAmountMinor;
       const hasPrice = hasManual || (!!item.storeId && !!price);
       const priceText = hasManual ? money(itemTotalCents) : (price ? money(Math.round(price.amountMinor * item.quantity)) : "prezzo N/D");
+      const unitPriceMinor = hasManualUnit
+        ? item.manualUnitPriceMinor
+        : (hasManualAmount ? (item.quantity > 0 ? Math.round(item.manualAmountMinor / item.quantity) : null) : (item.storeId && price ? price.amountMinor : null));
       const qtyText = `${fmtQtyUnit(item.quantity, p.unit)} ${esc(displayUnit(p))}`;
       const catHtml = p.categoryId && cMap[p.categoryId] ? esc(catLabel) : `<span class="it">${esc(catLabel)}</span>`;
       const dp = productDisplayParts(p);
-      const brandRow = dp.brand ? `<span class="row-brand">${esc(dp.brand)}</span>` : "";
-      html += swipeWrap(`<div class="list-row shopping-list-row ${item.checked ? "checked" : ""}" data-list-item-id="${item.id}"><div class="item-check"><input type="checkbox" aria-label="Segna ${esc(dp.title)} come acquistato" data-check-item="${item.id}" ${item.checked ? "checked" : ""}></div><button type="button" class="row-button item-body" data-edit-item="${item.id}" aria-label="Modifica ${esc(dp.title)}"><span class="item-top-row"><span class="row-name">${dp.titleHtml}</span><span class="row-qty">${qtyText}</span></span>${brandRow}<span class="item-bottom-row"><span class="row-cat">${catHtml}</span><span class="row-price${hasPrice ? "" : " is-nd"}">${priceText}</span></span></button></div>`, "swipe-shopping");
+      const brandHtml = dp.brand ? `<span class="row-brand">${esc(dp.brand)}</span>` : '<span class="row-brand is-empty" aria-hidden="true">&nbsp;</span>';
+      const unitPriceHtml = unitPriceMinor !== null ? `<span class="row-unit-price">${esc(moneyPerUnit(unitPriceMinor, p))}</span>` : "";
+      const midRow = `<span class="item-mid-row">${brandHtml}${unitPriceHtml}</span>`;
+      html += swipeWrap(`<div class="list-row shopping-list-row ${item.checked ? "checked" : ""}" data-list-item-id="${item.id}"><div class="item-check"><input type="checkbox" aria-label="Segna ${esc(dp.title)} come acquistato" data-check-item="${item.id}" ${item.checked ? "checked" : ""}></div><button type="button" class="row-button item-body" data-edit-item="${item.id}" aria-label="Modifica ${esc(dp.title)}"><span class="item-top-row"><span class="row-name">${dp.titleHtml}</span><span class="row-qty">${qtyText}</span></span>${midRow}<span class="item-bottom-row"><span class="row-cat">${catHtml}</span><span class="row-price${hasPrice ? "" : " is-nd"}">${priceText}</span></span></button></div>`, "swipe-shopping");
     }
     if (lastStore !== "") html += "</div>";
   }
@@ -1005,42 +999,92 @@ export async function addProductToList(productId) {
   await openNewListItemEditor(productId);
 }
 
+const SVG_CART_CHECK = '<svg class="assign-cart-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9.2" cy="20" r="1.4" fill="currentColor" stroke="none"/><circle cx="17.4" cy="20" r="1.4" fill="currentColor" stroke="none"/><path d="M2.5 4h2.6l2.1 10.2a1.4 1.4 0 0 0 1.4 1.1h8.8a1.4 1.4 0 0 0 1.35-1.05L20.5 8h-3.2"/><path d="M10.4 9.3l2.2 2.2 4.6-4.8"/></svg>';
+
+function buildAssignStoreOptions(ss, assoc, prices, p, primaryExtraIds = []) {
+  const primarySet = new Set((assoc || []).concat(primaryExtraIds || []).filter(Boolean));
+  const mapStore = (s) => {
+    const pr = prices.find((x) => x.productId === p.id && x.storeId === s.id);
+    const chip = storeHasColors(s) ? storeChipHtml(s) : "";
+    const nameHtml = chip || `<span class="dd-opt-name">${esc(s.name)}</span>`;
+    const priceHtml = pr ? `<span class="dd-opt-price">${esc(moneyPerUnit(pr.amountMinor, p))}</span>` : "";
+    return { ...s, menuName: pr ? `${s.name} ${moneyPerUnit(pr.amountMinor, p)}` : s.name, labelHtml: nameHtml, menuHtml: pr ? `${nameHtml}${priceHtml}` : nameHtml };
+  };
+  const primary = ss.filter((s) => primarySet.has(s.id)).map(mapStore);
+  const others = ss.filter((s) => !primarySet.has(s.id)).map(mapStore);
+  if (primary.length && others.length) {
+    return primary.concat([{ id: "__divider_other_stores__", name: "Altri supermercati", divider: true }], others);
+  }
+  return primary.concat(others);
+}
+
+function captureAssignDraft(listPriceState) {
+  const sid = $("#quickStore")?.value || null;
+  const editedPrices = listPriceState?.editedPrices ? new Map(listPriceState.editedPrices) : null;
+  if (sid && editedPrices) {
+    const listVal = $("#listPriceInput")?.value.trim() ?? "";
+    const listMinor = eurosFromInput(listVal);
+    if (!Number.isNaN(listMinor)) editedPrices.set(sid, listMinor);
+  }
+  return {
+    qty: $("#quickQty")?.value ?? "",
+    store: sid,
+    manualAmount: $("#manualPriceInput")?.value.trim() ?? "",
+    freeOffer: !!$("#manualFreeOffer")?.checked,
+    editedPrices
+  };
+}
+
+function normalizeDraftQtyForUnit(rawQty, unit) {
+  const q = parseQty(rawQty);
+  if (qtyValid(q, unit)) return fmtQtyUnit(q, unit);
+  if (Number.isFinite(q) && q > 0) {
+    const adj = unit === "pz" || unit === "pz." ? Math.max(1, Math.round(q)) : q;
+    return fmtQtyUnit(adj, unit);
+  }
+  return fmtQtyUnit(1, unit);
+}
+
 export function assignEditorHtml(p, qtyVal, curStore, available, listPriceMinor, initialManualVal, initialFreeOffer = false) {
   const unit = displayUnit(p);
   const dp = productDisplayParts(p);
   const brandRow = dp.brand ? `<span class="assign-product-brand">${esc(dp.brand)}</span>` : "";
+  const storeIcon = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h18l-2-5H5L3 9Z"/><path d="M5 9v10h14V9M9 19v-6h6v6"/></svg>';
   const initialListVal = listPriceMinor !== null && listPriceMinor !== undefined ? (listPriceMinor / 100).toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false }) : "";
   return `<div class="assign-editor">
-    <div class="assign-product-card">
-      <div class="assign-product-top">
+    <button type="button" class="assign-product-card assign-product-card-3d" id="assignEditProductBtn" aria-label="Modifica dettagli articolo" title="Modifica dettagli articolo">
+      <span class="assign-product-top">
         <span class="assign-product-name">${dp.titleHtml}</span>
         <span class="assign-product-unit">${esc(unit)}</span>
-      </div>
+      </span>
       ${brandRow}
-    </div>
+    </button>
     <div class="assign-qty-row">
       <label for="quickQty">Quantit\xE0<br>[${esc(unit)}]</label>
       <div class="qty-row">
-        <div class="name-box"><input id="quickQty" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" translate="no" spellcheck="false" value="${esc(qtyVal)}"><button type="button" class="name-no" id="quickQtyNo" aria-label="Annulla" title="Annulla">${SVG_X}</button><button type="button" class="name-ok" id="quickQtyOk" aria-label="Conferma" title="Conferma">${SVG_CHK}</button></div>
+        <div class="name-box"><input id="quickQty" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" translate="no" spellcheck="false" value="${esc(qtyVal)}"></div>
         <button type="button" id="qtyMinus" aria-label="Diminuisci quantit\xE0">\u2212</button>
         <button type="button" id="qtyPlus" aria-label="Aumenta quantit\xE0">\uFF0B</button>
       </div>
     </div>
-    <div class="field assign-store-field">
-      <label for="quickStore">Supermercato</label>
-      ${customDropdown("quickStore", curStore, available, true, true)}
-    </div>
     <div class="assign-pricing-card">
+      <div class="assign-pricing-head">
+        <span class="product-stores-icon" aria-hidden="true">${storeIcon}</span>
+        <span class="product-stores-title">Supermercati e prezzi</span>
+      </div>
+      <div class="field assign-store-field">
+        ${customDropdown("quickStore", curStore, available, true, true)}
+      </div>
       <div class="inline-note manual-amount-box assign-discount-row assign-list-row" id="quickListPriceBox">
         <label for="listPriceInput"><strong>Prezzo Unit.<br>di LISTINO</strong></label>
         <div class="manual-input-wrap">
-          <div class="name-box"><input id="listPriceInput" type="text" inputmode="decimal" enterkeyhint="done" maxlength="6" placeholder="${curStore ? "0,00" : "N/D"}" autocomplete="off" translate="no" spellcheck="false" value="${esc(initialListVal)}"${curStore ? "" : " disabled"}><button type="button" class="name-no" id="listPriceNo" aria-label="Annulla" title="Annulla">${SVG_X}</button><button type="button" class="name-ok" id="listPriceOk" aria-label="Conferma" title="Conferma">${SVG_CHK}</button></div><span class="price-eur">&euro;/${esc(unit)}</span>
+          <div class="name-box"><input id="listPriceInput" type="text" inputmode="decimal" enterkeyhint="done" maxlength="6" placeholder="${curStore ? "0,00" : "N/D"}" autocomplete="off" translate="no" spellcheck="false" value="${esc(initialListVal)}"${curStore ? "" : " disabled"}></div><span class="price-eur">&euro;/${esc(unit)}</span>
         </div>
       </div>
       <div class="inline-note manual-amount-box assign-discount-row${initialFreeOffer ? " is-free-disabled" : ""}" id="quickManualBox"${initialFreeOffer ? " inert" : ""}>
         <label for="manualPriceInput"><strong>Prezzo Unit.<br>SCONTATO</strong></label>
         <div class="manual-input-wrap">
-          <div class="name-box"><button type="button" class="manual-price-clear" id="manualPriceClear" aria-label="Cancella prezzo scontato" title="Cancella prezzo scontato" hidden>${SVG_CIRCLE_X}</button><input id="manualPriceInput" type="text" inputmode="decimal" enterkeyhint="done" maxlength="8" placeholder="0,00" autocomplete="off" translate="no" spellcheck="false" value="${esc(initialManualVal)}"${initialFreeOffer ? ' disabled readonly tabindex="-1" aria-disabled="true"' : ""}><button type="button" class="name-no" id="manualPriceNo" aria-label="Annulla" title="Annulla">${SVG_X}</button><button type="button" class="name-ok" id="manualPriceOk" aria-label="Conferma" title="Conferma">${SVG_CHK}</button></div><span class="price-eur">&euro;/${esc(unit)}</span>
+          <div class="name-box"><button type="button" class="manual-price-clear" id="manualPriceClear" aria-label="Cancella prezzo scontato" title="Cancella prezzo scontato" hidden>${SVG_CIRCLE_X}</button><input id="manualPriceInput" type="text" inputmode="decimal" enterkeyhint="done" maxlength="8" placeholder="0,00" autocomplete="off" translate="no" spellcheck="false" value="${esc(initialManualVal)}"${initialFreeOffer ? ' disabled readonly tabindex="-1" aria-disabled="true"' : ""}></div><span class="price-eur">&euro;/${esc(unit)}</span>
         </div>
       </div>
       <div class="assign-free-offer-row">
@@ -1060,19 +1104,13 @@ export async function openNewListItemEditor(productId, ov = null) {
   if (st.defaultStoreId) initialStore = st.defaultStoreId;
   else if (ids.length === 1) initialStore = ids[0];
   if (ov) initialStore = ov.store || null;
-  const available = ss.filter((s) => ids.includes(s.id) || s.id === st.defaultStoreId || ov && s.id === ov.store).map((s) => {
-    const pr = prices.find((x) => x.productId === p.id && x.storeId === s.id);
-    const chip = storeHasColors(s) ? storeChipHtml(s) : "";
-    const nameHtml = chip || `<span class="dd-opt-name">${esc(s.name)}</span>`;
-    const priceHtml = pr ? `<span class="dd-opt-price">${esc(moneyPerUnit(pr.amountMinor, p))}</span>` : "";
-    return { ...s, menuName: pr ? `${s.name} ${moneyPerUnit(pr.amountMinor, p)}` : s.name, labelHtml: nameHtml, menuHtml: pr ? `${nameHtml}${priceHtml}` : nameHtml };
-  });
+  const available = buildAssignStoreOptions(ss, ids, prices, p, [st.defaultStoreId, ov?.store]);
   const initialFreeOffer = !!(ov && ov.freeOffer);
   const initialManualVal = ov && ov.manualAmount !== undefined ? ov.manualAmount : "";
   const initialPrice = initialStore ? prices.find((x) => x.productId === p.id && x.storeId === initialStore) : null;
   const body = assignEditorHtml(p, ov ? ov.qty : fmtQtyUnit(1, p.unit), initialStore, available, initialPrice ? initialPrice.amountMinor : null, initialManualVal, initialFreeOffer);
   let listPriceState = null;
-  modal("Modifica assegnazioni", body, [{ label: "Annulla", class: "btn-plain", action: () => closeModal() }, { label: "Aggiungi", class: "btn-primary", action: async () => {
+  const commitAdd = async (markChecked) => {
     const q = parseQty($("#quickQty").value);
     if (!qtyValid(q, p.unit)) {
       showToast(p.unit === "pz" || p.unit === "pz." ? "Inserisci una quantit\xE0 intera positiva." : "Inserisci una quantit\xE0 positiva con massimo 3 decimali.");
@@ -1100,22 +1138,57 @@ export async function openNewListItemEditor(productId, ov = null) {
     }
     if (sid && listPriceState) listPriceState.editedPrices.set(sid, listMinor);
     if (listPriceState) await saveEditedListPrices(p.id, listPriceState.editedPrices);
-    await actuallyAddItem(p.id, sid, q, validManMinor !== null ? Math.round(validManMinor * q) : null, validManMinor);
+    await actuallyAddItem(p.id, sid, q, validManMinor !== null ? Math.round(validManMinor * q) : null, validManMinor, markChecked);
     state.currentModal = null;
     state.currentModalKeep = false;
     await openAddItem();
-    showToast("Articolo aggiunto alla lista");
-  } }], { closeButton: false, backdropClose: false, keepModalOnClose: true, onClose: () => openAddItem(), alignTop: true, themed: true });
+    showToast(markChecked ? "Articolo aggiunto e messo nel carrello" : "Articolo aggiunto alla lista");
+  };
+  const buttons = [
+    { label: "Aggiungi e metti nel carrello", labelHtml: `${SVG_CART_CHECK}<span>Aggiungi e metti nel carrello</span>`, class: "btn-primary assign-cart-save-btn", action: () => commitAdd(true) },
+    { label: "Annulla", class: "btn-plain", action: () => closeModal() },
+    { label: "Aggiungi", class: "btn-azure", action: () => commitAdd(false) }
+  ];
+  modal("Modifica assegnazioni", body, buttons, { closeButton: false, backdropClose: false, keepModalOnClose: true, onClose: () => openAddItem(), alignTop: true, themed: true });
   {
     const h = $("#modalRoot .modal-header");
     h.querySelector("h2").insertAdjacentHTML("beforeend", infoBtn);
-    h.insertAdjacentHTML("afterend", '<div class="info-pop" hidden>Qui si possono modificare la quantit\xE0 ed il supermercato dove si acquister\xE0 l\u2019articolo.<br>Inoltre si pu\xF2 aggiornare il Prezzo unitario di LISTINO o inserire quello SCONTATO, relativo a eventuali promozioni in corso.</div>');
+    h.insertAdjacentHTML("afterend", '<div class="info-pop" hidden>Qui si possono modificare la quantit\xE0 ed il supermercato dove si acquister\xE0 l\u2019articolo, aggiornare il Prezzo unitario di LISTINO o inserire quello SCONTATO.<br>Tocca il riquadro dell\u2019articolo in alto per modificarne i dettagli (descrizione, marca, reparto o imballo).</div>');
   }
   wireCustomDropdown("quickStore");
-  listPriceState = wireListPrice(p, prices);
+  listPriceState = wireListPrice(p, prices, ov?.editedPrices || null);
   wireQuickQty(p);
   wireAmount(p, prices);
   wireManualAmount(initialManualVal, initialFreeOffer);
+  $("#assignEditProductBtn")?.addEventListener("click", () => {
+    const draft = captureAssignDraft(listPriceState);
+    openProductForm(p.id, "editor", null, async (res) => {
+      if (!res?.saved) {
+        await openNewListItemEditor(productId, draft);
+        return false;
+      }
+      if (res.saveAsNew && res.product) {
+        const dpNew = productDisplayParts(res.product);
+        const newLabel = [dpNew.title, dpNew.brand].filter(Boolean).join(" ") || res.product.name;
+        const useNew = await confirmDialog(
+          "Usa il nuovo articolo",
+          `Hai creato il nuovo articolo \u00AB<strong>${esc(newLabel)}</strong>\u00BB.<br>Vuoi selezionare questa nuova variante da aggiungere alla lista?`,
+          "Usa il nuovo",
+          { cancelFirst: true, cancelLabel: "Mantieni precedente", confirmClass: "btn-primary", backdropClose: false, keepOnConfirm: true, keepModalOnClose: true }
+        );
+        if (useNew) {
+          await openNewListItemEditor(res.product.id, { ...draft, qty: normalizeDraftQtyForUnit(draft.qty, res.product.unit), editedPrices: null });
+          showToast("Nuovo articolo selezionato");
+          return false;
+        }
+        await openNewListItemEditor(productId, draft);
+        return true;
+      }
+      const nextUnit = res.product?.unit || p.unit;
+      await openNewListItemEditor(productId, { ...draft, qty: normalizeDraftQtyForUnit(draft.qty, nextUnit), editedPrices: null });
+      return true;
+    });
+  });
   fitStoreChipLabels($("#modalRoot"));
 }
 
@@ -1123,8 +1196,6 @@ export function wireQuickQty(p) {
   const inp = $("#quickQty");
   if (!inp) return;
   const box = inp.closest(".name-box");
-  const noBtn = $("#quickQtyNo");
-  const okBtn = $("#quickQtyOk");
   let savedVal = inp.value.trim();
 
   const syncState = (isEditing) => {
@@ -1170,17 +1241,6 @@ export function wireQuickQty(p) {
     releaseModalKeyboard();
   };
 
-  noBtn?.addEventListener("mousedown", (e) => e.preventDefault());
-  noBtn?.addEventListener("click", (e) => {
-    e.preventDefault();
-    cancel();
-  });
-  okBtn?.addEventListener("mousedown", (e) => e.preventDefault());
-  okBtn?.addEventListener("click", (e) => {
-    e.preventDefault();
-    commit(false);
-  });
-
   inp.addEventListener("keydown", (e) => {
     if (e.key === "Enter" || e.keyCode === 13) {
       e.preventDefault();
@@ -1215,13 +1275,13 @@ export function wireQuickQty(p) {
   });
 }
 
-export async function actuallyAddItem(productId, storeId, quantity = 1, manualAmountMinor = null, manualUnitPriceMinor = null) {
+export async function actuallyAddItem(productId, storeId, quantity = 1, manualAmountMinor = null, manualUnitPriceMinor = null, checked = false) {
   const l = await activeList(), items = await activeItems();
   if (items.some((i) => i.productId === productId)) {
     showToast("L\u2019articolo \xE8 gi\xE0 nella lista");
     return;
   }
-  const it = { id: uuid(), listId: l.id, productId, storeId, quantity, manualAmountMinor, manualUnitPriceMinor, checked: false, createdAt: now(), updatedAt: now() };
+  const it = { id: uuid(), listId: l.id, productId, storeId, quantity, manualAmountMinor, manualUnitPriceMinor, checked: !!checked, createdAt: now(), updatedAt: now() };
   await putOne("shoppingListItems", it);
 }
 
@@ -1229,20 +1289,15 @@ export async function openQuickEdit(itemId, ov = null) {
   const item = await getOne("shoppingListItems", itemId), p = item && await getOne("products", item.productId);
   if (!item || !p) return;
   const ss = await allStoresSorted(), assoc = await storeIdsForProduct(p.id), st = await settings(), prices = await getAll("productPrices");
-  const curStore = ov ? ov.store : item.storeId, available = ss.filter((s) => assoc.includes(s.id) || s.id === item.storeId || s.id === st.defaultStoreId || s.id === curStore).map((s) => {
-    const pr = prices.find((x) => x.productId === p.id && x.storeId === s.id);
-    const chip = storeHasColors(s) ? storeChipHtml(s) : "";
-    const nameHtml = chip || `<span class="dd-opt-name">${esc(s.name)}</span>`;
-    const priceHtml = pr ? `<span class="dd-opt-price">${esc(moneyPerUnit(pr.amountMinor, p))}</span>` : "";
-    return { ...s, menuName: pr ? `${s.name} ${moneyPerUnit(pr.amountMinor, p)}` : s.name, labelHtml: nameHtml, menuHtml: pr ? `${nameHtml}${priceHtml}` : nameHtml };
-  });
+  const curStore = ov ? ov.store : item.storeId;
+  const available = buildAssignStoreOptions(ss, assoc, prices, p, [item.storeId, st.defaultStoreId, curStore]);
   const currentPrice = prices.find((x) => x.productId === p.id && x.storeId === curStore);
   const isExistingFree = item.manualUnitPriceMinor === 0 || ((item.manualUnitPriceMinor === null || item.manualUnitPriceMinor === undefined) && item.manualAmountMinor === 0);
   const initialFreeOffer = ov && ov.freeOffer !== undefined ? !!ov.freeOffer : isExistingFree;
   const initialManualVal = ov && ov.manualAmount !== undefined ? ov.manualAmount : (!isExistingFree ? (item.manualUnitPriceMinor !== null && item.manualUnitPriceMinor !== undefined ? (item.manualUnitPriceMinor / 100).toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : (item.manualAmountMinor !== null && item.manualAmountMinor !== undefined ? (item.manualAmountMinor / 100).toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "")) : "");
   const body = assignEditorHtml(p, ov ? ov.qty : fmtQtyUnit(item.quantity, p.unit), curStore, available, currentPrice ? currentPrice.amountMinor : null, initialManualVal, initialFreeOffer);
   let listPriceState = null;
-  modal("Modifica assegnazioni", body, [{ label: "Annulla", class: "btn-plain", action: () => closeModal() }, { label: "Salva modifiche", class: "btn-primary", action: async () => {
+  const commitEdit = async (markChecked) => {
     const q = parseQty($("#quickQty").value);
     if (!qtyValid(q, p.unit)) {
       showToast(p.unit === "pz" || p.unit === "pz." ? "Inserisci una quantit\xE0 intera positiva." : "Inserisci una quantit\xE0 positiva con massimo 3 decimali.");
@@ -1274,20 +1329,91 @@ export async function openQuickEdit(itemId, ov = null) {
     item.storeId = sid;
     item.manualUnitPriceMinor = validManMinor;
     item.manualAmountMinor = validManMinor !== null ? Math.round(validManMinor * q) : null;
+    if (markChecked) item.checked = true;
     item.updatedAt = now();
     await putOne("shoppingListItems", item);
     closeModal();
-    render();
-  } }], { closeButton: false, backdropClose: false, alignTop: true, themed: true });
+    await render();
+    if (markChecked) {
+      await checkCelebration();
+      showToast("Salvato e messo nel carrello");
+    }
+  };
+  const buttons = item.checked
+    ? [
+        { label: "Annulla", class: "btn-plain", action: () => closeModal() },
+        { label: "Salva modifiche", class: "btn-primary", action: () => commitEdit(false) }
+      ]
+    : [
+        { label: "Salva e metti nel carrello", labelHtml: `${SVG_CART_CHECK}<span>Salva e metti nel carrello</span>`, class: "btn-primary assign-cart-save-btn", action: () => commitEdit(true) },
+        { label: "Annulla", class: "btn-plain", action: () => closeModal() },
+        { label: "Salva modifiche", class: "btn-azure", action: () => commitEdit(false) }
+      ];
+  modal("Modifica assegnazioni", body, buttons, { closeButton: false, backdropClose: false, alignTop: true, themed: true });
   {
     const h = $("#modalRoot .modal-header");
     h.querySelector("h2").insertAdjacentHTML("beforeend", infoBtn);
-    h.insertAdjacentHTML("afterend", '<div class="info-pop" hidden>Qui si possono modificare la quantit\xE0 ed il supermercato dove si acquister\xE0 l\u2019articolo.<br>Inoltre si pu\xF2 aggiornare il Prezzo unitario di LISTINO o inserire quello SCONTATO, relativo a eventuali promozioni in corso.</div>');
+    h.insertAdjacentHTML("afterend", '<div class="info-pop" hidden>Qui si possono modificare la quantit\xE0 ed il supermercato dove si acquister\xE0 l\u2019articolo, aggiornare il Prezzo unitario di LISTINO o inserire quello SCONTATO.<br>Tocca il riquadro dell\u2019articolo in alto per modificarne i dettagli (descrizione, marca, reparto o imballo).</div>');
   }
   wireCustomDropdown("quickStore");
-  listPriceState = wireListPrice(p, prices);
+  listPriceState = wireListPrice(p, prices, ov?.editedPrices || null);
   wireQuickQty(p);
   wireAmount(p, prices);
   wireManualAmount(initialManualVal, initialFreeOffer);
+  $("#assignEditProductBtn")?.addEventListener("click", () => {
+    const draft = captureAssignDraft(listPriceState);
+    openProductForm(p.id, "editor", null, async (res) => {
+      if (!res?.saved) {
+        await openQuickEdit(itemId, draft);
+        return false;
+      }
+      if (res.saveAsNew && res.product) {
+        const curItems = await activeItems();
+        const alreadyPresent = curItems.some((i) => i.id !== itemId && i.productId === res.product.id);
+        if (!alreadyPresent) {
+          const dpNew = productDisplayParts(res.product);
+          const newLabel = [dpNew.title, dpNew.brand].filter(Boolean).join(" ") || res.product.name;
+          const replaceInList = await confirmDialog(
+            "Sostituisci nella lista",
+            `Hai creato il nuovo articolo \u00AB<strong>${esc(newLabel)}</strong>\u00BB.<br>Vuoi sostituire l\u2019articolo attuale nella lista della spesa con questa nuova variante?`,
+            "Sostituisci",
+            { cancelFirst: true, cancelLabel: "Mantieni precedente", confirmClass: "btn-primary", backdropClose: false, keepOnConfirm: true, keepModalOnClose: true }
+          );
+          if (replaceInList) {
+            const curItem = await getOne("shoppingListItems", itemId);
+            if (curItem) {
+              curItem.productId = res.product.id;
+              if (res.product.unit === "pz" && !Number.isInteger(curItem.quantity)) {
+                curItem.quantity = Math.max(1, Math.round(curItem.quantity));
+                if (curItem.manualUnitPriceMinor !== undefined && curItem.manualUnitPriceMinor !== null) {
+                  curItem.manualAmountMinor = Math.round(curItem.manualUnitPriceMinor * curItem.quantity);
+                }
+              }
+              curItem.updatedAt = now();
+              await putOne("shoppingListItems", curItem);
+            }
+            if (state.page === "list") {
+              state.listScrollY = window.scrollY;
+              state.restoreListScroll = true;
+              await renderList();
+            }
+            await openQuickEdit(itemId, { ...draft, qty: normalizeDraftQtyForUnit(draft.qty, res.product.unit), editedPrices: null });
+            showToast("Articolo sostituito nella lista");
+            return false;
+          }
+        }
+        await openQuickEdit(itemId, draft);
+        return true;
+      }
+      if (state.page === "list") {
+        state.listScrollY = window.scrollY;
+        state.restoreListScroll = true;
+        await renderList();
+      }
+      const nextUnit = res.product?.unit || p.unit;
+      await openQuickEdit(itemId, { ...draft, qty: normalizeDraftQtyForUnit(draft.qty, nextUnit), editedPrices: null });
+      return true;
+    });
+  });
   fitStoreChipLabels($("#modalRoot"));
 }

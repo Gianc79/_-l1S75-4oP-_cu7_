@@ -3,7 +3,7 @@ import { Capacitor, registerPlugin } from "@capacitor/core";
 import { Directory, Encoding, Filesystem } from "@capacitor/filesystem";
 import { Share } from "@capacitor/share";
 import { state } from "./state.js";
-import { APP_NAME, APP_VERSION, GUIDE_HTML, MAX_SAVED_LISTS, PENCIL_SVG, SVG_CHK, SVG_X, TRASH_OFFICE, infoBtn, stores } from "./data.js";
+import { APP_NAME, APP_VERSION, GUIDE_HTML, MAX_SAVED_LISTS, PENCIL_SVG, TRASH_OFFICE, infoBtn, stores } from "./data.js";
 import { $, canonicalSavedItem, esc, norm, now, uuid } from "./calculations.js";
 import { activeItems, activeList, allData, delOne, getAll, getOne, putOne, replaceItems, settings, snapshotItems, txDone } from "./storage.js";
 import { bindSwipeDelete, closeModal, confirmDialog, modal, releaseModalKeyboard, showToast, showUndoToast, swipeWrap } from "./ui.js";
@@ -72,7 +72,7 @@ export async function openSavedListsWindow(mode) {
   }).join("") || '<div class="empty">Nessuna lista salvata.</div>';
   const limitReached = lists.length >= MAX_SAVED_LISTS;
   const listIcon = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1" fill="currentColor"/><circle cx="4.5" cy="12" r="1" fill="currentColor"/><circle cx="4.5" cy="18" r="1" fill="currentColor"/></svg>';
-  const body = `<div class="saved-lists-sheet">${save ? `<div class="saved-name-card"><div class="field"><label for="savedListName">Nome della lista</label><div class="name-box"><input id="savedListName" type="text" maxlength="20" placeholder="Es. Spesa settimanale" autocomplete="off"><button type="button" class="name-no" id="savedListNameNo" aria-label="Annulla" title="Annulla">${SVG_X}</button><button type="button" class="name-ok" id="savedListNameOk" aria-label="Conferma nome" title="Conferma nome">${SVG_CHK}</button></div></div>${limitReached ? `<div class="inline-note">Limite di ${MAX_SAVED_LISTS} liste salvate raggiunto: puoi sovrascriverne una esistente toccandola o eliminarne una.</div>` : ""}</div>` : ""}<div class="saved-list-section has-section-banner"><div class="saved-list-head list-section-banner"><div class="saved-list-head-left"><span class="saved-list-icon">${listIcon}</span><span class="saved-list-title">Elenco liste</span><span class="title-count-badge">${lists.length}</span>${limitReached ? '<span class="saved-full-badge" aria-label="Elenco liste pieno">FULL</span>' : ""}</div><button type="button" class="header-icon trash-mini" id="delAllSavedBtn" ${lists.length ? "" : "disabled"} aria-label="Elimina tutte le liste salvate" title="Elimina tutte le liste salvate">${TRASH_OFFICE}</button></div><div id="savedListsContainer">${rows}</div></div>${!save && lists.length ? `<label class="check-line saved-load-clear-promos"><input type="checkbox" id="clearPromosOnLoad"> <span>Rimuovi eventuali prezzi SCONTATI</span></label>` : ""}</div>`;
+  const body = `<div class="saved-lists-sheet">${save ? `<div class="saved-name-card"><div class="field"><label for="savedListName">Nome della lista</label><div class="name-box"><input id="savedListName" type="text" maxlength="20" enterkeyhint="done" placeholder="Es. Spesa settimanale" autocomplete="off"></div></div>${limitReached ? `<div class="inline-note">Limite di ${MAX_SAVED_LISTS} liste salvate raggiunto: puoi sovrascriverne una esistente toccandola o eliminarne una.</div>` : ""}</div>` : ""}<div class="saved-list-section has-section-banner"><div class="saved-list-head list-section-banner"><div class="saved-list-head-left"><span class="saved-list-icon">${listIcon}</span><span class="saved-list-title">Elenco liste</span><span class="title-count-badge">${lists.length}</span>${limitReached ? '<span class="saved-full-badge" aria-label="Elenco liste pieno">FULL</span>' : ""}</div><button type="button" class="header-icon trash-mini" id="delAllSavedBtn" ${lists.length ? "" : "disabled"} aria-label="Elimina tutte le liste salvate" title="Elimina tutte le liste salvate">${TRASH_OFFICE}</button></div><div id="savedListsContainer">${rows}</div></div>${!save && lists.length ? `<label class="check-line saved-load-clear-promos"><input type="checkbox" id="clearPromosOnLoad"> <span>Rimuovi eventuali prezzi SCONTATI</span></label>` : ""}</div>`;
   let selId = null;
   const doSave = async () => {
     const name = $("#savedListName").value.trim();
@@ -122,52 +122,17 @@ export async function openSavedListsWindow(mode) {
     hh.insertAdjacentHTML("afterend", `<div class="info-pop" hidden>${infoTxt}</div>`);
   }
   const root = $("#modalRoot");
-  let savedNameConfirmed = "";
   const savedNameInp = $("#savedListName");
-  const savedNameBox = savedNameInp?.closest(".name-box");
-  const updSavedNameBox = () => {
-    if (!savedNameInp || !savedNameBox) return;
-    const v = savedNameInp.value.trim();
-    savedNameBox.classList.toggle("dirty", !!v && v !== savedNameConfirmed);
-  };
-  if (savedNameInp && savedNameBox) {
-    savedNameInp.addEventListener("focus", () => {
-      savedNameConfirmed = "";
-      updSavedNameBox();
+  if (savedNameInp) {
+    savedNameInp.addEventListener("blur", () => {
+      savedNameInp.value = savedNameInp.value.trim();
     });
-    savedNameInp.addEventListener("click", () => {
-      savedNameConfirmed = "";
-      updSavedNameBox();
-    });
-    savedNameInp.addEventListener("input", () => {
-      savedNameConfirmed = "";
-      updSavedNameBox();
-    });
-    $("#savedListNameNo")?.addEventListener("mousedown", (e) => e.preventDefault());
-    $("#savedListNameNo")?.addEventListener("click", () => {
-      savedNameInp.value = "";
-      savedNameConfirmed = "";
-      updSavedNameBox();
-      savedNameInp.blur();
-    });
-    $("#savedListNameOk")?.addEventListener("mousedown", (e) => e.preventDefault());
-    const confirmSavedName = () => {
-      const v = savedNameInp.value.trim();
-      if (!v) {
-        showToast("Inserisci il nome della lista.");
-        savedNameInp.focus();
-        return;
-      }
-      savedNameConfirmed = v;
-      updSavedNameBox();
-      savedNameInp.blur();
-      releaseModalKeyboard();
-    };
-    $("#savedListNameOk")?.addEventListener("click", confirmSavedName);
     savedNameInp.addEventListener("keydown", (e) => {
       if (e.key === "Enter" || e.keyCode === 13) {
         e.preventDefault();
-        confirmSavedName();
+        savedNameInp.value = savedNameInp.value.trim();
+        savedNameInp.blur();
+        releaseModalKeyboard();
       }
     });
   }
@@ -178,8 +143,6 @@ export async function openSavedListsWindow(mode) {
     const l = lists.find((x) => x.id === r.dataset.savedRow);
     if (save) {
       $("#savedListName").value = l.name;
-      savedNameConfirmed = l.name;
-      updSavedNameBox();
     } else {
       selId = l.id;
       root.querySelectorAll("[data-saved-row]").forEach((x) => x.classList.toggle("is-saved-selected", x.dataset.savedRow === selId));
@@ -218,7 +181,7 @@ export async function openSavedListsWindow(mode) {
   });
   root.querySelectorAll("[data-saved-ren]").forEach((b) => b.addEventListener("click", () => {
     const l = lists.find((x) => x.id === b.dataset.savedRen);
-    modal("Rinomina lista", `<div class="field" style="margin-bottom:28px"><label for="savedRenameInput">Nome</label><div class="name-box"><input id="savedRenameInput" type="text" maxlength="20" value="${esc(l.name)}" autocomplete="off"><button type="button" class="name-no" id="savedRenameNo" aria-label="Annulla" title="Annulla">${SVG_X}</button><button type="button" class="name-ok" id="savedRenameOk" aria-label="Conferma nome" title="Conferma nome">${SVG_CHK}</button></div></div>`, [
+    modal("Rinomina lista", `<div class="field" style="margin-bottom:28px"><label for="savedRenameInput">Nome</label><div class="name-box"><input id="savedRenameInput" type="text" maxlength="20" enterkeyhint="done" value="${esc(l.name)}" autocomplete="off"></div></div>`, [
       { label: "Annulla", class: "btn-plain", action: () => closeModal() },
       { label: "OK", class: "btn-primary", action: async () => {
         const name = $("#savedRenameInput").value.trim();
@@ -239,35 +202,17 @@ export async function openSavedListsWindow(mode) {
       } }
     ], { closeButton: false, backdropClose: false, alignTop: true, keepModalOnClose: true, onClose: () => openSavedListsWindow(mode) });
     const renInp = $("#savedRenameInput");
-    const renBox = renInp?.closest(".name-box");
-    const showRenIcons = () => renBox?.classList.add("dirty");
-    if (renInp && renBox) {
-      renInp.addEventListener("focus", showRenIcons);
-      renInp.addEventListener("click", showRenIcons);
-      renInp.addEventListener("input", showRenIcons);
-      $("#savedRenameNo")?.addEventListener("mousedown", (e) => e.preventDefault());
-      $("#savedRenameNo")?.addEventListener("click", () => {
-        renInp.value = l.name;
-        renBox.classList.remove("dirty");
-        renInp.blur();
-      });
-      $("#savedRenameOk")?.addEventListener("mousedown", (e) => e.preventDefault());
-      const confirmRename = () => {
-        const v = renInp.value.trim();
-        if (!v) {
-          showToast("Inserisci il nome della lista.");
-          renInp.focus();
-          return;
-        }
-        renBox.classList.remove("dirty");
-        renInp.blur();
-        releaseModalKeyboard();
-      };
-      $("#savedRenameOk")?.addEventListener("click", confirmRename);
+    if (renInp) {
       renInp.addEventListener("keydown", (e) => {
         if (e.key === "Enter" || e.keyCode === 13) {
           e.preventDefault();
-          confirmRename();
+          renInp.blur();
+          releaseModalKeyboard();
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          renInp.value = l.name;
+          renInp.blur();
+          releaseModalKeyboard();
         }
       });
     }
