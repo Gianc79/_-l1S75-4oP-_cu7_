@@ -1602,3 +1602,178 @@ export function wireCustomDropdown(id) {
 export function deleteIconSvg() {
   return '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="#c62828"/><path d="M8 8l8 8M16 8l-8 8" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg>';
 }
+
+let globalInputUndoBound = false;
+export function initGlobalInputUndo() {
+  if (globalInputUndoBound || typeof document === "undefined") return;
+  globalInputUndoBound = true;
+
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "input-undo-x";
+  btn.setAttribute("aria-label", "Annulla modifica");
+  btn.setAttribute("title", "Annulla modifica");
+  btn.tabIndex = -1;
+  btn.hidden = true;
+  btn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>';
+  document.body.appendChild(btn);
+
+  let activeInput = null;
+  let initialValue = "";
+  let rafId = 0;
+
+  const isUndoEligible = (el) => {
+    if (!el || el.tagName !== "INPUT") return false;
+    if (el.disabled || el.readOnly) return false;
+    const type = (el.getAttribute("type") || "text").toLowerCase();
+    if (type !== "text" && type !== "number") return false;
+    if (
+      el.classList.contains("search-input") ||
+      el.classList.contains("dd-search") ||
+      el.classList.contains("receipt-adj-edit-input") ||
+      el.id === "cpInR" || el.id === "cpInG" || el.id === "cpInB"
+    ) return false;
+    if (el.offsetWidth < 52) return false;
+    return true;
+  };
+
+  const hideUndoBtn = () => {
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+    if (activeInput) activeInput.classList.remove("has-undo-x");
+    activeInput = null;
+    initialValue = "";
+    btn.hidden = true;
+  };
+
+  const positionUndoBtn = () => {
+    rafId = 0;
+    if (!activeInput || !activeInput.isConnected || document.activeElement !== activeInput) {
+      hideUndoBtn();
+      return;
+    }
+    if (activeInput.value === initialValue) {
+      activeInput.classList.remove("has-undo-x");
+      btn.hidden = true;
+      return;
+    }
+    const rect = activeInput.getBoundingClientRect();
+    if (rect.width < 52 || rect.height < 18) {
+      btn.hidden = true;
+      return;
+    }
+    let topLimit = 0;
+    let bottomLimit = window.innerHeight;
+    let leftLimit = 0;
+    let rightLimit = window.innerWidth;
+    const inModal = !!activeInput.closest(".modal");
+    if (!inModal) {
+      const tb = document.querySelector(".topbar");
+      if (tb) topLimit = Math.max(topLimit, tb.getBoundingClientRect().bottom);
+      const bn = document.querySelector(".bottom-nav");
+      if (bn) bottomLimit = Math.min(bottomLimit, bn.getBoundingClientRect().top);
+    }
+    let cur = activeInput.parentElement;
+    while (cur && cur !== document.body) {
+      const ovY = getComputedStyle(cur).overflowY;
+      if (ovY === "auto" || ovY === "scroll" || ovY === "hidden" || ovY === "clip") {
+        const cr = cur.getBoundingClientRect();
+        topLimit = Math.max(topLimit, cr.top);
+        bottomLimit = Math.min(bottomLimit, cr.bottom);
+        leftLimit = Math.max(leftLimit, cr.left);
+        rightLimit = Math.min(rightLimit, cr.right);
+      }
+      cur = cur.parentElement;
+    }
+    const cy = rect.top + rect.height / 2;
+    if (cy < topLimit + 4 || cy > bottomLimit - 4 || rect.right < leftLimit + 10 || rect.left > rightLimit - 10) {
+      btn.hidden = true;
+      return;
+    }
+    activeInput.classList.add("has-undo-x");
+    const btnSize = 22;
+    const insetRight = Math.min(6, Math.max(3, Math.round((rect.height - btnSize) / 2)));
+    btn.style.left = `${Math.round(rect.right - btnSize - insetRight)}px`;
+    btn.style.top = `${Math.round(rect.top + (rect.height - btnSize) / 2)}px`;
+    btn.hidden = false;
+  };
+
+  const schedulePosition = () => {
+    if (!activeInput || btn.hidden && activeInput.value === initialValue) return;
+    if (rafId) return;
+    rafId = requestAnimationFrame(positionUndoBtn);
+  };
+
+  const syncUndoBtn = () => {
+    if (!activeInput || !activeInput.isConnected) {
+      hideUndoBtn();
+      return;
+    }
+    if (activeInput.value !== initialValue) {
+      positionUndoBtn();
+    } else {
+      activeInput.classList.remove("has-undo-x");
+      btn.hidden = true;
+    }
+  };
+
+  const triggerUndo = () => {
+    const inp = activeInput;
+    const orig = initialValue;
+    hideUndoBtn();
+    if (!inp || !inp.isConnected) return;
+    inp.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    if (inp.isConnected && inp.value !== orig) {
+      inp.value = orig;
+      if (document.activeElement === inp) inp.blur();
+      inp.dispatchEvent(new Event("input", { bubbles: true }));
+    } else if (document.activeElement === inp) {
+      inp.blur();
+    }
+    releaseModalKeyboard();
+  };
+
+  btn.addEventListener("pointerdown", (e) => {
+    if (e.cancelable) e.preventDefault();
+    e.stopPropagation();
+    triggerUndo();
+  });
+  btn.addEventListener("mousedown", (e) => {
+    if (e.cancelable) e.preventDefault();
+    e.stopPropagation();
+    if (!window.PointerEvent) triggerUndo();
+  });
+  btn.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+  });
+
+  document.addEventListener("focusin", (e) => {
+    const el = e.target;
+    if (activeInput && activeInput !== el) hideUndoBtn();
+    if (!isUndoEligible(el)) return;
+    activeInput = el;
+    initialValue = el.value;
+    btn.hidden = true;
+  });
+
+  document.addEventListener("input", (e) => {
+    if (!activeInput || e.target !== activeInput) return;
+    syncUndoBtn();
+  });
+
+  document.addEventListener("focusout", (e) => {
+    if (!activeInput || e.target !== activeInput) return;
+    hideUndoBtn();
+  });
+
+  document.addEventListener("scroll", schedulePosition, { capture: true, passive: true });
+  window.addEventListener("resize", schedulePosition, { passive: true });
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", schedulePosition, { passive: true });
+    window.visualViewport.addEventListener("scroll", schedulePosition, { passive: true });
+  }
+}
+

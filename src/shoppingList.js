@@ -6,7 +6,7 @@ import { activeItems, activeList, allCategoriesSorted, allProductsSorted, allSto
 import { attachSearchClear, bindSwipeDelete, closeModal, confirmDialog, customDropdown, infoPop, modal, releaseModalKeyboard, selectAllOnFocus, showToast, showUndoToast, singleFilterHtml, swipeWrap, updateFloatingAddButton, updateScrollTopButton, updateSingleFilterUI, wireCustomDropdown, wireSingleFilter } from "./ui.js";
 import { currentSavedListId, isSavedListModified, listItemsForSave, openSavedListsWindow, saveListAs } from "./history.js";
 import { openArchiveCurrentListModal, openArchiveWindow } from "./archive.js";
-import { openProductForm } from "./products.js";
+import { commitProductPayload, openProductForm } from "./products.js";
 import { render } from "./router.js";
 
 export async function removeItemWithUndo(id) {
@@ -1045,6 +1045,20 @@ function normalizeDraftQtyForUnit(rawQty, unit) {
   return fmtQtyUnit(1, unit);
 }
 
+function applyPendingProductView(dbProduct, dbAssoc, dbPrices, pendingSave) {
+  if (!pendingSave?.product) return { p: dbProduct, assoc: dbAssoc, prices: dbPrices };
+  const p = pendingSave.product;
+  const assoc = Array.isArray(pendingSave.selectedStores) ? pendingSave.selectedStores : dbAssoc;
+  const pendingPriceRows = (pendingSave.priceRecords || []).map((pr) => ({
+    id: `__pending_price__:${p.id}:${pr.storeId}`,
+    productId: p.id,
+    storeId: pr.storeId,
+    amountMinor: pr.amountMinor
+  }));
+  const prices = dbPrices.filter((x) => x.productId !== p.id).concat(pendingPriceRows);
+  return { p, assoc, prices };
+}
+
 export function assignEditorHtml(p, qtyVal, curStore, available, listPriceMinor, initialManualVal, initialFreeOffer = false) {
   const unit = displayUnit(p);
   const dp = productDisplayParts(p);
@@ -1096,9 +1110,12 @@ export function assignEditorHtml(p, qtyVal, curStore, available, listPriceMinor,
 }
 
 export async function openNewListItemEditor(productId, ov = null) {
-  const p = await getOne("products", productId);
-  if (!p) return;
-  const ss = await allStoresSorted(), assoc = await storeIdsForProduct(p.id), st = await settings(), prices = await getAll("productPrices");
+  const dbProduct = await getOne("products", productId);
+  if (!dbProduct) return;
+  const ss = await allStoresSorted(), dbAssoc = await storeIdsForProduct(dbProduct.id), st = await settings(), dbPrices = await getAll("productPrices");
+  const pendingSave = ov?.pendingProductSave || null;
+  const pendingExtraSaves = Array.isArray(ov?.pendingExtraSaves) ? ov.pendingExtraSaves : [];
+  const { p, assoc, prices } = applyPendingProductView(dbProduct, dbAssoc, dbPrices, pendingSave);
   let initialStore = null;
   const ids = assoc;
   if (st.defaultStoreId) initialStore = st.defaultStoreId;
@@ -1136,9 +1153,17 @@ export async function openNewListItemEditor(productId, ov = null) {
       }
       validManMinor = manMinor !== null && manMinor > 0 ? manMinor : null;
     }
+    for (const extra of pendingExtraSaves) {
+      await commitProductPayload(extra);
+    }
+    let finalProductId = p.id;
+    if (pendingSave) {
+      const committed = await commitProductPayload(pendingSave);
+      if (committed?.id) finalProductId = committed.id;
+    }
     if (sid && listPriceState) listPriceState.editedPrices.set(sid, listMinor);
-    if (listPriceState) await saveEditedListPrices(p.id, listPriceState.editedPrices);
-    await actuallyAddItem(p.id, sid, q, validManMinor !== null ? Math.round(validManMinor * q) : null, validManMinor, markChecked);
+    if (listPriceState) await saveEditedListPrices(finalProductId, listPriceState.editedPrices);
+    await actuallyAddItem(finalProductId, sid, q, validManMinor !== null ? Math.round(validManMinor * q) : null, validManMinor, markChecked);
     state.currentModal = null;
     state.currentModalKeep = false;
     await openAddItem();
@@ -1161,33 +1186,33 @@ export async function openNewListItemEditor(productId, ov = null) {
   wireAmount(p, prices);
   wireManualAmount(initialManualVal, initialFreeOffer);
   $("#assignEditProductBtn")?.addEventListener("click", () => {
-    const draft = captureAssignDraft(listPriceState);
+    const draft = { ...captureAssignDraft(listPriceState), pendingProductSave: pendingSave, pendingExtraSaves };
     openProductForm(p.id, "editor", null, async (res) => {
       if (!res?.saved) {
         await openNewListItemEditor(productId, draft);
         return false;
       }
-      if (res.saveAsNew && res.product) {
+      if (res.saveAsNew && !res.updatingPendingNew && res.product) {
         const dpNew = productDisplayParts(res.product);
         const newLabel = [dpNew.title, dpNew.brand].filter(Boolean).join(" ") || res.product.name;
         const useNew = await confirmDialog(
           "Usa il nuovo articolo",
-          `Hai creato il nuovo articolo \u00AB<strong>${esc(newLabel)}</strong>\u00BB.<br>Vuoi selezionare questa nuova variante da aggiungere alla lista?`,
+          `Hai preparato il nuovo articolo \u00AB<strong>${esc(newLabel)}</strong>\u00BB.<br>Vuoi selezionare questa nuova variante da aggiungere alla lista?`,
           "Usa il nuovo",
           { cancelFirst: true, cancelLabel: "Mantieni precedente", confirmClass: "btn-primary", backdropClose: false, keepOnConfirm: true, keepModalOnClose: true }
         );
         if (useNew) {
-          await openNewListItemEditor(res.product.id, { ...draft, qty: normalizeDraftQtyForUnit(draft.qty, res.product.unit), editedPrices: null });
-          showToast("Nuovo articolo selezionato");
+          const nextExtra = pendingSave?.saveAsNew ? [...pendingExtraSaves, pendingSave] : pendingExtraSaves;
+          await openNewListItemEditor(productId, { ...draft, qty: normalizeDraftQtyForUnit(draft.qty, res.product.unit), editedPrices: null, pendingProductSave: res.pendingProductSave, pendingExtraSaves: nextExtra });
           return false;
         }
-        await openNewListItemEditor(productId, draft);
-        return true;
+        await openNewListItemEditor(productId, { ...draft, pendingExtraSaves: [...pendingExtraSaves, res.pendingProductSave] });
+        return false;
       }
       const nextUnit = res.product?.unit || p.unit;
-      await openNewListItemEditor(productId, { ...draft, qty: normalizeDraftQtyForUnit(draft.qty, nextUnit), editedPrices: null });
-      return true;
-    });
+      await openNewListItemEditor(productId, { ...draft, qty: normalizeDraftQtyForUnit(draft.qty, nextUnit), editedPrices: null, pendingProductSave: res.pendingProductSave, pendingExtraSaves });
+      return false;
+    }, null, pendingSave?.pendingCategories || [], pendingSave);
   });
   fitStoreChipLabels($("#modalRoot"));
 }
@@ -1286,9 +1311,12 @@ export async function actuallyAddItem(productId, storeId, quantity = 1, manualAm
 }
 
 export async function openQuickEdit(itemId, ov = null) {
-  const item = await getOne("shoppingListItems", itemId), p = item && await getOne("products", item.productId);
-  if (!item || !p) return;
-  const ss = await allStoresSorted(), assoc = await storeIdsForProduct(p.id), st = await settings(), prices = await getAll("productPrices");
+  const item = await getOne("shoppingListItems", itemId), dbProduct = item && await getOne("products", item.productId);
+  if (!item || !dbProduct) return;
+  const ss = await allStoresSorted(), dbAssoc = await storeIdsForProduct(dbProduct.id), st = await settings(), dbPrices = await getAll("productPrices");
+  const pendingSave = ov?.pendingProductSave || null;
+  const pendingExtraSaves = Array.isArray(ov?.pendingExtraSaves) ? ov.pendingExtraSaves : [];
+  const { p, assoc, prices } = applyPendingProductView(dbProduct, dbAssoc, dbPrices, pendingSave);
   const curStore = ov ? ov.store : item.storeId;
   const available = buildAssignStoreOptions(ss, assoc, prices, p, [item.storeId, st.defaultStoreId, curStore]);
   const currentPrice = prices.find((x) => x.productId === p.id && x.storeId === curStore);
@@ -1323,8 +1351,19 @@ export async function openQuickEdit(itemId, ov = null) {
       }
       validManMinor = manMinor !== null && manMinor > 0 ? manMinor : null;
     }
+    for (const extra of pendingExtraSaves) {
+      await commitProductPayload(extra);
+    }
+    let finalProductId = item.productId;
+    if (pendingSave) {
+      const committed = await commitProductPayload(pendingSave);
+      if (pendingSave.replaceInList && committed?.id) {
+        item.productId = committed.id;
+        finalProductId = committed.id;
+      }
+    }
     if (sid && listPriceState) listPriceState.editedPrices.set(sid, listMinor);
-    if (listPriceState) await saveEditedListPrices(p.id, listPriceState.editedPrices);
+    if (listPriceState) await saveEditedListPrices(finalProductId, listPriceState.editedPrices);
     item.quantity = q;
     item.storeId = sid;
     item.manualUnitPriceMinor = validManMinor;
@@ -1337,6 +1376,8 @@ export async function openQuickEdit(itemId, ov = null) {
     if (markChecked) {
       await checkCelebration();
       showToast("Salvato e messo nel carrello");
+    } else if (pendingSave || pendingExtraSaves.length) {
+      showToast("Modifiche salvate");
     }
   };
   const buttons = item.checked
@@ -1361,13 +1402,13 @@ export async function openQuickEdit(itemId, ov = null) {
   wireAmount(p, prices);
   wireManualAmount(initialManualVal, initialFreeOffer);
   $("#assignEditProductBtn")?.addEventListener("click", () => {
-    const draft = captureAssignDraft(listPriceState);
+    const draft = { ...captureAssignDraft(listPriceState), pendingProductSave: pendingSave, pendingExtraSaves };
     openProductForm(p.id, "editor", null, async (res) => {
       if (!res?.saved) {
         await openQuickEdit(itemId, draft);
         return false;
       }
-      if (res.saveAsNew && res.product) {
+      if (res.saveAsNew && !res.updatingPendingNew && res.product) {
         const curItems = await activeItems();
         const alreadyPresent = curItems.some((i) => i.id !== itemId && i.productId === res.product.id);
         if (!alreadyPresent) {
@@ -1375,45 +1416,27 @@ export async function openQuickEdit(itemId, ov = null) {
           const newLabel = [dpNew.title, dpNew.brand].filter(Boolean).join(" ") || res.product.name;
           const replaceInList = await confirmDialog(
             "Sostituisci nella lista",
-            `Hai creato il nuovo articolo \u00AB<strong>${esc(newLabel)}</strong>\u00BB.<br>Vuoi sostituire l\u2019articolo attuale nella lista della spesa con questa nuova variante?`,
+            `Hai preparato il nuovo articolo \u00AB<strong>${esc(newLabel)}</strong>\u00BB.<br>Vuoi sostituire l\u2019articolo attuale nella lista della spesa con questa nuova variante?`,
             "Sostituisci",
             { cancelFirst: true, cancelLabel: "Mantieni precedente", confirmClass: "btn-primary", backdropClose: false, keepOnConfirm: true, keepModalOnClose: true }
           );
           if (replaceInList) {
-            const curItem = await getOne("shoppingListItems", itemId);
-            if (curItem) {
-              curItem.productId = res.product.id;
-              if (res.product.unit === "pz" && !Number.isInteger(curItem.quantity)) {
-                curItem.quantity = Math.max(1, Math.round(curItem.quantity));
-                if (curItem.manualUnitPriceMinor !== undefined && curItem.manualUnitPriceMinor !== null) {
-                  curItem.manualAmountMinor = Math.round(curItem.manualUnitPriceMinor * curItem.quantity);
-                }
-              }
-              curItem.updatedAt = now();
-              await putOne("shoppingListItems", curItem);
-            }
-            if (state.page === "list") {
-              state.listScrollY = window.scrollY;
-              state.restoreListScroll = true;
-              await renderList();
-            }
-            await openQuickEdit(itemId, { ...draft, qty: normalizeDraftQtyForUnit(draft.qty, res.product.unit), editedPrices: null });
-            showToast("Articolo sostituito nella lista");
+            const nextPending = { ...res.pendingProductSave, replaceInList: true };
+            const nextExtra = pendingSave?.saveAsNew ? [...pendingExtraSaves, pendingSave] : pendingExtraSaves;
+            await openQuickEdit(itemId, { ...draft, qty: normalizeDraftQtyForUnit(draft.qty, res.product.unit), editedPrices: null, pendingProductSave: nextPending, pendingExtraSaves: nextExtra });
             return false;
           }
         }
-        await openQuickEdit(itemId, draft);
-        return true;
+        await openQuickEdit(itemId, { ...draft, pendingExtraSaves: [...pendingExtraSaves, res.pendingProductSave] });
+        return false;
       }
-      if (state.page === "list") {
-        state.listScrollY = window.scrollY;
-        state.restoreListScroll = true;
-        await renderList();
-      }
+      const nextPending = res.updatingPendingNew
+        ? { ...res.pendingProductSave, replaceInList: !!pendingSave?.replaceInList }
+        : res.pendingProductSave;
       const nextUnit = res.product?.unit || p.unit;
-      await openQuickEdit(itemId, { ...draft, qty: normalizeDraftQtyForUnit(draft.qty, nextUnit), editedPrices: null });
-      return true;
-    });
+      await openQuickEdit(itemId, { ...draft, qty: normalizeDraftQtyForUnit(draft.qty, nextUnit), editedPrices: null, pendingProductSave: nextPending, pendingExtraSaves });
+      return false;
+    }, null, pendingSave?.pendingCategories || [], pendingSave);
   });
   fitStoreChipLabels($("#modalRoot"));
 }

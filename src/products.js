@@ -216,8 +216,8 @@ export async function renderProducts() {
   $("#newProductBtn").addEventListener("click", () => openProductForm(null, "products"));
 }
 
-export async function openProductForm(productId, returnPage = "products", returnCategoryId = null, returnFn = null, keepCategoryId = null, pendingCats = []) {
-  const [p, cats, ss, assoc, prices, allProducts, st] = await Promise.all([
+export async function openProductForm(productId, returnPage = "products", returnCategoryId = null, returnFn = null, keepCategoryId = null, pendingCats = [], initialOverride = null) {
+  const [dbP, cats, ss, dbAssoc, dbPrices, allProducts, st] = await Promise.all([
     productId ? getOne("products", productId) : Promise.resolve(null),
     allCategoriesSorted(),
     allStoresSorted(),
@@ -226,7 +226,25 @@ export async function openProductForm(productId, returnPage = "products", return
     getAll("products"),
     settings()
   ]);
-  const pendingCategoryList = Array.isArray(pendingCats) ? pendingCats.filter((c) => c && c.id && c.name) : [];
+  const p = initialOverride?.product || dbP;
+  const assoc = initialOverride
+    ? (Array.isArray(initialOverride.selectedStores) ? initialOverride.selectedStores : [])
+    : dbAssoc;
+  const prices = initialOverride && p
+    ? dbPrices
+        .filter((x) => x.productId !== p.id)
+        .concat((initialOverride.priceRecords || []).map((pr) => ({ productId: p.id, storeId: pr.storeId, amountMinor: pr.amountMinor })))
+    : dbPrices;
+  const rawPendingCats = [
+    ...(Array.isArray(initialOverride?.pendingCategories) ? initialOverride.pendingCategories : []),
+    ...(Array.isArray(pendingCats) ? pendingCats : [])
+  ].filter((c) => c && c.id && c.name);
+  const pendingCategoryList = [];
+  for (const c of rawPendingCats) {
+    if (!pendingCategoryList.some((x) => x.id === c.id || x.nameNormalized === c.nameNormalized)) {
+      pendingCategoryList.push(c);
+    }
+  }
   const allCats = [...cats, ...pendingCategoryList].sort((a, b) => a.name.localeCompare(b.name, "it", { sensitivity: "base" }));
   const existingBrands = [...new Set(
     allProducts
@@ -327,13 +345,14 @@ export async function openProductForm(productId, returnPage = "products", return
       closeModal();
     }
   };
+  const deferCommit = returnPage === "editor";
   const buttons = productId
     ? [
-        { id: "prodSaveExistingBtn", label: "Modifica esistente", class: "btn-primary prod-detail-action-btn prod-detail-existing-btn", action: async () => saveProductForm(productId, returnPage, returnCategoryId) },
+        { id: "prodSaveExistingBtn", label: "Modifica esistente", class: "btn-primary prod-detail-action-btn prod-detail-existing-btn", action: async () => saveProductForm(productId, returnPage, returnCategoryId, deferCommit ? { deferCommit: true, existingOverride: initialOverride } : {}) },
         { id: "prodCancelBtn", label: "Annulla", class: "btn-plain prod-detail-action-btn", action: cancelAction },
         { id: "prodSaveAsNewBtn", label: "Crea nuovo", class: "btn-azure prod-detail-action-btn", disabled: true, action: async () => {
           if ($("#prodSaveAsNewBtn")?.disabled) return;
-          await saveProductForm(null, returnPage, returnCategoryId, { saveAsNew: true });
+          await saveProductForm(null, returnPage, returnCategoryId, deferCommit ? { saveAsNew: true, deferCommit: true } : { saveAsNew: true });
         } }
       ]
     : [
@@ -412,9 +431,14 @@ export async function openProductForm(productId, returnPage = "products", return
 
   let getEffectiveBrandVal = () => brandInp?.value || "";
   const saveAsNewBtn = productId ? $("#prodSaveAsNewBtn") : null;
+  const baseP = dbP || p;
+  const baseFields = extractProductFields(baseP);
+  const basePackQtyStr = baseFields.packaging === "sfuso" ? (isPiecePackUnit(baseFields.packUnit) ? "1" : "1,000") : baseFields.packQtyStr;
+  const basePackPiecesStr = baseFields.packaging === "sfuso" ? "" : (isPiecePackUnit(baseFields.packUnit) ? basePackQtyStr : baseFields.packPiecesStr);
+  const baseDescHtml = buildDescPreviewHtml(baseFields.itemName, baseFields.brand, basePackQtyStr, baseFields.packUnit, baseFields.packaging, basePackPiecesStr);
   const initialSnapshot = productId ? JSON.stringify({
-    cat: p?.categoryId || "",
-    desc: initialDescHtml
+    cat: baseP?.categoryId || "",
+    desc: baseDescHtml
   }) : "";
   const getProductFormSnapshot = () => JSON.stringify({
     cat: $("#prodCategory")?.value || "",
@@ -1278,7 +1302,7 @@ export async function openProductForm(productId, returnPage = "products", return
         const nextPending = cat?.isPending
           ? [...pendingCategoryList.filter((x) => x.id !== cat.id && x.nameNormalized !== cat.nameNormalized), cat]
           : pendingCategoryList;
-        await openProductForm(productId, returnPage, returnCategoryId, returnFn, cat?.id || draft.categoryId || null, nextPending);
+        await openProductForm(productId, returnPage, returnCategoryId, returnFn, cat?.id || draft.categoryId || null, nextPending, initialOverride);
         const ni = $("#prodItemName"), bi = $("#prodBrand");
         if (ni) {
           ni.value = draft.itemName;
@@ -1443,8 +1467,83 @@ export async function createCategoryInline(onCreated, onCancelled = () => openPr
   });
 }
 
+export async function commitProductPayload(payload) {
+  if (!payload || !payload.product) return null;
+  let resolvedCategoryId = payload.product.categoryId;
+  if (payload.pendingCategory) {
+    const dbCats = await getAll("categories");
+    const existingCat = dbCats.find((x) => x.nameNormalized === payload.pendingCategory.nameNormalized);
+    if (existingCat) {
+      resolvedCategoryId = existingCat.id;
+    } else {
+      const { category: createdCat } = await createCategoryRecord(payload.pendingCategory.name);
+      resolvedCategoryId = createdCat.id;
+    }
+  }
+  const prod = { ...payload.product, categoryId: resolvedCategoryId, updatedAt: now() };
+  const targetProductId = payload.targetProductId || null;
+  const relinkMatch = payload.relinkMatch || null;
+  const relinkReceipts = Array.isArray(payload.relinkReceipts) ? payload.relinkReceipts : [];
+  const selected = Array.isArray(payload.selectedStores) ? payload.selectedStores : [];
+  const priceRecords = Array.isArray(payload.priceRecords) ? payload.priceRecords : [];
+  const [existingAssociations, existingPrices, existingListItems, existingSavedLists, allTombstones] = await Promise.all([
+    getAll("productStores"),
+    getAll("productPrices"),
+    targetProductId ? getAll("shoppingListItems") : Promise.resolve([]),
+    targetProductId ? getAll("savedLists") : Promise.resolve([]),
+    relinkMatch ? getAll("tombstones") : Promise.resolve([])
+  ]);
+  const txStores = targetProductId
+    ? ["products", "productStores", "productPrices", "shoppingListItems", "savedLists"]
+    : (relinkMatch ? ["products", "productStores", "productPrices", "archivedReceipts", "tombstones"] : ["products", "productStores", "productPrices"]);
+  const tx = state.db.transaction(txStores, "readwrite");
+  tx.objectStore("products").put(prod);
+  const ps = tx.objectStore("productStores"), pp = tx.objectStore("productPrices");
+  for (const x of existingAssociations) if (x.productId === prod.id) ps.delete(x.id);
+  for (const x of existingPrices) if (x.productId === prod.id) pp.delete(x.id);
+  for (const sid of selected) ps.put({ id: uuid(), productId: prod.id, storeId: sid, createdAt: now() });
+  for (const pr of priceRecords) pp.put({ id: uuid(), productId: prod.id, storeId: pr.storeId, amountMinor: pr.amountMinor, currency: "EUR", updatedAt: now() });
+  if (relinkMatch) {
+    deleteStaleTombstonesInTx(tx, "product", [prod.id], allTombstones);
+    unifyOrphanProductIdsInTx(tx, prod.id, relinkMatch.orphanIds, relinkReceipts);
+  }
+  if (targetProductId && prod.unit === "pz") {
+    const sli = tx.objectStore("shoppingListItems");
+    for (const it of existingListItems) {
+      if (it.productId === prod.id && !Number.isInteger(it.quantity)) {
+        const nextQty = Math.max(1, Math.round(it.quantity));
+        const nextManualAmt = it.manualUnitPriceMinor !== undefined && it.manualUnitPriceMinor !== null
+          ? Math.round(it.manualUnitPriceMinor * nextQty)
+          : it.manualAmountMinor;
+        sli.put({ ...it, quantity: nextQty, manualAmountMinor: nextManualAmt, updatedAt: now() });
+      }
+    }
+    const sls = tx.objectStore("savedLists");
+    for (const sl of existingSavedLists) {
+      let changed = false;
+      const nextItems = (sl.items || []).map((it) => {
+        if (it.productId === prod.id && !Number.isInteger(it.quantity)) {
+          changed = true;
+          const nextQty = Math.max(1, Math.round(it.quantity));
+          const nextManualAmt = it.manualUnitPriceMinor !== undefined && it.manualUnitPriceMinor !== null
+            ? Math.round(it.manualUnitPriceMinor * nextQty)
+            : it.manualAmountMinor;
+          return { ...it, quantity: nextQty, manualAmountMinor: nextManualAmt };
+        }
+        return it;
+      });
+      if (changed) sls.put({ ...sl, items: nextItems, updatedAt: now() });
+    }
+  }
+  await txDone(tx);
+  return prod;
+}
+
 export async function saveProductForm(productId, returnPage, returnCategoryId = null, opts = {}) {
-  const saveAsNew = !!opts.saveAsNew;
+  const deferCommit = !!opts.deferCommit;
+  const existingOverride = opts.existingOverride || null;
+  const updatingPendingNew = !opts.saveAsNew && !!existingOverride?.saveAsNew;
+  const saveAsNew = !!opts.saveAsNew || updatingPendingNew;
   const targetProductId = saveAsNew ? null : productId;
   const isNew = !targetProductId;
   $("#prodBrand")?._commitSuggestion?.();
@@ -1578,18 +1677,7 @@ export async function saveProductForm(productId, returnPage, returnCategoryId = 
     }
   }
   const pendingCats = $("#productForm")?._pendingCategories || [];
-  let resolvedCategoryId = categoryId;
-  const pendingCat = pendingCats.find((x) => x.id === categoryId);
-  if (pendingCat) {
-    const dbCats = await getAll("categories");
-    const existingCat = dbCats.find((x) => x.nameNormalized === pendingCat.nameNormalized);
-    if (existingCat) {
-      resolvedCategoryId = existingCat.id;
-    } else {
-      const { category: createdCat } = await createCategoryRecord(pendingCat.name);
-      resolvedCategoryId = createdCat.id;
-    }
-  }
+  const pendingCat = pendingCats.find((x) => x.id === categoryId) || null;
   let relinkMatch = null;
   let relinkReceipts = [];
   if (isNew) {
@@ -1606,8 +1694,8 @@ export async function saveProductForm(productId, returnPage, returnCategoryId = 
       if (yesRelink) relinkMatch = candidate;
     }
   }
-  const prod = {
-    id: targetProductId || (relinkMatch ? relinkMatch.primaryId : uuid()),
+  const prodDraft = {
+    id: targetProductId || (relinkMatch ? relinkMatch.primaryId : (updatingPendingNew && existingOverride?.product?.id ? existingOverride.product.id : uuid())),
     name,
     nameNormalized: norm(name),
     itemName,
@@ -1616,61 +1704,29 @@ export async function saveProductForm(productId, returnPage, returnCategoryId = 
     packUnit,
     packQty: roundedPackQty,
     packPieces,
-    categoryId: resolvedCategoryId,
+    categoryId,
     unit,
-    createdAt: existing?.createdAt || now(),
+    createdAt: existing?.createdAt || existingOverride?.product?.createdAt || now(),
     updatedAt: now()
   };
-  const [existingAssociations, existingPrices, existingListItems, existingSavedLists, allTombstones] = await Promise.all([
-    getAll("productStores"),
-    getAll("productPrices"),
-    targetProductId ? getAll("shoppingListItems") : Promise.resolve([]),
-    targetProductId ? getAll("savedLists") : Promise.resolve([]),
-    relinkMatch ? getAll("tombstones") : Promise.resolve([])
-  ]);
-  const txStores = targetProductId
-    ? ["products", "productStores", "productPrices", "shoppingListItems", "savedLists"]
-    : (relinkMatch ? ["products", "productStores", "productPrices", "archivedReceipts", "tombstones"] : ["products", "productStores", "productPrices"]);
-  const tx = state.db.transaction(txStores, "readwrite");
-  tx.objectStore("products").put(prod);
-  const ps = tx.objectStore("productStores"), pp = tx.objectStore("productPrices");
-  for (const x of existingAssociations) if (x.productId === prod.id) ps.delete(x.id);
-  for (const x of existingPrices) if (x.productId === prod.id) pp.delete(x.id);
-  for (const sid of selected) ps.put({ id: uuid(), productId: prod.id, storeId: sid, createdAt: now() });
-  for (const pr of priceRecords) pp.put({ id: uuid(), productId: prod.id, storeId: pr.storeId, amountMinor: pr.amountMinor, currency: "EUR", updatedAt: now() });
-  if (relinkMatch) {
-    deleteStaleTombstonesInTx(tx, "product", [prod.id], allTombstones);
-    unifyOrphanProductIdsInTx(tx, prod.id, relinkMatch.orphanIds, relinkReceipts);
+  const payload = {
+    targetProductId,
+    saveAsNew,
+    product: prodDraft,
+    selectedStores: selected,
+    priceRecords,
+    pendingCategory: pendingCat,
+    pendingCategories: pendingCats,
+    relinkMatch,
+    relinkReceipts
+  };
+  if (deferCommit) {
+    state.currentModal = null;
+    state.currentModalKeep = false;
+    await state.productReturnFn?.({ saved: true, deferred: true, saveAsNew: !!saveAsNew, updatingPendingNew: !!updatingPendingNew, product: prodDraft, pendingProductSave: payload });
+    return;
   }
-  if (targetProductId && unit === "pz") {
-    const sli = tx.objectStore("shoppingListItems");
-    for (const it of existingListItems) {
-      if (it.productId === prod.id && !Number.isInteger(it.quantity)) {
-        const nextQty = Math.max(1, Math.round(it.quantity));
-        const nextManualAmt = it.manualUnitPriceMinor !== undefined && it.manualUnitPriceMinor !== null
-          ? Math.round(it.manualUnitPriceMinor * nextQty)
-          : it.manualAmountMinor;
-        sli.put({ ...it, quantity: nextQty, manualAmountMinor: nextManualAmt, updatedAt: now() });
-      }
-    }
-    const sls = tx.objectStore("savedLists");
-    for (const sl of existingSavedLists) {
-      let changed = false;
-      const nextItems = (sl.items || []).map((it) => {
-        if (it.productId === prod.id && !Number.isInteger(it.quantity)) {
-          changed = true;
-          const nextQty = Math.max(1, Math.round(it.quantity));
-          const nextManualAmt = it.manualUnitPriceMinor !== undefined && it.manualUnitPriceMinor !== null
-            ? Math.round(it.manualUnitPriceMinor * nextQty)
-            : it.manualAmountMinor;
-          return { ...it, quantity: nextQty, manualAmountMinor: nextManualAmt };
-        }
-        return it;
-      });
-      if (changed) sls.put({ ...sl, items: nextItems, updatedAt: now() });
-    }
-  }
-  await txDone(tx);
+  const prod = await commitProductPayload(payload);
   let addedToList = false;
   let alreadyInList = false;
   if (addToList) {

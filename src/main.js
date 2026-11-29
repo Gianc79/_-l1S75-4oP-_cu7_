@@ -5,7 +5,7 @@ import { state } from "./state.js";
 import { APP_VERSION, CART_CELEBRATION_DATA_URI, DB_VERSION } from "./data.js";
 import { $, esc } from "./calculations.js";
 import { activeList, getOne, openDB, putOne } from "./storage.js";
-import { bindToastSwipe, confirmDialog, handleAppBack, isInstalledPwa, setPage, updateScrollTopButton, updateStickyHeaderOffset } from "./ui.js";
+import { bindToastSwipe, confirmDialog, handleAppBack, initGlobalInputUndo, isInstalledPwa, setPage, updateScrollTopButton, updateStickyHeaderOffset } from "./ui.js";
 import { openAddItem } from "./shoppingList.js";
 import { exportBackup, importBackup } from "./history.js";
 import { render } from "./router.js";
@@ -142,6 +142,7 @@ export async function init() {
   });
   $("#reopenAppBtn")?.addEventListener("click", hideExitOverlay);
   bindToastSwipe();
+  initGlobalInputUndo();
   function scrollDropdownToSelected(menu) {
     const go = () => {
       const sel = menu.querySelector(".selected");
