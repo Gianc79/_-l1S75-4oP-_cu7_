@@ -62,18 +62,24 @@ export function forceUppercaseInput(inp) {
   inp.addEventListener("input", () => { if (!composing) toUpper(); });
 }
 
-export function swipeWrap(rowHtml, extraClass = "") {
-  return `<div class="swipe-wrap${extraClass ? " " + extraClass : ""}"><div class="swipe-bg" aria-hidden="true"><span class="swipe-bg-icon">${SWIPE_TRASH_SVG}</span><span>Elimina</span></div>${rowHtml}</div>`;
+export function swipeWrap(rowHtml, extraClass = "", opts = {}) {
+  const leftBg = opts.leftAction
+    ? `<div class="swipe-bg-replace" aria-hidden="true"><span>${esc(opts.leftAction.label || "Sostituisci")}</span><span class="swipe-bg-icon">${opts.leftAction.icon || ""}</span></div>`
+    : "";
+  return `<div class="swipe-wrap${extraClass ? " " + extraClass : ""}"><div class="swipe-bg" aria-hidden="true"><span class="swipe-bg-icon">${SWIPE_TRASH_SVG}</span><span>Elimina</span></div>${leftBg}${rowHtml}</div>`;
 }
 
-export function bindSwipeDelete(root, rowSelector, onDelete) {
+export function bindSwipeDelete(root, rowSelector, onDelete, opts = {}) {
   if (!root) return;
+  const onSwipeLeft = typeof opts.onSwipeLeft === "function" ? opts.onSwipeLeft : null;
   root.querySelectorAll(rowSelector).forEach((row) => {
     const wrap = row.closest(".swipe-wrap");
     if (!wrap) return;
     row.classList.add("swipe-item");
     const bg = wrap.querySelector(".swipe-bg");
     const bgIcon = wrap.querySelector(".swipe-bg-icon");
+    const bgLeft = onSwipeLeft ? wrap.querySelector(".swipe-bg-replace") : null;
+    const bgLeftIcon = bgLeft ? bgLeft.querySelector(".swipe-bg-icon") : null;
     row.addEventListener("pointerdown", (e) => {
       if (e.pointerType === "mouse" && e.button !== 0) return;
       if (e.target.closest('input[type="checkbox"], [data-drag-handle], .row-edit-inline')) return;
@@ -84,7 +90,12 @@ export function bindSwipeDelete(root, rowSelector, onDelete) {
       const onMove = (ev) => {
         const dx = ev.clientX - startX, dy = ev.clientY - startY;
         if (swipeState === "pending") {
-          if ((Math.abs(dy) > 9 && Math.abs(dy) >= Math.abs(dx)) || dx < -10) {
+          if (Math.abs(dy) > 9 && Math.abs(dy) >= Math.abs(dx)) {
+            swipeState = "cancel";
+            cleanup();
+            return;
+          }
+          if (!onSwipeLeft && dx < -10) {
             swipeState = "cancel";
             cleanup();
             return;
@@ -94,6 +105,12 @@ export function bindSwipeDelete(root, rowSelector, onDelete) {
             row.dataset.swiping = "1";
             row.dispatchEvent(new CustomEvent("swipestart", { bubbles: true }));
             wrap.classList.add("swiping");
+            row.style.transition = "none";
+          } else if (onSwipeLeft && dx < -10 && Math.abs(dx) > Math.abs(dy) * 1.25) {
+            swipeState = "swiping-left";
+            row.dataset.swiping = "1";
+            row.dispatchEvent(new CustomEvent("swipestart", { bubbles: true }));
+            wrap.classList.add("swiping", "swiping-left");
             row.style.transition = "none";
           } else {
             return;
@@ -112,13 +129,31 @@ export function bindSwipeDelete(root, rowSelector, onDelete) {
           const armed = offset >= threshold;
           row.style.transform = `translate3d(${offset}px, 0, 0)`;
           if (bg) bg.style.opacity = String(Math.min(1, offset / 22));
+          if (bgLeft) bgLeft.style.opacity = "0";
           if (bgIcon) bgIcon.style.transform = `scale(${armed ? 1.16 : (0.75 + 0.3 * Math.min(1, offset / threshold)).toFixed(2)})`;
           wrap.classList.toggle("swipe-armed", armed);
+        } else if (swipeState === "swiping-left") {
+          if (ev.cancelable) ev.preventDefault();
+          offset = Math.min(0, dx);
+          const absOff = Math.abs(offset);
+          const nowT = performance.now();
+          if (nowT - velT > 45) {
+            velX = ev.clientX;
+            velT = nowT;
+          }
+          const w = wrap.offsetWidth || 300;
+          const threshold = Math.min(125, Math.max(84, w * 0.34));
+          const armed = absOff >= threshold;
+          row.style.transform = `translate3d(${offset}px, 0, 0)`;
+          if (bgLeft) bgLeft.style.opacity = String(Math.min(1, absOff / 22));
+          if (bg) bg.style.opacity = "0";
+          if (bgLeftIcon) bgLeftIcon.style.transform = `scale(${armed ? 1.16 : (0.75 + 0.3 * Math.min(1, absOff / threshold)).toFixed(2)})`;
+          wrap.classList.toggle("swipe-armed-left", armed);
         }
       };
       const onUp = (ev) => {
         cleanup();
-        if (swipeState !== "swiping") return;
+        if (swipeState !== "swiping" && swipeState !== "swiping-left") return;
         const suppress = (ce) => { ce.preventDefault(); ce.stopPropagation(); };
         row.addEventListener("click", suppress, true);
         setTimeout(() => row.removeEventListener("click", suppress, true), 350);
@@ -127,6 +162,25 @@ export function bindSwipeDelete(root, rowSelector, onDelete) {
         const vx = (ev.clientX - velX) / dt;
         const w = wrap.offsetWidth || 300;
         const threshold = Math.min(125, Math.max(84, w * 0.34));
+        if (swipeState === "swiping-left") {
+          const absOff = Math.abs(offset);
+          const shouldTrigger = ev.type === "pointerup" && (absOff >= threshold || (absOff >= 54 && vx < -0.42));
+          row.style.transition = "transform 0.22s cubic-bezier(0.22, 1, 0.36, 1)";
+          row.style.transform = "translate3d(0, 0, 0)";
+          if (bgLeft) {
+            bgLeft.style.transition = "opacity 0.2s ease";
+            bgLeft.style.opacity = "0";
+          }
+          setTimeout(() => {
+            wrap.classList.remove("swiping", "swiping-left", "swipe-armed-left");
+            row.style.transition = "";
+            row.style.transform = "";
+            if (bgLeft) bgLeft.style.transition = "";
+            if (bgLeftIcon) bgLeftIcon.style.transform = "";
+          }, 230);
+          if (shouldTrigger) onSwipeLeft(row);
+          return;
+        }
         const shouldDelete = ev.type === "pointerup" && (offset >= threshold || (offset >= 54 && vx > 0.42));
         if (shouldDelete) {
           row.dataset.swipeDeleting = "1";
@@ -1642,9 +1696,10 @@ export function initGlobalInputUndo() {
       cancelAnimationFrame(rafId);
       rafId = 0;
     }
-    if (activeInput) activeInput.classList.remove("has-undo-x");
+    if (activeInput) activeInput.classList.remove("has-undo-x", "has-undo-x-left");
     activeInput = null;
     initialValue = "";
+    btn.classList.remove("is-left");
     btn.hidden = true;
   };
 
@@ -1655,7 +1710,8 @@ export function initGlobalInputUndo() {
       return;
     }
     if (activeInput.value === initialValue) {
-      activeInput.classList.remove("has-undo-x");
+      activeInput.classList.remove("has-undo-x", "has-undo-x-left");
+      btn.classList.remove("is-left");
       btn.hidden = true;
       return;
     }
@@ -1670,7 +1726,7 @@ export function initGlobalInputUndo() {
     let rightLimit = window.innerWidth;
     const inModal = !!activeInput.closest(".modal");
     if (!inModal) {
-      const tb = document.querySelector(".topbar");
+      const tb = document.querySelector(".topbar, .app-header");
       if (tb) topLimit = Math.max(topLimit, tb.getBoundingClientRect().bottom);
       const bn = document.querySelector(".bottom-nav");
       if (bn) bottomLimit = Math.min(bottomLimit, bn.getBoundingClientRect().top);
@@ -1692,11 +1748,27 @@ export function initGlobalInputUndo() {
       btn.hidden = true;
       return;
     }
-    activeInput.classList.add("has-undo-x");
-    const btnSize = 22;
-    const insetRight = Math.min(6, Math.max(3, Math.round((rect.height - btnSize) / 2)));
-    btn.style.left = `${Math.round(rect.right - btnSize - insetRight)}px`;
-    btn.style.top = `${Math.round(rect.top + (rect.height - btnSize) / 2)}px`;
+    const cs = getComputedStyle(activeInput);
+    const align = (cs.textAlign || "left").toLowerCase();
+    const isRightOrCenter = align === "right" || align === "end" || align === "center";
+    const placeInsideLeft = rect.width < 156 || isRightOrCenter;
+    if (placeInsideLeft) {
+      activeInput.classList.remove("has-undo-x");
+      activeInput.classList.add("has-undo-x-left");
+      btn.classList.add("is-left");
+      const btnSize = 22;
+      const insetLeft = Math.min(7, Math.max(4, Math.round((rect.height - btnSize) / 2)));
+      btn.style.left = `${Math.round(rect.left + insetLeft)}px`;
+      btn.style.top = `${Math.round(rect.top + (rect.height - btnSize) / 2)}px`;
+    } else {
+      activeInput.classList.remove("has-undo-x-left");
+      activeInput.classList.add("has-undo-x");
+      btn.classList.remove("is-left");
+      const btnSize = 24;
+      const insetRight = Math.min(8, Math.max(5, Math.round((rect.height - btnSize) / 2)));
+      btn.style.left = `${Math.round(rect.right - btnSize - insetRight)}px`;
+      btn.style.top = `${Math.round(rect.top + (rect.height - btnSize) / 2)}px`;
+    }
     btn.hidden = false;
   };
 
@@ -1714,7 +1786,8 @@ export function initGlobalInputUndo() {
     if (activeInput.value !== initialValue) {
       positionUndoBtn();
     } else {
-      activeInput.classList.remove("has-undo-x");
+      activeInput.classList.remove("has-undo-x", "has-undo-x-left");
+      btn.classList.remove("is-left");
       btn.hidden = true;
     }
   };

@@ -77,7 +77,7 @@ export async function renderProducts() {
     $("#productsCount").textContent = String(filtered.length);
     $("#productsList").innerHTML = filtered.length ? filtered.map((p) => {
       const dp = productDisplayParts(p);
-      const brandRow = dp.brand ? `<span class="row-brand">${esc(dp.brand)}</span>` : "";
+      const brandRow = dp.brand ? `<span class="row-brand">${esc(dp.brand)}</span>` : '<span class="row-brand is-empty" aria-hidden="true">&nbsp;</span>';
       const catLabel = cats[p.categoryId]?.name || "Senza reparto";
       const catHtml = p.categoryId && cats[p.categoryId] ? esc(catLabel) : `<span class="it">${esc(catLabel)}</span>`;
       return swipeWrap(`<div class="list-row compact prod-card-row" data-delete-product="${p.id}"><button type="button" class="row-button" style="text-align:left" data-product="${p.id}"><span class="item-top-row"><span class="row-name">${dp.titleHtml}</span><span class="row-qty">${esc(displayUnit(p))}</span></span>${brandRow}<span class="product-meta">${catHtml}</span></button></div>`, "swipe-compact");
@@ -276,8 +276,8 @@ export async function openProductForm(productId, returnPage = "products", return
   const initialPackPiecesStr = initialPackaging === "sfuso" ? "" : (isPiecePackUnit(initialPackUnit) ? initialPackQtyStr : initFields.packPiecesStr);
   const initialSalesUnit = salesUnitForPackaging(initialPackaging, initialPackUnit);
   const netContentTipHtml = (packVal) => packVal === "sfuso"
-    ? 'Riportare solo l\u2019unit\xE0 di misura.<br>Es. Formaggio al banco: "<strong>kg</strong>" o "<strong>g</strong>";<br>Carta da forno: "<strong>m</strong>".'
-    : 'Riportare il contenuto netto della confezione (Cf).<br>Es. <em>Pomodori in confez. da 500 g:</em><br>selezionare "<strong>g</strong>" e digitare "<strong>500</strong>".';
+    ? 'Riportare solo l\u2019unit\xE0 di misura.<br>Esempi:<ul class="tip-list"><li><em>Pesce fresco:</em> "<strong>kg</strong>";</li><li><em>Uova sfuse:</em> "<strong>pz</strong>".</li></ul>'
+    : 'Riportare il contenuto netto della confezione (Cf).<br>Esempi:<ul class="tip-list"><li><em>Confezione da 300 g di 6 brioches:</em><br>selezionare "<strong>g</strong>", poi digitare "<strong>300</strong>" e "<strong>6</strong>" pezzi/Cf;</li><li><em>Carta da forno da 25 metri:</em><br>selezionare "<strong>m</strong>", poi digitare "<strong>25</strong>" e "<strong>1</strong>" pezzi/Cf (1 rotolo a Confezione) o lasciare vuoto.</li></ul>';
   const buildDescPreviewHtml = (itemNameVal, brandVal, packQtyVal, packUnitVal, packVal, packPiecesVal = "") => {
     const isSfuso = packVal === "sfuso";
     const { piecesPart, netPart } = formatProductNetParts(packQtyVal, packUnitVal, false, packVal, packPiecesVal);
@@ -308,7 +308,7 @@ export async function openProductForm(productId, returnPage = "products", return
     return { ...s, menuName: s.name, labelHtml: nameHtml, menuHtml: nameHtml };
   });
   const initialDisplayUnit = displayUnit(initialSalesUnit, initialPackaging);
-  const addListBoxHtml = returnPage === "editor"
+  const addListBoxHtml = (returnPage === "editor" || returnPage === "replaceItem")
     ? ""
     : `<div class="new-prod-add-list-box" id="addNewProdListBox"><label class="check-line new-prod-add-list-opt" for="addNewProdToList"><input type="checkbox" id="addNewProdToList"><span>Aggiungi alla lista della spesa</span></label><div class="new-prod-add-fields is-inactive" id="addNewProdFields"><div class="new-prod-store-row">${customDropdown("addNewProdStore", initialAddStore, addStoreOptions, true, true)}</div><div class="new-prod-qty-row" id="addNewProdQtyRow"><label for="addNewProdQty">Quantit\xE0<br>[<span class="new-prod-qty-unit">${esc(initialDisplayUnit)}</span>]</label><div class="qty-row new-prod-qty-ctrl"><div class="name-box"><input id="addNewProdQty" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" translate="no" spellcheck="false" value="${esc(fmtQtyUnit(1, initialSalesUnit))}" disabled readonly tabindex="-1"></div><button type="button" id="addNewProdQtyMinus" aria-label="Diminuisci quantit\xE0" disabled>\u2212</button><button type="button" id="addNewProdQtyPlus" aria-label="Aumenta quantit\xE0" disabled>\uFF0B</button></div></div><div class="new-prod-discount-row manual-amount-box" id="addNewProdDiscountRow"><label for="addNewProdDiscount">Prezzo Unit.<br><strong>SCONTATO</strong></label><div class="manual-input-wrap"><div class="name-box"><button type="button" class="manual-price-clear" id="addNewProdDiscountClear" aria-label="Cancella prezzo scontato" title="Cancella prezzo scontato" hidden>${SVG_CIRCLE_X}</button><input id="addNewProdDiscount" type="text" inputmode="decimal" enterkeyhint="done" maxlength="8" placeholder="0,00" autocomplete="off" translate="no" spellcheck="false" disabled readonly tabindex="-1"></div><span class="price-eur">\u20AC/<span class="new-prod-qty-unit">${esc(initialDisplayUnit)}</span></span></div></div><div class="new-prod-free-offer-row"><label class="check-line free-offer-opt" for="addNewProdFreeOffer"><input type="checkbox" id="addNewProdFreeOffer" disabled tabindex="-1"><span>Articolo in offerta gratuita</span></label></div></div></div>`;
   const packagingTipHtml = `<div class="info-pop tip-pop" id="prodPackagingTip" hidden><div>Alcuni esempi:</div><table class="tip-examples-table"><thead><tr><th>ARTICOLO</th><th>IMBALLO</th></tr></thead><tbody><tr><td>Patate sfuse</td><td>Sfuso (al kg)</td></tr><tr><td>Patate in rete da 2kg</td><td>Confezione (2kg)</td></tr><tr><td>Uova sfuse</td><td>Sfuso (al pz)</td></tr><tr><td>Uova in cartone 6pz</td><td>Confezione (6pz)</td></tr><tr><td>Cassa 6 Bott. x 2lt</td><td>Confezione (12lt)</td></tr><tr><td>Birra 3 Bott. x 33cl</td><td>Confezione (99cl)</td></tr></tbody></table></div>`;
@@ -329,7 +329,7 @@ export async function openProductForm(productId, returnPage = "products", return
       state.currentModal = null;
       state.currentModalKeep = false;
       openAddItem();
-    } else if (returnPage === "editor") {
+    } else if (returnPage === "editor" || returnPage === "replaceItem") {
       state.currentModal = null;
       state.currentModalKeep = false;
       returnFn?.({ saved: false });
@@ -359,8 +359,8 @@ export async function openProductForm(productId, returnPage = "products", return
         { label: "Annulla", class: "btn-plain", action: cancelAction },
         { label: "Aggiungi", class: "btn-primary", action: async () => saveProductForm(null, returnPage, returnCategoryId) }
       ];
-  const onClose = returnPage === "editor" ? () => returnFn?.({ saved: false }) : (returnPage === "list" || returnPage === "addItem") ? () => openAddItem() : returnPage === "categoryDetail" ? () => openCategoryForm(returnCategoryId, true) : returnPage === "categoryPicker" ? () => openCategoryProductPicker(returnCategoryId) : returnPage === "products" && !productId ? () => renderProducts() : null;
-  modal(productId ? "Dettagli articolo" : "Nuovo articolo", body, buttons, { closeButton: true, backdropClose: false, onClose, alignTop: true, headerThemed: true, stickyFooter: true, keepModalOnClose: returnPage === "list" || returnPage === "addItem" || returnPage === "editor" || returnPage === "categoryDetail" || returnPage === "categoryPicker" });
+  const onClose = (returnPage === "editor" || returnPage === "replaceItem") ? () => returnFn?.({ saved: false }) : (returnPage === "list" || returnPage === "addItem") ? () => openAddItem() : returnPage === "categoryDetail" ? () => openCategoryForm(returnCategoryId, true) : returnPage === "categoryPicker" ? () => openCategoryProductPicker(returnCategoryId) : returnPage === "products" && !productId ? () => renderProducts() : null;
+  modal(productId ? "Dettagli articolo" : "Nuovo articolo", body, buttons, { closeButton: true, backdropClose: false, onClose, alignTop: true, headerThemed: true, stickyFooter: true, keepModalOnClose: returnPage === "list" || returnPage === "addItem" || returnPage === "editor" || returnPage === "replaceItem" || returnPage === "categoryDetail" || returnPage === "categoryPicker" });
   if (productId) {
     const hh = $("#modalRoot .modal-header");
     hh.querySelector("h2").insertAdjacentHTML("beforeend", infoBtn);
@@ -1759,7 +1759,7 @@ export async function saveProductForm(productId, returnPage, returnCategoryId = 
     state.currentModalKeep = false;
     await openAddItem();
     showToast(resultMsg);
-  } else if (returnPage === "editor") {
+  } else if (returnPage === "editor" || returnPage === "replaceItem") {
     state.currentModal = null;
     state.currentModalKeep = false;
     const retResult = await state.productReturnFn?.({ saved: true, saveAsNew: !!saveAsNew, product: prod });

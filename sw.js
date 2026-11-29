@@ -1,4 +1,4 @@
-const CACHE_NAME = "spesasumisura-v1.87";
+const CACHE_NAME = "spesasumisura-v1.88";
 const ASSETS = [
   "./",
   "./index.html",
