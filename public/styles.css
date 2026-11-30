@@ -2650,6 +2650,35 @@ input.has-undo-x-left,.name-box input.has-undo-x-left,.name-box.dirty input.has-
 .product-editor .store-price-row .store-chip{padding:2px 7px}
 .product-editor .store-price-row .price-wrap{padding-top:0;border-top:0}
 .product-editor .store-price-row .name-box .price-input{min-height:35px;height:35px;padding:4px 10px}
+/* Finestra Configurazione supermercato: icona arcobaleno, fascia Percorso di Spesa a tinta unita, icone 3D e reparti compatti */
+.store-name-sticky #storeNameInput{display:block;height:48px;min-height:48px}
+.store-color-icon-btn#storeColorBtn{width:45px;height:45px;min-height:0;flex:0 0 45px;border-radius:12px;margin-bottom:3px;background:linear-gradient(135deg,#ff3b30 0%,#ff9500 17%,#ffd60a 33%,#34c759 50%,#32ade6 67%,#2b59c3 83%,#9b51e0 100%)!important;border:1.5px solid rgba(18,56,96,.28)!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 3px 0 #5b4b8a,0 4px 8px rgba(23,54,96,.18)!important}
+.store-color-icon-btn#storeColorBtn:active{transform:translateY(2px);box-shadow:inset 0 1px 2px rgba(0,0,0,.22),0 1px 0 #5b4b8a!important}
+.store-color-icon-btn#storeColorBtn svg{width:24px;height:24px;filter:drop-shadow(0 1px 2px rgba(15,35,60,.34))}
+.category-section-head.route-section-head{margin:4px 0 8px;padding:7px 10px;border-radius:13px;background:#174f86;border:1.5px solid #0e355c;color:#ffffff;box-shadow:0 2px 6px rgba(14,53,92,.14)}
+.route-section-head .route-title-with-ico{gap:7px}
+.route-section-head .route-title-ico{width:30px;height:30px;flex:0 0 30px;border-radius:9px;background:rgba(255,255,255,.95);border:1px solid rgba(255,255,255,.65);color:#174f86;box-shadow:0 2px 5px rgba(8,28,54,.22)}
+.route-section-head strong{color:#ffffff;font-size:14.5px;font-weight:800;letter-spacing:.15px;white-space:nowrap}
+.route-section-head .title-count-badge{background:rgba(255,255,255,.20);color:#ffffff;border:1px solid rgba(255,255,255,.34);min-width:25px;height:23px;padding:0 7px;font-size:12.5px;font-weight:800;box-shadow:none}
+.route-section-head .route-head-actions{gap:7px}
+.route-section-head .copy-mini,.route-section-head .trash-mini{width:36px;height:36px;flex:0 0 36px;border-radius:10px;background:linear-gradient(180deg,#ffffff 0%,#d7e9fc 100%)!important;border:1.5px solid #b5d1ee!important;color:#174f86!important;box-shadow:inset 0 1px 0 #ffffff,0 3px 0 #092544,0 5px 10px rgba(6,22,42,.34)!important;transition:transform .12s ease,box-shadow .12s ease,color .12s ease,background .12s ease}
+.route-section-head .copy-mini svg{width:23px;height:23px}
+.route-section-head .trash-mini svg{width:20px;height:20px}
+.route-section-head .copy-mini:active:not(:disabled),.route-section-head .trash-mini:active:not(:disabled){background:linear-gradient(180deg,#e4f0fd 0%,#c7e0f9 100%)!important;transform:translateY(2px);box-shadow:inset 0 1px 2px rgba(8,28,54,.20),0 1px 0 #092544,0 2px 4px rgba(6,22,42,.24)!important}
+.route-section-head #copyRouteBtn{background:linear-gradient(180deg,#effbf3 0%,#cbeed8 100%)!important;border-color:#9ed4b3!important}
+.route-section-head #copyRouteBtn:active:not(:disabled){background:linear-gradient(180deg,#dcf4e5 0%,#bce7cc 100%)!important}
+.route-section-head .trash-mini:disabled,.route-section-head .trash-mini.dim{background:rgba(255,255,255,.16)!important;border:1px solid rgba(255,255,255,.26)!important;color:rgba(255,255,255,.65)!important;box-shadow:none!important;transform:none!important;opacity:.48;cursor:not-allowed}
+#manageCategoryContent .swipe-wrap.swipe-route{border-radius:11px;margin-bottom:6px}
+#manageCategoryContent .swipe-wrap.swipe-route.is-dragging-wrap{overflow:visible;box-shadow:0 14px 28px rgba(18,48,37,.28);transform:scale(1.025)}
+#manageCategoryContent .route-row{padding:5px 10px;min-height:40px;gap:8px;margin-bottom:6px;border-radius:11px}
+#manageCategoryContent .route-row[data-route]{cursor:grab}
+#manageCategoryContent .route-row.dragging{background:#fff1a8!important;border:2px solid #e0b000;box-shadow:none!important;transform:none;cursor:grabbing}
+#manageCategoryContent .route-row.placeholder{min-height:40px;border-radius:11px;border:2px dashed #7fa7d4;background:#e8f2fc;box-shadow:none}
+#manageCategoryContent .route-pos-badge{width:24px;height:24px;flex:0 0 24px;border-radius:7px;background:#e5f0fb;border:1px solid #bfd6ee;color:#174f86;font-size:12px;font-weight:850;line-height:1;display:grid;place-items:center}
+#manageCategoryContent .route-row.dragging .route-pos-badge{background:#174f86;border-color:#0e355c;color:#ffffff}
+#manageCategoryContent .route-row .route-name{padding:3px 2px;font-size:13px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#manageCategoryContent #unusedCategoryList .circle-add{width:30px;height:30px;min-width:30px;min-height:30px;flex:0 0 30px}
+#manageCategoryContent #unusedCategoryList .circle-add svg{width:18px;height:18px}
 
 
 

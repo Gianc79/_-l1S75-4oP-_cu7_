@@ -63,10 +63,11 @@ export function forceUppercaseInput(inp) {
 }
 
 export function swipeWrap(rowHtml, extraClass = "", opts = {}) {
+  const deleteLabel = opts.deleteLabel || "Elimina";
   const leftBg = opts.leftAction
     ? `<div class="swipe-bg-replace" aria-hidden="true"><span>${esc(opts.leftAction.label || "Sostituisci")}</span><span class="swipe-bg-icon">${opts.leftAction.icon || ""}</span></div>`
     : "";
-  return `<div class="swipe-wrap${extraClass ? " " + extraClass : ""}"><div class="swipe-bg" aria-hidden="true"><span class="swipe-bg-icon">${SWIPE_TRASH_SVG}</span><span>Elimina</span></div>${leftBg}${rowHtml}</div>`;
+  return `<div class="swipe-wrap${extraClass ? " " + extraClass : ""}"><div class="swipe-bg" aria-hidden="true"><span class="swipe-bg-icon">${SWIPE_TRASH_SVG}</span><span>${esc(deleteLabel)}</span></div>${leftBg}${rowHtml}</div>`;
 }
 
 export function bindSwipeDelete(root, rowSelector, onDelete, opts = {}) {
@@ -83,11 +84,16 @@ export function bindSwipeDelete(root, rowSelector, onDelete, opts = {}) {
     row.addEventListener("pointerdown", (e) => {
       if (e.pointerType === "mouse" && e.button !== 0) return;
       if (e.target.closest('input[type="checkbox"], [data-drag-handle], .row-edit-inline')) return;
-      if (row.dataset.swipeDeleting === "1") return;
+      if (row.dataset.swipeDeleting === "1" || row.dataset.dragging === "1") return;
       const startX = e.clientX, startY = e.clientY;
       let velX = startX, velT = performance.now();
       let swipeState = "pending", offset = 0;
       const onMove = (ev) => {
+        if (row.dataset.dragging === "1" || row.classList.contains("dragging")) {
+          swipeState = "cancel";
+          cleanup();
+          return;
+        }
         const dx = ev.clientX - startX, dy = ev.clientY - startY;
         if (swipeState === "pending") {
           if (Math.abs(dy) > 9 && Math.abs(dy) >= Math.abs(dx)) {

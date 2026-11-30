@@ -298,38 +298,126 @@ export async function openStoreDetail(storeId) {
   await openManageCategories(storeId);
 }
 
-export function bindCategoryDrag(list, onReorder) {
+export function bindCategoryDrag(list, onReorder, opts = {}) {
+  const onTap = typeof opts.onTap === "function" ? opts.onTap : null;
+  const onDragStart = typeof opts.onDragStart === "function" ? opts.onDragStart : null;
+  const getScrollHost = () => {
+    const m = $("#modalRoot .modal");
+    if (!m) return null;
+    const inner = m.querySelector(".modal-scroll-body");
+    if (inner && inner.scrollHeight > inner.clientHeight + 2) return inner;
+    return m;
+  };
   list.querySelectorAll("[data-route]").forEach((row) => {
-    const handle = row.querySelector("[data-drag-handle]");
-    if (!handle) return;
-    let timer = null, drag = null, placeholder = null, pointerId = null, startX = 0, startY = 0, currentY = 0, autoFrame = null, initialBodyOverflow = "", dragLeft = 0, grabY = 0;
-    const panel = () => $("#modalRoot .modal");
+    let timer = null, drag = null, placeholder = null, pointerId = null, activeTouchBlock = false;
+    let startX = 0, startY = 0, currentY = 0, autoFrame = null, initialBodyOverflow = "", dragLeft = 0, grabY = 0;
+    let moved = false, swiped = false;
     const stopAuto = () => {
       if (autoFrame !== null) {
         cancelAnimationFrame(autoFrame);
         autoFrame = null;
       }
     };
+    const blockTouchScroll = (ev) => {
+      if (drag && ev.cancelable) ev.preventDefault();
+    };
+    const setTouchBlock = (enable) => {
+      if (enable && !activeTouchBlock) {
+        window.addEventListener("touchmove", blockTouchScroll, { passive: false });
+        activeTouchBlock = true;
+      } else if (!enable && activeTouchBlock) {
+        window.removeEventListener("touchmove", blockTouchScroll, { passive: false });
+        activeTouchBlock = false;
+      }
+    };
     const currentOrder = () => [...list.querySelectorAll("[data-route]")].map((x) => x.dataset.route);
     const clearStyles = (el) => {
       if (!el) return;
-      el.classList.remove("dragging");
-      for (const prop of ["position", "left", "top", "width", "height", "zIndex", "pointerEvents", "margin"]) el.style[prop] = "";
+      el.classList.remove("dragging", "is-dragging-wrap");
+      for (const prop of ["position", "left", "top", "width", "height", "zIndex", "pointerEvents", "margin", "transform", "transition"]) el.style[prop] = "";
+    };
+    const syncLiveBadges = (dragItem) => {
+      let pos = 1;
+      for (const child of list.children) {
+        if (child === dragItem) continue;
+        if (child === placeholder) {
+          const b = drag?.querySelector(".route-pos-badge");
+          if (b) b.textContent = String(pos);
+          pos++;
+        } else {
+          const b = child.querySelector(".route-pos-badge");
+          if (b) b.textContent = String(pos);
+          pos++;
+        }
+      }
+    };
+    const updatePlaceholder = (clientY) => {
+      if (!drag || !placeholder) return;
+      const dragItem = drag.closest(".swipe-wrap") || drag;
+      const rows = [...list.children].filter((x) => x !== dragItem && x !== placeholder && (x.matches("[data-route]") || x.querySelector("[data-route]")));
+      const target = rows.find((x) => {
+        const b = x.getBoundingClientRect();
+        return clientY < b.top + b.height / 2;
+      });
+      const changed = target ? placeholder.nextSibling !== target : placeholder.nextSibling !== null;
+      if (!changed) return;
+      const prevTops = new Map();
+      rows.forEach((el) => prevTops.set(el, el.getBoundingClientRect().top));
+      if (target) list.insertBefore(placeholder, target);
+      else list.appendChild(placeholder);
+      rows.forEach((el) => {
+        const prev = prevTops.get(el);
+        const nextTop = el.getBoundingClientRect().top;
+        const delta = prev - nextTop;
+        if (Math.abs(delta) > 0.5) {
+          el.style.transition = "none";
+          el.style.transform = `translate3d(0, ${delta}px, 0)`;
+          void el.offsetHeight;
+          el.style.transition = "transform 150ms cubic-bezier(0.22, 1, 0.36, 1)";
+          el.style.transform = "translate3d(0, 0, 0)";
+          clearTimeout(el._flipTimer);
+          el._flipTimer = setTimeout(() => {
+            if (!el.classList.contains("is-dragging-wrap")) {
+              el.style.transition = "";
+              el.style.transform = "";
+            }
+          }, 170);
+        }
+      });
+      syncLiveBadges(dragItem);
+    };
+    const detachWindowListeners = () => {
+      window.removeEventListener("pointermove", onWinMove, { passive: false });
+      window.removeEventListener("pointerup", onWinUp, { passive: false });
+      window.removeEventListener("pointercancel", onWinCancel);
     };
     const cleanup = (restore) => {
       clearTimeout(timer);
       timer = null;
       stopAuto();
+      setTouchBlock(false);
+      detachWindowListeners();
       if (drag && placeholder?.parentNode && restore) {
         const dragItem = drag.closest(".swipe-wrap") || drag;
         placeholder.parentNode.insertBefore(dragItem, placeholder);
         placeholder.remove();
-        onReorder(currentOrder());
+        clearStyles(dragItem);
+        drag.classList.remove("dragging");
+        delete drag.dataset.dragging;
+        drag.style.touchAction = "";
+        const next = currentOrder();
+        placeholder = null;
+        drag = null;
+        document.body.style.overflow = initialBodyOverflow;
+        onReorder(next);
+        return;
       }
       if (drag) {
         const dragItem = drag.closest(".swipe-wrap") || drag;
         clearStyles(dragItem);
         drag.classList.remove("dragging");
+        delete drag.dataset.dragging;
+        drag.style.touchAction = "";
       }
       placeholder?.remove();
       placeholder = null;
@@ -341,84 +429,99 @@ export function bindCategoryDrag(list, onReorder) {
         autoFrame = null;
         return;
       }
-      const p = panel();
+      const p = getScrollHost();
       if (p) {
-        const r = p.getBoundingClientRect(), edge = 70;
+        const r = p.getBoundingClientRect();
+        const sticky = $("#modalRoot .modal .store-name-sticky");
+        const topBound = sticky ? Math.max(r.top, sticky.getBoundingClientRect().bottom) : r.top;
+        const edge = 58;
         let d = 0;
-        if (currentY < r.top + edge) d = -Math.min(13, Math.max(2, (r.top + edge - currentY) / 3));
-        else if (currentY > r.bottom - edge) d = Math.min(13, Math.max(2, (currentY - (r.bottom - edge)) / 3));
-        if (d) p.scrollTop = Math.max(0, Math.min(p.scrollHeight - p.clientHeight, p.scrollTop + d));
+        if (currentY < topBound + edge) d = -Math.min(14, Math.max(2.5, (topBound + edge - currentY) / 3));
+        else if (currentY > r.bottom - edge) d = Math.min(14, Math.max(2.5, (currentY - (r.bottom - edge)) / 3));
+        if (d) {
+          const prevTop = p.scrollTop;
+          p.scrollTop = Math.max(0, Math.min(p.scrollHeight - p.clientHeight, p.scrollTop + d));
+          if (p.scrollTop !== prevTop) updatePlaceholder(currentY);
+        }
       }
       autoFrame = requestAnimationFrame(autoScroll);
     };
-    handle.addEventListener("pointerdown", (e) => {
-      if (e.button !== 0) return;
-      startX = e.clientX;
-      startY = currentY = e.clientY;
-      pointerId = e.pointerId;
+    const beginDrag = () => {
+      if (!row.isConnected || row.dataset.swiping === "1" || row.dataset.swipeDeleting === "1" || drag) return;
+      onDragStart?.(row.dataset.route);
+      drag = row;
+      row.dataset.dragging = "1";
+      row.style.touchAction = "none";
       try {
-        handle.setPointerCapture(pointerId);
+        navigator.vibrate?.(16);
       } catch (_) {
       }
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        if (!row.isConnected) return;
-        drag = row;
-        const dragItem = row.closest(".swipe-wrap") || row;
-        const r = dragItem.getBoundingClientRect();
-        dragLeft = r.left;
-        grabY = currentY - r.top;
-        placeholder = document.createElement("div");
-        placeholder.className = "route-row placeholder";
-        placeholder.style.height = r.height + "px";
-        placeholder.style.marginBottom = getComputedStyle(dragItem).marginBottom;
-        dragItem.parentNode.insertBefore(placeholder, dragItem.nextSibling);
-        try {
-          handle.setPointerCapture(pointerId);
-        } catch (_) {
-        }
-        dragItem.style.width = r.width + "px";
-        dragItem.style.height = r.height + "px";
-        dragItem.style.margin = "0";
-        dragItem.style.position = "fixed";
-        dragItem.style.left = r.left + "px";
-        dragItem.style.top = r.top + "px";
-        dragItem.style.zIndex = "100";
-        dragItem.style.pointerEvents = "none";
-        row.classList.add("dragging");
-        initialBodyOverflow = document.body.style.overflow;
-        document.body.style.overflow = "hidden";
-        autoFrame = requestAnimationFrame(autoScroll);
-      }, 180);
-      e.preventDefault();
-    }, { passive: false });
-    handle.addEventListener("pointermove", (e) => {
+      const dragItem = row.closest(".swipe-wrap") || row;
+      const r = dragItem.getBoundingClientRect();
+      dragLeft = r.left;
+      grabY = currentY - r.top;
+      placeholder = document.createElement("div");
+      placeholder.className = "route-row placeholder";
+      placeholder.style.height = r.height + "px";
+      placeholder.style.marginBottom = getComputedStyle(dragItem).marginBottom;
+      dragItem.parentNode.insertBefore(placeholder, dragItem.nextSibling);
+      try {
+        row.setPointerCapture(pointerId);
+      } catch (_) {
+      }
+      dragItem.style.width = r.width + "px";
+      dragItem.style.height = r.height + "px";
+      dragItem.style.margin = "0";
+      dragItem.style.position = "fixed";
+      dragItem.style.left = r.left + "px";
+      dragItem.style.top = r.top + "px";
+      dragItem.style.zIndex = "100";
+      dragItem.style.pointerEvents = "none";
+      dragItem.classList.add("is-dragging-wrap");
+      row.classList.add("dragging");
+      initialBodyOverflow = document.body.style.overflow;
+      document.body.style.overflow = "hidden";
+      setTouchBlock(true);
+      autoFrame = requestAnimationFrame(autoScroll);
+    };
+    const onWinMove = (e) => {
+      if (e.pointerId !== pointerId) return;
       currentY = e.clientY;
       if (!drag) {
-        if (Math.abs(e.clientX - startX) > 8 || Math.abs(e.clientY - startY) > 8) {
+        const dx = e.clientX - startX, dy = e.clientY - startY;
+        if (Math.abs(dx) > 8 || Math.abs(dy) > 8) moved = true;
+        if (e.pointerType === "mouse" && Math.abs(dy) > 4 && Math.abs(dy) >= Math.abs(dx)) {
+          moved = true;
           clearTimeout(timer);
           timer = null;
+          beginDrag();
+        } else if (Math.abs(dx) > 10 || Math.abs(dy) > 10) {
+          moved = true;
+          clearTimeout(timer);
+          timer = null;
+          detachWindowListeners();
         }
         return;
       }
-      e.preventDefault();
+      if (e.cancelable) e.preventDefault();
       const dragItem = drag.closest(".swipe-wrap") || drag;
       dragItem.style.left = dragLeft + "px";
       dragItem.style.top = e.clientY - grabY + "px";
-      const rows = [...list.children].filter((x) => x !== dragItem && x !== placeholder && (x.matches("[data-route]") || x.querySelector("[data-route]")));
-      const target = rows.find((x) => {
-        const b = x.getBoundingClientRect();
-        return e.clientY < b.top + b.height / 2;
-      });
-      if (target) list.insertBefore(placeholder, target);
-      else list.appendChild(placeholder);
-    }, { passive: false });
+      updatePlaceholder(e.clientY);
+    };
     const finish = (e) => {
       clearTimeout(timer);
       timer = null;
-      if (!drag) return;
+      detachWindowListeners();
+      setTouchBlock(false);
+      if (!drag) {
+        if (onTap && !moved && !swiped && row.dataset.swiping !== "1" && row.dataset.swipeDeleting !== "1" && row.isConnected) {
+          onTap(row.dataset.route);
+        }
+        return;
+      }
       try {
-        handle.releasePointerCapture(pointerId);
+        row.releasePointerCapture(pointerId);
       } catch (_) {
       }
       const dragItem = drag.closest(".swipe-wrap") || drag;
@@ -428,6 +531,8 @@ export function bindCategoryDrag(list, onReorder) {
       }
       clearStyles(dragItem);
       drag.classList.remove("dragging");
+      delete drag.dataset.dragging;
+      drag.style.touchAction = "";
       placeholder?.remove();
       placeholder = null;
       const next = currentOrder();
@@ -438,10 +543,40 @@ export function bindCategoryDrag(list, onReorder) {
         console.error(err);
         showToast("Impossibile salvare la sequenza dei reparti");
       });
-      e?.preventDefault?.();
+      if (e?.cancelable) e.preventDefault();
     };
-    handle.addEventListener("pointerup", finish, { passive: false });
-    handle.addEventListener("pointercancel", () => cleanup(true));
+    const onWinUp = (e) => {
+      if (e.pointerId !== pointerId) return;
+      finish(e);
+    };
+    const onWinCancel = (e) => {
+      if (e.pointerId !== pointerId) return;
+      cleanup(true);
+    };
+    row.addEventListener("contextmenu", (e) => e.preventDefault());
+    row.addEventListener("swipestart", () => {
+      swiped = true;
+      clearTimeout(timer);
+      timer = null;
+      detachWindowListeners();
+    });
+    row.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      if (row.dataset.swiping === "1" || row.dataset.swipeDeleting === "1") return;
+      startX = e.clientX;
+      startY = currentY = e.clientY;
+      pointerId = e.pointerId;
+      moved = false;
+      swiped = false;
+      clearTimeout(timer);
+      window.addEventListener("pointermove", onWinMove, { passive: false });
+      window.addEventListener("pointerup", onWinUp, { passive: false });
+      window.addEventListener("pointercancel", onWinCancel);
+      timer = setTimeout(() => {
+        timer = null;
+        beginDrag();
+      }, e.pointerType === "mouse" ? 210 : 185);
+    });
   });
 }
 
@@ -450,11 +585,21 @@ export async function openManageCategories(storeId) {
   if (!s) return;
   let cats = await allCategoriesSorted(), routes = (await getAll("storeCategoryRoutes")).filter((r) => r.storeId === storeId).sort((a, b) => a.position - b.position);
   let order = routes.map((r) => r.categoryId).filter((id, i, a) => cats.some((c) => c.id === id) && a.indexOf(id) === i);
-  const copySvg = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="3" width="12" height="15" rx="1.8" fill="white" stroke="currentColor" stroke-width="1.8"/><rect x="4" y="7" width="12" height="14" rx="1.8" fill="white" stroke="currentColor" stroke-width="1.8"/><path d="M9 10h5M9 13h5M9 16h4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>`;
-  const colorSvg = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 0 0 0 18c1.1 0 1.8-.7 1.8-1.6 0-.5-.2-.9-.4-1.2-.2-.3-.4-.7-.4-1.1 0-.9.7-1.6 1.6-1.6H16.5A4.5 4.5 0 0 0 21 11c0-4.4-4-8-9-8z" fill="#fff8e6" stroke="#174f86" stroke-width="1.7" stroke-linejoin="round"/><circle cx="7.5" cy="11" r="1.4" fill="#e02424"/><circle cx="10.2" cy="7.5" r="1.4" fill="#f5b700"/><circle cx="14.5" cy="7.5" r="1.4" fill="#159447"/><circle cx="17.2" cy="11" r="1.4" fill="#1d6fd6"/></svg>`;
-  const routeSvg = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M8.5 18H13a3 3 0 0 0 0-6h-2a3 3 0 0 1 0-6h4.5"/></svg>`;
-  const dragSvg = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>`;
+  let pickedRouteId = null;
+  const copySvg = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="2.8" width="11.5" height="14.2" rx="2.2" fill="#cfe6fc" stroke="#174f86" stroke-width="1.65"/><rect x="4" y="6.8" width="11.5" height="14.4" rx="2.2" fill="#ffffff" stroke="#174f86" stroke-width="1.7"/><path d="M7.2 10.6h5.1M7.2 13.7h5.1M7.2 16.8h3.4" stroke="#174f86" stroke-width="1.55" stroke-linecap="round"/><circle cx="17.2" cy="17.4" r="4.3" fill="#159447" stroke="#ffffff" stroke-width="1.35"/><path d="M15.4 17.4h3.5M17.5 15.8l1.6 1.6-1.6 1.6" fill="none" stroke="#ffffff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  const colorSvg = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 0 0 0 18c1.1 0 1.8-.7 1.8-1.6 0-.5-.2-.9-.4-1.2-.2-.3-.4-.7-.4-1.1 0-.9.7-1.6 1.6-1.6H16.5A4.5 4.5 0 0 0 21 11c0-4.4-4-8-9-8z" fill="#ffffff" stroke="#123e6d" stroke-width="1.75" stroke-linejoin="round"/><circle cx="7.5" cy="11" r="1.45" fill="#e02424"/><circle cx="10.2" cy="7.5" r="1.45" fill="#f5b700"/><circle cx="14.5" cy="7.5" r="1.45" fill="#159447"/><circle cx="17.2" cy="11" r="1.45" fill="#1d6fd6"/></svg>`;
   const plusSvg = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/></svg>`;
+  const fitRouteNames = (root) => {
+    if (!root) return;
+    root.querySelectorAll(".route-row .route-name").forEach((el) => {
+      el.style.fontSize = "";
+      let fs = parseFloat(getComputedStyle(el).fontSize) || 13;
+      while (el.scrollWidth > el.clientWidth + 1 && fs > 10) {
+        fs -= 0.5;
+        el.style.fontSize = fs + "px";
+      }
+    });
+  };
   const persist = async () => {
     cats = await allCategoriesSorted();
     order = order.filter((id, i, a) => cats.some((c) => c.id === id) && a.indexOf(id) === i);
@@ -474,13 +619,48 @@ export async function openManageCategories(storeId) {
     const selected = new Set(order), used = order.map((id) => cats.find((c) => c.id === id)).filter(Boolean), other = cats.filter((c) => !selected.has(c.id));
     const content = $("#manageCategoryContent");
     if (!content) return;
+    if (pickedRouteId && (!order.includes(pickedRouteId) || order.length <= 1)) pickedRouteId = null;
     content.innerHTML = `
-    <div class="category-section-head route-section-head"><span class="route-title-with-ico"><span class="route-title-ico" aria-hidden="true">${routeSvg}</span><strong>Percorso di Spesa (${used.length})</strong></span><div class="route-head-actions"><button type="button" class="header-icon copy-mini" id="copyRouteBtn" aria-label="Copia configurazione da altro supermercato" title="Copia configurazione">${copySvg}</button><button type="button" class="header-icon trash-mini" id="removeAllStoreCategories" ${used.length ? "" : "disabled"} aria-label="Rimuovi tutti i reparti dal percorso" title="Rimuovi tutti i reparti dal percorso">${TRASH_OFFICE}</button></div></div>
-    <div id="usedCategoryList">${used.map((c) => swipeWrap(`<div class="route-row" data-route="${c.id}"><span class="route-name">${esc(c.name)}</span><button type="button" class="route-drag-handle" data-drag-handle aria-label="Trascina ${esc(c.name)} per cambiare posizione" title="Trascina per ordinare">${dragSvg}</button></div>`, "swipe-route")).join("") || '<div class="empty route-empty">Inizia ad aggiungere reparti e ordinali<br>secondo il percorso di spesa.</div>'}</div>
+    <div class="category-section-head route-section-head"><span class="route-title-with-ico"><strong>Percorso di Spesa</strong><span class="title-count-badge">${used.length}</span></span><div class="route-head-actions"><button type="button" class="header-icon copy-mini" id="copyRouteBtn" aria-label="Copia configurazione da altro supermercato" title="Copia configurazione">${copySvg}</button><button type="button" class="header-icon trash-mini" id="removeAllStoreCategories" ${used.length ? "" : "disabled"} aria-label="Rimuovi tutti i reparti dal percorso" title="Rimuovi tutti i reparti dal percorso">${TRASH_OFFICE}</button></div></div>
+    <div id="routePickBar" class="route-pick-bar" hidden></div>
+    <div id="usedCategoryList">${used.map((c, idx) => swipeWrap(`<div class="route-row" data-route="${c.id}"><span class="route-pos-badge" aria-hidden="true">${idx + 1}</span><span class="route-name">${esc(c.name)}</span></div>`, "swipe-route", { deleteLabel: "Rimuovi" })).join("") || '<div class="empty route-empty">Inizia ad aggiungere reparti e ordinali<br>secondo il percorso di spesa.</div>'}</div>
     <div class="category-section-head"><strong>Reparti disponibili (${other.length})</strong><button type="button" class="btn btn-primary btn-small" id="addAllStoreCategories" ${other.length ? "" : "disabled"}>Aggiungi tutti</button></div>
     <div id="unusedCategoryList">${other.map((c) => `<div class="route-row route-row-unselected"><span class="route-name">${esc(c.name)}</span><button type="button" class="circle-add" data-add-store-cat="${c.id}" aria-label="Aggiungi ${esc(c.name)} a questo supermercato" title="Aggiungi reparto">${plusSvg}</button></div>`).join("") || '<div class="empty">Tutti i reparti sono gi\xE0 utilizzati.</div>'}</div><button type="button" class="btn btn-primary btn-block" id="newStoreCategoryBtn" style="margin-top:10px">+ Nuovo Reparto</button>`;
+    const syncPickUI = () => {
+      const listEl = $("#usedCategoryList");
+      const bar = $("#routePickBar");
+      if (!listEl || !bar) return;
+      const valid = pickedRouteId && order.includes(pickedRouteId) && order.length > 1;
+      if (!valid) {
+        pickedRouteId = null;
+        listEl.classList.remove("is-pick-mode");
+        listEl.querySelectorAll("[data-route]").forEach((r) => {
+          r.classList.remove("is-picked");
+          r.removeAttribute("aria-selected");
+        });
+        bar.hidden = true;
+        bar.innerHTML = "";
+        return;
+      }
+      const pickedIdx = order.indexOf(pickedRouteId);
+      const pickedCat = cats.find((c) => c.id === pickedRouteId);
+      listEl.classList.add("is-pick-mode");
+      listEl.querySelectorAll("[data-route]").forEach((r) => {
+        const isSel = r.dataset.route === pickedRouteId;
+        r.classList.toggle("is-picked", isSel);
+        r.setAttribute("aria-selected", String(isSel));
+      });
+      bar.hidden = false;
+      bar.innerHTML = `<span class="route-pick-info"><span class="route-pick-badge">${pickedIdx + 1}</span><span class="route-pick-text"><strong>${esc(pickedCat ? pickedCat.name : "")}</strong> \u2014 tocca la riga di destinazione</span></span><button type="button" class="route-pick-cancel" id="cancelRoutePickBtn">Annulla</button>`;
+      $("#cancelRoutePickBtn")?.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        pickedRouteId = null;
+        syncPickUI();
+      });
+    };
     const copyBtn = $("#copyRouteBtn");
     if (copyBtn) copyBtn.onclick = () => {
+      pickedRouteId = null;
       const prevScroll = getManageScroll();
       const refreshOrder = async () => {
         const latest = (await getAll("storeCategoryRoutes")).filter((r) => r.storeId === storeId).sort((a, b) => a.position - b.position);
@@ -498,8 +678,9 @@ export async function openManageCategories(storeId) {
     if (delAll) delAll.onclick = async () => {
       if (!order.length) return;
       const prevScroll = getManageScroll();
-      const yes = await confirmDialog("Rimuovi tutti i reparti dal percorso", `Vuoi rimuovere tutti i reparti dal percorso di \u201C${esc(s.name)}\u201D?<br>I reparti non verranno comunque rimossi dal database.`, "Rimuovi tutti", { closeButton: false, backdropClose: false, overlay: true });
+      const yes = await confirmDialog("Rimuovi tutti i reparti dal percorso", `Vuoi rimuovere tutti i reparti dal percorso di \u201C${esc(s.name)}\u201D?<br>I reparti rimossi non verranno comunque eliminati dal database.`, "Rimuovi tutti", { closeButton: false, backdropClose: false, overlay: true });
       if (yes) {
+        pickedRouteId = null;
         order = [];
         await persist();
         paint(prevScroll);
@@ -507,6 +688,7 @@ export async function openManageCategories(storeId) {
       }
     };
     $("#newStoreCategoryBtn").onclick = () => {
+      pickedRouteId = null;
       const prevScroll = getManageScroll();
       openNewCategoryWindow(async () => {
         cats = await allCategoriesSorted();
@@ -515,6 +697,7 @@ export async function openManageCategories(storeId) {
     };
     const addAll = $("#addAllStoreCategories");
     if (addAll) addAll.onclick = async () => {
+      pickedRouteId = null;
       const prevScroll = getManageScroll();
       for (const c of other) if (!order.includes(c.id)) order.push(c.id);
       await persist();
@@ -525,12 +708,14 @@ export async function openManageCategories(storeId) {
     bindSwipeDelete($("#usedCategoryList"), "[data-route]", async (row) => {
       const prevScroll = getManageScroll();
       const id = row.dataset.route;
+      if (pickedRouteId === id) pickedRouteId = null;
       const prevOrder = [...order];
       order = order.filter((x) => x !== id);
       await persist();
       paint(prevScroll);
       await refreshStoreCount();
       showUndoToast("Reparto rimosso dal percorso", async () => {
+        pickedRouteId = null;
         order = prevOrder;
         await persist();
         if ($("#manageCategoryContent")) paint(prevScroll);
@@ -539,6 +724,7 @@ export async function openManageCategories(storeId) {
     });
     content.querySelectorAll("[data-add-store-cat]").forEach((b) => b.addEventListener("click", async (e) => {
       e.stopPropagation();
+      pickedRouteId = null;
       const prevScroll = getManageScroll();
       const id = b.dataset.addStoreCat;
       if (!order.includes(id)) order.push(id);
@@ -547,12 +733,64 @@ export async function openManageCategories(storeId) {
       await refreshStoreCount();
     }));
     const list = $("#usedCategoryList");
-    if (list) bindCategoryDrag(list, async (next) => {
-      order = next.filter((id) => cats.some((c) => c.id === id));
-      await persist();
-      paint();
-      await refreshStoreCount();
-    });
+    if (list) {
+      bindCategoryDrag(list, async (next) => {
+        pickedRouteId = null;
+        const prevScroll = getManageScroll();
+        order = next.filter((id) => cats.some((c) => c.id === id));
+        await persist();
+        paint(prevScroll);
+        await refreshStoreCount();
+      }, {
+        onDragStart: () => {
+          if (pickedRouteId) {
+            pickedRouteId = null;
+            syncPickUI();
+          }
+        },
+        onTap: async (catId) => {
+          if (order.length <= 1) return;
+          if (!pickedRouteId) {
+            pickedRouteId = catId;
+            try {
+              navigator.vibrate?.(10);
+            } catch (_) {
+            }
+            syncPickUI();
+            return;
+          }
+          if (pickedRouteId === catId) {
+            pickedRouteId = null;
+            syncPickUI();
+            return;
+          }
+          const fromIdx = order.indexOf(pickedRouteId);
+          const toIdx = order.indexOf(catId);
+          const movedId = pickedRouteId;
+          const catObj = cats.find((c) => c.id === movedId);
+          pickedRouteId = null;
+          if (fromIdx < 0 || toIdx < 0 || fromIdx === toIdx) {
+            syncPickUI();
+            return;
+          }
+          const prevScroll = getManageScroll();
+          order.splice(fromIdx, 1);
+          order.splice(toIdx, 0, movedId);
+          await persist();
+          paint(prevScroll);
+          await refreshStoreCount();
+          const movedRow = $(`#usedCategoryList [data-route="${CSS.escape(movedId)}"]`);
+          if (movedRow) {
+            movedRow.classList.add("route-row-moved");
+            movedRow.scrollIntoView({ block: "nearest", behavior: "smooth" });
+            setTimeout(() => movedRow.classList.remove("route-row-moved"), 850);
+          }
+          if (catObj) showToast(`${catObj.name} \u2192 posizione ${toIdx + 1}`);
+        }
+      });
+    }
+    syncPickUI();
+    fitRouteNames(content);
     if (scrollBefore && (scrollBefore.m > 0 || scrollBefore.b > 0)) {
       const apply = () => {
         const m = $("#modalRoot .modal"), bd = $("#modalBackdrop");
@@ -732,6 +970,7 @@ export async function openManageCategories(storeId) {
     renderColorUI();
   };
   const showManageModal = async (savedScroll = null) => {
+    pickedRouteId = null;
     const st = await settings(), allStores = await allStoresSorted();
     const body = `<div class="store-name-sticky"><div class="field" style="margin:0 0 6px"><label for="storeNameInput">Nome <span class="label-hint">(max 20 caratteri)</span></label></div><div class="name-copy-row"><div class="field" style="flex:1;min-width:0;margin:0"><div class="name-box"><input id="storeNameInput" type="text" maxlength="20" enterkeyhint="done" value="${esc(s.name)}" autocomplete="off" autocapitalize="characters"></div></div><button type="button" class="btn btn-secondary copy-icon-btn store-color-icon-btn" id="storeColorBtn" aria-label="Personalizza colori supermercato" title="Colori supermercato">${colorSvg}</button></div></div>
     <div id="manageCategoryContent"></div>`;
@@ -741,7 +980,7 @@ export async function openManageCategories(storeId) {
     {
       const h = $("#modalRoot .modal-header");
       h.querySelector("h2").insertAdjacentHTML("beforeend", infoBtn);
-      h.insertAdjacentHTML("afterend", '<div class="info-pop" hidden>Personalizza i colori di identificazione del supermercato, aggiungi i reparti che utilizzi e trascinali per ordinarli secondo il tuo percorso di spesa.</div>');
+      h.insertAdjacentHTML("afterend", '<div class="info-pop" hidden>Personalizza i colori di identificazione del supermercato, aggiungi i reparti che utilizzi, poi tieni premuto e trascina un reparto oppure toccalo brevemente e tocca la riga di destinazione per ordinarlo secondo il tuo percorso di spesa.<br>Per rimuovere un reparto dal percorso, scorrere verso destra.</div>');
     }
     const nameIn = $("#storeNameInput");
     forceUppercaseInput(nameIn);
