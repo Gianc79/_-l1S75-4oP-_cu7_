@@ -2517,9 +2517,9 @@ input.has-undo-x-left,.name-box input.has-undo-x-left,.name-box.dirty input.has-
 #replaceChoices .choice-row.already-in-list .row-sub{flex:0 0 auto;margin-top:0;margin-left:auto;white-space:nowrap;font-size:12px;font-weight:400;line-height:1.18;color:var(--muted)}
 #replaceChoices .replace-choice-price{flex:0 0 auto;margin-left:auto;font-size:12px;font-weight:600;font-style:italic;line-height:1.18;color:var(--muted);white-space:nowrap}
 #replaceChoices .replace-choice-cat{display:block;font-size:11.5px;font-weight:500;line-height:1.18;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
-/* Modifica assegnazioni: etichetta Prezzo Unit. SCONTATO in riquadro giallo stile badge sconto scontrino */
-#quickManualBox>label>strong{display:inline-block;background:#ffe047;color:#123e6d;border:1px solid #e0b800;border-radius:6px;padding:3px 6px;font-weight:850;line-height:1.18}
-.assign-free-offer-row>.free-offer-opt{display:inline-flex;width:fit-content;max-width:100%}
+/* Etichette Prezzo Unit. SCONTATO in riquadro giallo stile badge sconto scontrino */
+#quickManualBox>label>strong,#addNewProdDiscountRow>label>strong{display:inline-block;background:#ffe047;color:#123e6d;border:1px solid #e0b800;border-radius:6px;padding:3px 6px;font-weight:850;line-height:1.18}
+.assign-free-offer-row>.free-offer-opt,.new-prod-free-offer-row>.free-offer-opt{display:inline-flex;width:fit-content;max-width:100%}
 .assign-put-cart-row{margin-top:auto;padding:12px 4px 2px;display:flex;align-items:center;justify-content:center}
 .assign-put-cart-opt{display:inline-flex;width:fit-content;max-width:100%;min-height:30px;padding:5px 11px;gap:8px;border-radius:10px;border:1px solid #d0e0ee;background:#f4f9fd;font-size:14px;font-weight:750;color:#123e6d;cursor:pointer;transition:background .15s ease,border-color .15s ease,color .15s ease}
 .assign-put-cart-opt:has(input:checked){background:#eaf7ef;border-color:#9bd5b2;color:#0e5c2d}
@@ -2550,6 +2550,7 @@ input.has-undo-x-left,.name-box input.has-undo-x-left,.name-box.dirty input.has-
 .assign-product-act-btn.is-replace:active{transform:translateY(1.5px);background:linear-gradient(180deg,#e3f7ef 0%,#c2e6d8 100%);box-shadow:inset 0 1px 2px rgba(14,89,66,.15),0 0.5px 0 #76b09a,0 1px 3px rgba(15,82,60,.1)}
 .modal:has(.assign-editor) .modal-actions:not(:has(.assign-cart-save-btn)){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;align-items:stretch}
 .modal:has(.assign-editor) .modal-actions:not(:has(.assign-cart-save-btn)) .btn{width:100%;min-width:0;min-height:42px;padding:9px 10px;font-size:clamp(13.5px,3.85vw,15px);line-height:1.15;letter-spacing:-.2px;white-space:nowrap}
+#quickStoreTrigger{font-size:13px}
 @media(max-height:700px){
   .assign-product-info{padding:7px 11px 6px}
   .assign-product-actions{padding:6px 8px 7px;gap:7px}
@@ -2560,6 +2561,95 @@ input.has-undo-x-left,.name-box input.has-undo-x-left,.name-box.dirty input.has-
   .assign-product-act-btn svg{width:14px;height:14px;flex:0 0 14px}
   .modal-sticky-footer .modal-actions:has(.prod-detail-save-btn) .btn,.modal:has(.assign-editor) .modal-actions:not(:has(.assign-cart-save-btn)) .btn{padding:8px 6px;font-size:13px}
 }
+/* Finestre Nuovo articolo e Dettagli articolo: campi Reparto/Nome/Marca compatti (1) + widget Imballo 2B combinato */
+.product-main-card{padding:12px 13px;gap:11px}
+.product-main-card #prodCategoryTrigger,.product-main-card #prodItemName,.product-main-card #prodBrand{min-height:40px;height:40px;padding:7px 12px;border-radius:11px;font-size:15px}
+.product-main-card .brand-ghost{padding-top:7px;padding-bottom:7px;border-radius:11px;font-size:15px}
+.prod-pack-tab{min-height:32px;margin-top:4px;padding:5px 10px;font-size:13px}
+.prod-pack-tab.active{min-height:37px}
+.prod-pack-panel{padding:8px 9px;gap:6px}
+.prod-pack-panel .prod-net-row{gap:7px}
+.prod-pack-multipage.is-confezione .prod-sfuso-um-seg{display:none}
+.prod-pack-multipage.is-sfuso .prod-sfuso-um-seg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding:0}
+.prod-pack-multipage.is-sfuso .prod-sfuso-um-seg .prod-um-btn{min-height:38px;height:38px;padding:4px 5px;font-size:14px;border-radius:10px}
+.prod-pack-multipage.is-sfuso .prod-net-combo-row,.prod-pack-multipage.is-sfuso .prod-pieces-expand-wrap{display:none}
+.prod-net-combo-row{position:relative;display:flex;align-items:stretch;gap:7px;width:100%;min-width:0}
+.prod-combo-qty-box{flex:1 1 auto;width:auto;min-width:0}
+.prod-net-combo-row .prod-combo-qty-box input#prodPackQty{width:100%;min-height:40px;height:40px;padding:6px 12px;border-radius:10px;font-size:16px;font-weight:750;text-align:right}
+.prod-um-combo-dd{position:static;flex:0 0 84px;width:84px;display:flex}
+.prod-net-row .prod-um-combo-btn{width:100%;min-height:40px;height:40px;padding:4px 10px;border-radius:10px;font-size:15px;font-weight:800;gap:5px}
+.prod-net-row .prod-um-combo-btn.invalid{border-color:var(--danger)!important;box-shadow:0 0 0 2px rgba(180,35,24,.18)!important}
+.prod-um-combo-menu{position:absolute;left:0;right:0;top:calc(100% + 6px);width:auto;min-width:0;z-index:42;padding:8px 9px;gap:6px;border-radius:12px;border:1.5px solid #93b8dc;background:#f4f9fe;box-shadow:0 12px 26px rgba(18,52,86,.22)}
+.prod-um-group{display:grid;grid-template-columns:74px minmax(0,1fr);align-items:center;gap:8px;padding-bottom:6px;border-bottom:1px dashed #d0e1f0}
+.prod-um-group:last-child{padding-bottom:0;border-bottom:0}
+.prod-um-group-lbl{font-size:11.5px;font-weight:800;text-transform:uppercase;letter-spacing:.3px;color:#4a6782;line-height:1.15}
+.prod-um-group-opts{display:flex;align-items:center;gap:6px;min-width:0}
+.prod-um-combo-menu .prod-um-opt{flex:1 1 0;min-width:0;max-width:74px;min-height:33px;height:33px;padding:4px 8px;border-radius:9px;font-size:13.5px;font-weight:750}
+.prod-pieces-expand-wrap{display:block;width:100%;min-width:0}
+.prod-pieces-expand-wrap.is-hidden-unit{display:none}
+.prod-pieces-toggle-btn{display:flex;align-items:center;justify-content:center;gap:5px;width:100%;min-height:34px;padding:6px 10px;border-radius:10px;border:1.5px solid #96bae0;background:linear-gradient(180deg,#f5faff 0%,#dbeafb 100%);color:#164878;font-family:inherit;font-size:12.5px;font-weight:750;line-height:1.15;cursor:pointer;appearance:none;-webkit-appearance:none;box-shadow:inset 0 1px 0 rgba(255,255,255,.92),0 2.5px 0 #7fa7d4,0 4px 8px rgba(23,79,134,.13);transition:transform .08s ease,box-shadow .08s ease,background .12s ease}
+.prod-pieces-toggle-btn:active{transform:translateY(1.5px);background:linear-gradient(180deg,#e6f2fe 0%,#c7e0fa 100%);box-shadow:inset 0 1px 2px rgba(22,72,120,.16),0 1px 0 #7fa7d4,0 1px 4px rgba(23,79,134,.10)}
+.prod-pieces-toggle-ico{font-size:13.5px;font-weight:900;line-height:1}
+.prod-pieces-toggle-opt{font-weight:500;color:#3e6388}
+.tip-examples-table td.tip-pack-confezione{color:#19599c;font-weight:700}
+.tip-examples-table td.tip-pack-sfuso{color:#c95400;font-weight:700}
+.prod-pieces-expand-wrap.is-expanded .prod-pieces-toggle-btn{display:none}
+.prod-pieces-expand-wrap:not(.is-expanded) #prodNetPiecesRow{display:none}
+.prod-pieces-expand-wrap.is-expanded #prodNetPiecesRow{display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:8px;padding:7px 0 0;border-top:1px dashed #b9d0e6}
+.prod-pieces-lbl-group{display:inline-flex;align-items:center;gap:6px;flex:0 0 auto}
+.prod-pieces-collapse-btn{width:22px;height:22px;min-height:0;padding:0;border-radius:50%;border:1px solid #c5d5e4;background:#edf4fa;color:#546e87;font-size:15px;font-weight:800;line-height:1;display:grid;place-items:center;cursor:pointer;appearance:none;-webkit-appearance:none;transition:background .12s ease,color .12s ease,border-color .12s ease}
+.prod-pieces-collapse-btn:active{background:#fdecea;border-color:#e5a9a4;color:#b42318}
+.prod-pieces-expand-wrap #prodNetPiecesRow .prod-net-qty-lbl{font-size:13px;font-weight:750;color:#27445f;line-height:1.15}
+.prod-pieces-expand-wrap #prodNetPiecesRow .prod-pieces-ctrl{display:flex;align-items:center;gap:5px;flex:0 0 auto;width:auto}
+.prod-pieces-expand-wrap #prodNetPiecesRow .prod-pieces-box{width:82px;flex:0 0 82px}
+.prod-pieces-expand-wrap #prodNetPiecesRow .prod-pieces-box input#prodPackPieces{min-height:36px;height:36px;padding:5px 8px;font-size:15px;border-radius:9px;text-align:right}
+.prod-pieces-expand-wrap #prodNetPiecesRow .prod-pieces-box input#prodPackPieces::placeholder{font-size:12px;text-align:right}
+.prod-pieces-expand-wrap #prodNetPiecesRow .prod-pieces-ctrl>button{width:32px;height:36px;flex:0 0 32px;font-size:17px;border-radius:9px}
+.prod-pack-multipage .prod-pack-panel:has(.prod-um-combo-btn.invalid){border:1.5px solid var(--danger);box-shadow:0 0 0 2px rgba(180,35,24,.14)}
+@media(max-width:360px){
+  .prod-um-combo-dd{flex:0 0 76px;width:76px}
+  .prod-um-group{grid-template-columns:66px minmax(0,1fr);gap:6px}
+  .prod-um-group-lbl{font-size:10.5px}
+  .prod-pieces-expand-wrap #prodNetPiecesRow .prod-pieces-box{width:72px;flex:0 0 72px}
+  .prod-pieces-expand-wrap #prodNetPiecesRow .prod-pieces-ctrl>button{width:29px;height:36px;flex:0 0 29px;font-size:16px}
+}
+/* Campi Prezzo Unit. LISTINO/SCONTATO, fascia verdina Supermercati e prezzi e allineamento Quantità */
+#quickListPriceBox .name-box,#quickManualBox .name-box{width:120px;flex:0 0 120px}
+#quickManualBox .name-box.has-clear:not(.editing) input,#addNewProdDiscountRow .name-box.has-clear:not(.editing) input{padding-left:34px!important}
+#quickListPriceBox .price-eur,#quickManualBox .price-eur{padding-right:2px}
+.product-stores-section .product-stores-head{margin:-14px -14px 0;padding:10px 14px;background:#e8f5ee;border-bottom:1px solid #c3e2d1;border-radius:14.5px 14.5px 0 0}
+.product-stores-section .product-stores-head .product-stores-icon{background:#ffffff;border:1px solid #b9dec9;color:#117a4b}
+.product-editor .store-price-row .name-box{width:120px;flex:0 0 120px}
+#addNewProdQtyRow .qty-row.new-prod-qty-ctrl{gap:5px;flex:0 0 auto}
+#addNewProdQtyRow .qty-row.new-prod-qty-ctrl>button{width:36px;height:36px;flex:0 0 36px;border-radius:10px;font-size:18px}
+#addNewProdQtyRow .qty-row.new-prod-qty-ctrl .name-box,#addNewProdDiscountRow .name-box{width:116px;flex:0 0 116px}
+#addNewProdQtyRow .qty-row.new-prod-qty-ctrl .name-box input#addNewProdQty{min-height:36px;height:36px;border-radius:10px}
+#addNewProdDiscountRow .manual-input-wrap{gap:5px;flex:0 0 auto}
+#addNewProdDiscountRow .price-eur{width:36px;flex:0 0 36px;padding-right:0;text-align:left}
+@media(max-width:360px){
+  #quickListPriceBox .name-box,#quickManualBox .name-box,.product-editor .store-price-row .name-box{width:108px;flex:0 0 108px}
+  #addNewProdQtyRow .qty-row.new-prod-qty-ctrl>button{width:34px;height:36px;flex:0 0 34px}
+  #addNewProdQtyRow .qty-row.new-prod-qty-ctrl .name-box,#addNewProdDiscountRow .name-box{width:104px;flex:0 0 104px}
+  #addNewProdDiscountRow .price-eur{width:34px;flex:0 0 34px}
+}
+/* Widget filtri: rimozione etichetta FILTRA PER con pulsante Azzera a destra e centrato */
+.prod-filters-box.prod-filters-split{grid-template-columns:minmax(0,1fr) auto}
+.prod-filters-box.prod-filters-split .prod-filters-grid{grid-column:1;grid-row:1}
+.prod-filters-box.prod-filters-split .prod-filters-head,.list-filters-box.prod-filters-split .prod-filters-head{grid-column:2;grid-row:1;display:flex;align-items:center;justify-content:center}
+.archive-filter-bar .archive-filter-top-row{grid-template-columns:minmax(0,1fr) 36px;gap:6px}
+.archive-filter-bar .archive-filter-clear{width:36px;min-width:36px;height:36px;border-radius:10px;flex:0 0 36px}
+.archive-filter-bar .archive-filter-clear svg{width:20px;height:20px}
+/* Titoli finestre secondarie uniformati a Modifica assegnazioni + fascia verdina Supermercati e prezzi in Modifica assegnazioni */
+.modal .modal-header h2,.modal h2,.modal-backdrop.modal-center .modal .exit-confirm-title{font-size:clamp(19px,5.2vw,22px)}
+.assign-pricing-card .assign-pricing-head{background:#e8f5ee;border-bottom:1px solid #c3e2d1}
+.assign-pricing-card .assign-pricing-head .product-stores-icon{background:#ffffff;border:1px solid #b9dec9;color:#117a4b}
+/* Riquadri supermercato/prezzo in Nuovo/Dettagli articolo: compattazione verticale senza riga divisoria */
+.product-editor .store-price-row{gap:6px;padding:6px 11px;min-height:38px}
+.product-editor .store-price-row .check-line{padding:0;min-height:26px}
+.product-editor .store-price-row .store-chip,.product-editor .store-price-row .store-chip-plain{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;-webkit-line-clamp:unset;word-break:normal;overflow-wrap:normal;font-size:13.5px;line-height:1.25}
+.product-editor .store-price-row .store-chip{padding:2px 7px}
+.product-editor .store-price-row .price-wrap{padding-top:0;border-top:0}
+.product-editor .store-price-row .name-box .price-input{min-height:35px;height:35px;padding:4px 10px}
 
 
 

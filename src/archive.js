@@ -984,51 +984,50 @@ export async function openArchiveWindow(opts = {}) {
 
   const filterBarHtml = receipts.length ? `
     <div class="archive-filter-bar">
-      <div class="archive-filter-head">
-        <span class="prod-filters-title">Filtra per</span>
-        <button type="button" class="filter-clear archive-filter-clear dim" id="resetArchiveFilters" aria-label="Azzera tutti i filtri" title="Azzera tutti i filtri" disabled>${SVG_FILTER_CLEAR}</button>
-      </div>
-      <div class="store-filter-wrap archive-date-filter-wrap" id="archiveDateFilterWrap">
-        <button type="button" class="store-filter-trigger archive-date-trigger${isDateFilterActive() ? " has-filter" : ""}" id="archiveDateFilterTrigger" aria-haspopup="dialog" aria-expanded="false">
-          <span class="archive-date-trigger-content">
-            <span class="archive-date-trigger-ico" aria-hidden="true">${CALENDAR_ICON_SVG}</span>
-            <span id="archiveDateFilterSummary">${esc(getDateFilterLabel())}</span>
-          </span>
-          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="store-filter-chevron" style="width:17px;height:17px;color:#174f86"><path d="m6 9 6 6 6-6"/></svg>
-        </button>
-        <div class="store-filter-menu archive-date-filter-menu" id="archiveDateFilterMenu" role="dialog" aria-label="Filtra spese per data" hidden>
-          <div class="archive-date-modes" role="tablist" aria-label="Tipo di filtro data">
-            <button type="button" class="archive-date-mode-btn${dateFilter.mode === "all" ? " active" : ""}" data-date-mode="all" role="tab" aria-selected="${dateFilter.mode === "all" ? "true" : "false"}">Tutte</button>
-            <button type="button" class="archive-date-mode-btn${dateFilter.mode === "range" ? " active" : ""}" data-date-mode="range" role="tab" aria-selected="${dateFilter.mode === "range" ? "true" : "false"}">Intervallo</button>
-            <button type="button" class="archive-date-mode-btn${dateFilter.mode === "month" ? " active" : ""}" data-date-mode="month" role="tab" aria-selected="${dateFilter.mode === "month" ? "true" : "false"}">Mese</button>
-            <button type="button" class="archive-date-mode-btn${dateFilter.mode === "day" ? " active" : ""}" data-date-mode="day" role="tab" aria-selected="${dateFilter.mode === "day" ? "true" : "false"}">Giorno</button>
-          </div>
-          <div class="archive-date-panel" id="archiveDatePanelMonth"${dateFilter.mode === "month" ? "" : " hidden"}>
-            <div class="archive-date-month-grid">
-              <select id="archiveDateMonthSelect" class="archive-date-select" aria-label="Mese">${monthOptsHtml}</select>
-              <select id="archiveDateYearSelect" class="archive-date-select" aria-label="Anno">${yearOptsHtml}</select>
+      <div class="archive-filter-top-row">
+        <div class="store-filter-wrap archive-date-filter-wrap" id="archiveDateFilterWrap">
+          <button type="button" class="store-filter-trigger archive-date-trigger${isDateFilterActive() ? " has-filter" : ""}" id="archiveDateFilterTrigger" aria-haspopup="dialog" aria-expanded="false">
+            <span class="archive-date-trigger-content">
+              <span class="archive-date-trigger-ico" aria-hidden="true">${CALENDAR_ICON_SVG}</span>
+              <span id="archiveDateFilterSummary">${esc(getDateFilterLabel())}</span>
+            </span>
+            <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="store-filter-chevron" style="width:17px;height:17px;color:#174f86"><path d="m6 9 6 6 6-6"/></svg>
+          </button>
+          <div class="store-filter-menu archive-date-filter-menu" id="archiveDateFilterMenu" role="dialog" aria-label="Filtra spese per data" hidden>
+            <div class="archive-date-modes" role="tablist" aria-label="Tipo di filtro data">
+              <button type="button" class="archive-date-mode-btn${dateFilter.mode === "all" ? " active" : ""}" data-date-mode="all" role="tab" aria-selected="${dateFilter.mode === "all" ? "true" : "false"}">Tutte</button>
+              <button type="button" class="archive-date-mode-btn${dateFilter.mode === "range" ? " active" : ""}" data-date-mode="range" role="tab" aria-selected="${dateFilter.mode === "range" ? "true" : "false"}">Intervallo</button>
+              <button type="button" class="archive-date-mode-btn${dateFilter.mode === "month" ? " active" : ""}" data-date-mode="month" role="tab" aria-selected="${dateFilter.mode === "month" ? "true" : "false"}">Mese</button>
+              <button type="button" class="archive-date-mode-btn${dateFilter.mode === "day" ? " active" : ""}" data-date-mode="day" role="tab" aria-selected="${dateFilter.mode === "day" ? "true" : "false"}">Giorno</button>
             </div>
-          </div>
-          <div class="archive-date-panel" id="archiveDatePanelRange"${dateFilter.mode === "range" ? "" : " hidden"}>
-            <div class="archive-date-field-row">
-              <label for="archiveDateFrom">Dal</label>
-              <input id="archiveDateFrom" type="date" class="archive-date-input" value="${esc(dateFilter.from)}" aria-label="Data inizio intervallo">
+            <div class="archive-date-panel" id="archiveDatePanelMonth"${dateFilter.mode === "month" ? "" : " hidden"}>
+              <div class="archive-date-month-grid">
+                <select id="archiveDateMonthSelect" class="archive-date-select" aria-label="Mese">${monthOptsHtml}</select>
+                <select id="archiveDateYearSelect" class="archive-date-select" aria-label="Anno">${yearOptsHtml}</select>
+              </div>
             </div>
-            <div class="archive-date-field-row">
-              <label for="archiveDateTo">Al</label>
-              <input id="archiveDateTo" type="date" class="archive-date-input" value="${esc(dateFilter.to)}" aria-label="Data fine intervallo">
+            <div class="archive-date-panel" id="archiveDatePanelRange"${dateFilter.mode === "range" ? "" : " hidden"}>
+              <div class="archive-date-field-row">
+                <label for="archiveDateFrom">Dal</label>
+                <input id="archiveDateFrom" type="date" class="archive-date-input" value="${esc(dateFilter.from)}" aria-label="Data inizio intervallo">
+              </div>
+              <div class="archive-date-field-row">
+                <label for="archiveDateTo">Al</label>
+                <input id="archiveDateTo" type="date" class="archive-date-input" value="${esc(dateFilter.to)}" aria-label="Data fine intervallo">
+              </div>
             </div>
-          </div>
-          <div class="archive-date-panel" id="archiveDatePanelDay"${dateFilter.mode === "day" ? "" : " hidden"}>
-            <div class="archive-date-field-row">
-              <label for="archiveDateDay">Data</label>
-              <input id="archiveDateDay" type="date" class="archive-date-input" value="${esc(dateFilter.day)}" aria-label="Data precisa">
+            <div class="archive-date-panel" id="archiveDatePanelDay"${dateFilter.mode === "day" ? "" : " hidden"}>
+              <div class="archive-date-field-row">
+                <label for="archiveDateDay">Data</label>
+                <input id="archiveDateDay" type="date" class="archive-date-input" value="${esc(dateFilter.day)}" aria-label="Data precisa">
+              </div>
             </div>
-          </div>
-          <div class="archive-date-menu-foot" id="archiveDateMenuFoot"${dateFilter.mode === "all" ? " hidden" : ""}>
-            <button type="button" class="btn btn-primary btn-small archive-date-apply-btn" id="archiveDateApplyBtn">Applica</button>
+            <div class="archive-date-menu-foot" id="archiveDateMenuFoot"${dateFilter.mode === "all" ? " hidden" : ""}>
+              <button type="button" class="btn btn-primary btn-small archive-date-apply-btn" id="archiveDateApplyBtn">Applica</button>
+            </div>
           </div>
         </div>
+        <button type="button" class="filter-clear archive-filter-clear dim" id="resetArchiveFilters" aria-label="Azzera tutti i filtri" title="Azzera tutti i filtri" disabled>${SVG_FILTER_CLEAR}</button>
       </div>
       ${singleFilterHtml({ id: "archiveStoreFilter", allLabel: allStoresLabel, options: storeFilterOptions, selectedValue: selectedStoreKey, searchMaxLength: 20, searchUppercase: true })}
       <div class="archive-search-combo${searchQuery.trim() ? " has-query" : ""}" id="archiveSearchCombo">

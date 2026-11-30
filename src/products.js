@@ -50,7 +50,7 @@ export async function renderProducts() {
     return { storeOpts, catOpts, showAllStores: storeVal === "all", showAllCats: catVal === "all", allStoresDisabled: storeOpts.every((o) => o.disabled), allCatsDisabled: catOpts.every((o) => o.disabled) };
   };
   let curOpts = computeOpts();
-  $("#appMain").innerHTML = `<div class="toolbar"><div class="title-row"><h1>Articoli</h1><span class="title-count-badge" id="productsCount">${products.length}</span>${infoBtn}</div><button type="button" class="header-icon trash-mini" id="delAllProductsBtn" aria-label="Elimina tutti gli articoli" title="Elimina tutti gli articoli">${TRASH_OFFICE}</button></div>${infoPop("Crea e gestisci il database dei tuoi articoli.<br>Per eliminare un singolo articolo, scorri il relativo riquadro verso destra.")}<div class="sticky-action-wrap"><button class="btn btn-primary btn-block" id="newProductBtn">${SVG_CIRCLED_PLUS}<span>Crea un nuovo articolo</span></button></div><div class="prod-filters-box prod-filters-split"><div class="prod-filters-head"><span class="prod-filters-title">Filtra per</span><button type="button" class="filter-clear" id="resetProdFilters" aria-label="Azzera tutti i filtri" title="Azzera tutti i filtri">${SVG_FILTER_CLEAR}</button></div><div class="prod-filters-grid">${singleFilterHtml({ id: "prodFilterStore", allLabel: "Tutti i supermercati", options: curOpts.storeOpts, selectedValue: pv.store, allDisabled: curOpts.allStoresDisabled, searchMaxLength: 20, searchUppercase: true })}${singleFilterHtml({ id: "prodFilterCat", allLabel: "Tutti i reparti", options: curOpts.catOpts, selectedValue: pv.cat, allDisabled: curOpts.allCatsDisabled, searchMaxLength: 25, searchUppercase: true })}</div></div><div class="products-search-sticky"><div class="search-wrap"><input type="search" class="search-input" id="productsSearch" maxlength="25" placeholder="Cerca articolo o marca..." aria-label="Cerca articolo o marca" autocomplete="off"></div></div><div id="productsList"></div>`;
+  $("#appMain").innerHTML = `<div class="toolbar"><div class="title-row"><h1>Articoli</h1><span class="title-count-badge" id="productsCount">${products.length}</span>${infoBtn}</div><button type="button" class="header-icon trash-mini" id="delAllProductsBtn" aria-label="Elimina tutti gli articoli" title="Elimina tutti gli articoli">${TRASH_OFFICE}</button></div>${infoPop("Crea e gestisci il database dei tuoi articoli.<br>Per eliminare un singolo articolo, scorri il relativo riquadro verso destra.")}<div class="sticky-action-wrap"><button class="btn btn-primary btn-block" id="newProductBtn">${SVG_CIRCLED_PLUS}<span>Crea un nuovo articolo</span></button></div><div class="prod-filters-box prod-filters-split"><div class="prod-filters-head"><button type="button" class="filter-clear" id="resetProdFilters" aria-label="Azzera tutti i filtri" title="Azzera tutti i filtri">${SVG_FILTER_CLEAR}</button></div><div class="prod-filters-grid">${singleFilterHtml({ id: "prodFilterStore", allLabel: "Tutti i supermercati", options: curOpts.storeOpts, selectedValue: pv.store, allDisabled: curOpts.allStoresDisabled, searchMaxLength: 20, searchUppercase: true })}${singleFilterHtml({ id: "prodFilterCat", allLabel: "Tutti i reparti", options: curOpts.catOpts, selectedValue: pv.cat, allDisabled: curOpts.allCatsDisabled, searchMaxLength: 25, searchUppercase: true })}</div></div><div class="products-search-sticky"><div class="search-wrap"><input type="search" class="search-input" id="productsSearch" maxlength="25" placeholder="Cerca articolo o marca..." aria-label="Cerca articolo o marca" autocomplete="off"></div></div><div id="productsList"></div>`;
   const d = $("#delAllProductsBtn");
   const scopeOf = () => products.filter((x) => matchesStore(x, pv.store) && matchesCat(x, pv.cat));
   const filteredOf = () => filterBySearch(scopeOf(), pv.q, productSearchText);
@@ -276,8 +276,8 @@ export async function openProductForm(productId, returnPage = "products", return
   const initialPackPiecesStr = initialPackaging === "sfuso" ? "" : (isPiecePackUnit(initialPackUnit) ? initialPackQtyStr : initFields.packPiecesStr);
   const initialSalesUnit = salesUnitForPackaging(initialPackaging, initialPackUnit);
   const netContentTipHtml = (packVal) => packVal === "sfuso"
-    ? 'Riportare solo l\u2019unit\xE0 di misura.<br>Esempi:<ul class="tip-list"><li><em>Pesce fresco:</em> "<strong>kg</strong>";</li><li><em>Uova sfuse:</em> "<strong>pz</strong>".</li></ul>'
-    : 'Riportare il contenuto netto della confezione (Cf).<br>Esempi:<ul class="tip-list"><li><em>Confezione da 300 g di 6 brioches:</em><br>selezionare "<strong>g</strong>", poi digitare "<strong>300</strong>" e "<strong>6</strong>" pezzi/Cf;</li><li><em>Carta da forno da 25 metri:</em><br>selezionare "<strong>m</strong>", poi digitare "<strong>25</strong>" e "<strong>1</strong>" pezzi/Cf (1 rotolo a Confezione) o lasciare vuoto.</li></ul>';
+    ? 'Riportare solo l\u2019unit\xE0 di vendita.<br>Esempi:<ul class="tip-list"><li><em>Pesce fresco:</em> "<strong>kg</strong>";</li><li><em>Uova sfuse:</em> "<strong>pz</strong>".</li></ul>'
+    : 'Riportare il contenuto netto della confezione e l\u2019eventuale numero di pezzi al suo interno (pezzi/Cf).<br>Esempi:<ul class="tip-list"><li><em>Confezione da 300 g di 6 brioches:</em><br>selezionare "<strong>g</strong>", poi digitare "<strong>300</strong>" e "<strong>6</strong>" pezzi/Cf;</li><li><em>Carta da forno da 25 metri:</em><br>selezionare "<strong>m</strong>", poi digitare "<strong>25</strong>" e "<strong>1</strong>" pezzi/Cf (1 rotolo a Confezione) o lasciare vuoto.</li></ul>';
   const buildDescPreviewHtml = (itemNameVal, brandVal, packQtyVal, packUnitVal, packVal, packPiecesVal = "") => {
     const isSfuso = packVal === "sfuso";
     const { piecesPart, netPart } = formatProductNetParts(packQtyVal, packUnitVal, false, packVal, packPiecesVal);
@@ -286,14 +286,9 @@ export async function openProductForm(productId, returnPage = "products", return
     return `<span class="prod-desc-line1">${line1Html || "&nbsp;"}</span><span class="prod-desc-line2">${line2 ? esc(line2) : "&nbsp;"}</span>`;
   };
   const initialDescHtml = buildDescPreviewHtml(initFields.itemName, initFields.brand, initialPackQtyStr, initialPackUnit, initialPackaging, initialPackPiecesStr);
-  const initialIsWeight = isWeightPackUnit(initialPackUnit);
-  const initialIsVol = isVolumePackUnit(initialPackUnit);
-  const initialIsLen = isLengthPackUnit(initialPackUnit);
   const initialIsPiece = isPiecePackUnit(initialPackUnit);
-  const initialWeightLabel = initialIsWeight ? initialPackUnit : "kg";
-  const initialVolumeLabel = initialIsVol ? initialPackUnit : "lt";
-  const initialLengthLabel = initialIsLen ? initialPackUnit : "m";
   const initialPiecesDisabled = initialPackaging === "sfuso" || initialIsPiece;
+  const initialPiecesExpanded = !initialPiecesDisabled && Boolean(String(initialPackPiecesStr || "").trim());
   const storeIcon = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h18l-2-5H5L3 9Z"/><path d="M5 9v10h14V9M9 19v-6h6v6"/></svg>';
   const packIcon = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 7.5v9L12 21l8-4.5v-9L12 3Z"/><path d="M12 12 4 7.5M12 12l8-4.5M12 12v9"/></svg>';
   const looseIcon = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3M5 9h14l-1.5 11h-11L5 9Z"/><circle cx="12" cy="14" r="2.2"/></svg>';
@@ -310,19 +305,19 @@ export async function openProductForm(productId, returnPage = "products", return
   const initialDisplayUnit = displayUnit(initialSalesUnit, initialPackaging);
   const addListBoxHtml = (returnPage === "editor" || returnPage === "replaceItem")
     ? ""
-    : `<div class="new-prod-add-list-box" id="addNewProdListBox"><label class="check-line new-prod-add-list-opt" for="addNewProdToList"><input type="checkbox" id="addNewProdToList"><span>Aggiungi alla lista della spesa</span></label><div class="new-prod-add-fields is-inactive" id="addNewProdFields"><div class="new-prod-store-row">${customDropdown("addNewProdStore", initialAddStore, addStoreOptions, true, true)}</div><div class="new-prod-qty-row" id="addNewProdQtyRow"><label for="addNewProdQty">Quantit\xE0<br>[<span class="new-prod-qty-unit">${esc(initialDisplayUnit)}</span>]</label><div class="qty-row new-prod-qty-ctrl"><div class="name-box"><input id="addNewProdQty" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" translate="no" spellcheck="false" value="${esc(fmtQtyUnit(1, initialSalesUnit))}" disabled readonly tabindex="-1"></div><button type="button" id="addNewProdQtyMinus" aria-label="Diminuisci quantit\xE0" disabled>\u2212</button><button type="button" id="addNewProdQtyPlus" aria-label="Aumenta quantit\xE0" disabled>\uFF0B</button></div></div><div class="new-prod-discount-row manual-amount-box" id="addNewProdDiscountRow"><label for="addNewProdDiscount">Prezzo Unit.<br><strong>SCONTATO</strong></label><div class="manual-input-wrap"><div class="name-box"><button type="button" class="manual-price-clear" id="addNewProdDiscountClear" aria-label="Cancella prezzo scontato" title="Cancella prezzo scontato" hidden>${SVG_CIRCLE_X}</button><input id="addNewProdDiscount" type="text" inputmode="decimal" enterkeyhint="done" maxlength="8" placeholder="0,00" autocomplete="off" translate="no" spellcheck="false" disabled readonly tabindex="-1"></div><span class="price-eur">\u20AC/<span class="new-prod-qty-unit">${esc(initialDisplayUnit)}</span></span></div></div><div class="new-prod-free-offer-row"><label class="check-line free-offer-opt" for="addNewProdFreeOffer"><input type="checkbox" id="addNewProdFreeOffer" disabled tabindex="-1"><span>Articolo in offerta gratuita</span></label></div></div></div>`;
-  const packagingTipHtml = `<div class="info-pop tip-pop" id="prodPackagingTip" hidden><div>Alcuni esempi:</div><table class="tip-examples-table"><thead><tr><th>ARTICOLO</th><th>IMBALLO</th></tr></thead><tbody><tr><td>Patate sfuse</td><td>Sfuso (al kg)</td></tr><tr><td>Patate in rete da 2kg</td><td>Confezione (2kg)</td></tr><tr><td>Uova sfuse</td><td>Sfuso (al pz)</td></tr><tr><td>Uova in cartone 6pz</td><td>Confezione (6pz)</td></tr><tr><td>Cassa 6 Bott. x 2lt</td><td>Confezione (12lt)</td></tr><tr><td>Birra 3 Bott. x 33cl</td><td>Confezione (99cl)</td></tr></tbody></table></div>`;
+    : `<div class="new-prod-add-list-box" id="addNewProdListBox"><label class="check-line new-prod-add-list-opt" for="addNewProdToList"><input type="checkbox" id="addNewProdToList"><span>Aggiungi alla lista della spesa</span></label><div class="new-prod-add-fields is-inactive" id="addNewProdFields"><div class="new-prod-store-row">${customDropdown("addNewProdStore", initialAddStore, addStoreOptions, true, true)}</div><div class="new-prod-qty-row" id="addNewProdQtyRow"><label for="addNewProdQty">Quantit\xE0<br>[<span class="new-prod-qty-unit">${esc(initialDisplayUnit)}</span>]</label><div class="qty-row new-prod-qty-ctrl"><button type="button" id="addNewProdQtyMinus" aria-label="Diminuisci quantit\xE0" disabled>\u2212</button><div class="name-box"><input id="addNewProdQty" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" translate="no" spellcheck="false" value="${esc(fmtQtyUnit(1, initialSalesUnit))}" disabled readonly tabindex="-1"></div><button type="button" id="addNewProdQtyPlus" aria-label="Aumenta quantit\xE0" disabled>\uFF0B</button></div></div><div class="new-prod-discount-row manual-amount-box" id="addNewProdDiscountRow"><label for="addNewProdDiscount"><strong>Prezzo Unit.<br>SCONTATO</strong></label><div class="manual-input-wrap"><div class="name-box"><button type="button" class="manual-price-clear" id="addNewProdDiscountClear" aria-label="Cancella prezzo scontato" title="Cancella prezzo scontato" hidden>${SVG_CIRCLE_X}</button><input id="addNewProdDiscount" type="text" inputmode="decimal" enterkeyhint="done" maxlength="8" placeholder="0,00" autocomplete="off" translate="no" spellcheck="false" disabled readonly tabindex="-1"></div><span class="price-eur">\u20AC/<span class="new-prod-qty-unit">${esc(initialDisplayUnit)}</span></span></div></div><div class="new-prod-free-offer-row"><label class="check-line free-offer-opt" for="addNewProdFreeOffer"><input type="checkbox" id="addNewProdFreeOffer" disabled tabindex="-1"><span>Articolo in offerta gratuita</span></label></div></div></div>`;
+  const packagingTipHtml = `<div class="info-pop tip-pop" id="prodPackagingTip" hidden><div>Alcuni esempi:</div><table class="tip-examples-table"><thead><tr><th>ARTICOLO</th><th>IMBALLO</th></tr></thead><tbody><tr><td>Patate sfuse</td><td class="tip-pack-sfuso">Sfuso (@kg)</td></tr><tr><td>Patate in rete da 2kg</td><td class="tip-pack-confezione">Confezione (2kg)</td></tr><tr><td>Uova sfuse</td><td class="tip-pack-sfuso">Sfuso (@pz)</td></tr><tr><td>Uova in cartone 6pz</td><td class="tip-pack-confezione">Confezione (6pz)</td></tr><tr><td>Cassa 6 bottiglie x 2lt</td><td class="tip-pack-confezione">Confezione (12lt)</td></tr><tr><td>Birra 3 bottiglie x 33cl</td><td class="tip-pack-confezione">Confezione (99cl)</td></tr></tbody></table></div>`;
   const body = `<div class="product-editor"><form id="productForm"><div class="product-main-card">
     ${initFields.isLegacy ? `<div class="prod-legacy-note">Articolo da versione precedente (<strong>${esc(initFields.legacyName)}</strong>): completa i campi qui sotto per uniformare la descrizione.</div>` : ""}
     <div class="field"><div class="label-row"><label for="prodCategory">Reparto</label><span class="req req-pill" id="reqCat">Obbligatorio</span></div>${customDropdown("prodCategory", selectedCategory, [{ id: "", name: "Seleziona reparto" }, { id: "__new__", name: "\uFF0B Nuovo reparto" }].concat(allCats.map((c) => ({ id: c.id, name: c.name }))), false, true, true)}</div>
     <div class="field"><div class="label-row"><div class="label-title-group"><label for="prodItemName">Nome</label>${tipBtn("prodNameTip", "Suggerimento nome articolo")}<span class="label-hint">(max ${PROD_NAME_MAX} caratteri)</span></div><span class="req req-pill" id="reqItemName">Obbligatorio</span></div><div class="info-pop tip-pop" id="prodNameTip" hidden>Inserire il nome dell\u2019articolo senza indicare la marca (es. Aceto di mele).</div><input id="prodItemName" type="text" maxlength="${PROD_NAME_MAX}" enterkeyhint="next" value="${esc(initFields.itemName)}" required autocomplete="off" placeholder="Es. Olio EVO, Detersivo Piatti"></div>
     <div class="field"><div class="label-row"><div class="label-title-group"><label for="prodBrand">Marca</label><span class="label-hint">(max ${PROD_BRAND_MAX} caratteri)</span></div></div><div class="brand-ac-wrap" id="prodBrandAcWrap"><input id="prodBrand" type="text" maxlength="${PROD_BRAND_MAX}" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="done" value="${esc(initFields.brand)}" placeholder="Digitare eventuale marca" autocomplete="off" aria-autocomplete="inline"></div></div>
-    <div class="field prod-pack-field"><div class="label-row"><div class="label-title-group"><label id="prodPackagingLbl">Imballo</label>${tipBtn("prodPackagingTip", "Suggerimento imballo")}</div><span class="req req-pill" id="reqPackQty">Obbligatorio</span></div>${packagingTipHtml}<input type="hidden" id="prodPackaging" value="${esc(initialPackaging)}"><input type="hidden" id="prodPackUnit" value="${esc(initialPackUnit)}"><div class="prod-pack-multipage ${initialPackaging === "sfuso" ? "is-sfuso" : "is-confezione"}" id="prodPackagingMultipage"><div class="prod-pack-tabs" id="prodPackagingSeg" role="tablist" aria-labelledby="prodPackagingLbl"><button type="button" class="prod-pack-tab is-confezione${initialPackaging === "confezione" ? " active" : ""}" data-pack-val="confezione" role="tab" aria-selected="${initialPackaging === "confezione" ? "true" : "false"}" aria-controls="prodPackPanel">${packIcon}<span>Confezione</span></button><button type="button" class="prod-pack-tab is-sfuso${initialPackaging === "sfuso" ? " active" : ""}" data-pack-val="sfuso" role="tab" aria-selected="${initialPackaging === "sfuso" ? "true" : "false"}" aria-controls="prodPackPanel">${looseIcon}<span>Sfuso</span></button></div><div class="prod-pack-panel" id="prodPackPanel" role="tabpanel"><div class="label-row"><div class="label-title-group"><label for="prodPackQty" id="prodNetContentLbl">Contenuto netto</label>${tipBtn("prodNetContentTip", "Suggerimento contenuto netto")}</div></div><div class="info-pop tip-pop" id="prodNetContentTip" hidden>${netContentTipHtml(initialPackaging)}</div><div class="prod-net-row"><div class="prod-seg prod-um-seg${initialPackaging === "sfuso" ? " is-loose" : ""}" id="prodPackUnitSeg" role="group" aria-labelledby="prodNetContentLbl"><div class="prod-um-dd" data-um-group="weight"><button type="button" class="prod-seg-btn prod-um-btn${initialIsWeight ? " active" : ""}" data-um-trigger="weight" aria-haspopup="listbox" aria-expanded="false"><span class="prod-um-label">${esc(initialWeightLabel)}</span>${chevSvg}</button><div class="prod-um-menu" data-um-menu="weight" role="listbox" hidden>${PROD_WEIGHT_UNITS.map((u) => `<button type="button" class="prod-um-opt${initialPackUnit === u ? " selected" : ""}" data-um-val="${u}" role="option" aria-selected="${initialPackUnit === u ? "true" : "false"}">${u}</button>`).join("")}</div></div><div class="prod-um-dd" data-um-group="volume"><button type="button" class="prod-seg-btn prod-um-btn${initialIsVol ? " active" : ""}" data-um-trigger="volume" aria-haspopup="listbox" aria-expanded="false"><span class="prod-um-label">${esc(initialVolumeLabel)}</span>${chevSvg}</button><div class="prod-um-menu" data-um-menu="volume" role="listbox" hidden>${PROD_VOLUME_UNITS.map((u) => `<button type="button" class="prod-um-opt${initialPackUnit === u ? " selected" : ""}" data-um-val="${u}" role="option" aria-selected="${initialPackUnit === u ? "true" : "false"}">${u}</button>`).join("")}</div></div><div class="prod-um-dd" data-um-group="length"><button type="button" class="prod-seg-btn prod-um-btn${initialIsLen ? " active" : ""}" data-um-trigger="length" aria-haspopup="listbox" aria-expanded="false"><span class="prod-um-label">${esc(initialLengthLabel)}</span>${chevSvg}</button><div class="prod-um-menu" data-um-menu="length" role="listbox" hidden>${PROD_LENGTH_UNITS.map((u) => `<button type="button" class="prod-um-opt${initialPackUnit === u ? " selected" : ""}" data-um-val="${u}" role="option" aria-selected="${initialPackUnit === u ? "true" : "false"}">${u}</button>`).join("")}</div></div><button type="button" class="prod-seg-btn prod-um-btn prod-um-direct${initialIsPiece ? " active" : ""}" data-um-direct="pz" aria-pressed="${initialIsPiece ? "true" : "false"}"><span class="prod-um-label">pz</span></button></div><div class="prod-net-qty-row${initialPackaging === "sfuso" ? " is-loose" : ""}" id="prodNetQtyRow"><label class="prod-net-qty-lbl" for="prodPackQty">Quantit\xE0</label><div class="prod-net-qty-ctrl"><div class="name-box prod-qty-box"><input id="prodPackQty" type="text" inputmode="${initialIsPiece ? "numeric" : "decimal"}" enterkeyhint="done" maxlength="7" autocomplete="off" translate="no" spellcheck="false" value="${esc(initialPackQtyStr)}" placeholder="${esc(packQtyPlaceholderFor(initialPackUnit))}" ${initialPackaging === "sfuso" ? 'disabled readonly tabindex="-1" aria-disabled="true"' : ""}></div><span class="prod-qty-unit-tag" id="prodPackQtyUnitTag">${esc(initialPackUnit)}</span></div></div><div class="prod-net-qty-row prod-net-pieces-row${initialPiecesDisabled ? " is-disabled" : ""}" id="prodNetPiecesRow"><label class="prod-net-qty-lbl" for="prodPackPieces">Numero pezzi/Cf</label><div class="qty-row prod-pieces-ctrl"><div class="name-box prod-pieces-box"><input id="prodPackPieces" type="text" inputmode="numeric" enterkeyhint="done" maxlength="4" placeholder="Facoltativo" autocomplete="off" translate="no" spellcheck="false" value="${esc(initialPackPiecesStr)}" ${initialPiecesDisabled ? 'disabled readonly tabindex="-1" aria-disabled="true"' : ""}></div><button type="button" id="prodPackPiecesMinus" aria-label="Diminuisci numero pezzi per confezione"${initialPiecesDisabled ? " disabled" : ""}>\u2212</button><button type="button" id="prodPackPiecesPlus" aria-label="Aumenta numero pezzi per confezione"${initialPiecesDisabled ? " disabled" : ""}>\uFF0B</button></div></div></div></div></div></div>
+    <div class="field prod-pack-field"><div class="label-row"><div class="label-title-group"><label id="prodPackagingLbl">Imballo</label>${tipBtn("prodPackagingTip", "Suggerimento imballo")}</div><span class="req req-pill" id="reqPackQty">Obbligatorio</span></div>${packagingTipHtml}<input type="hidden" id="prodPackaging" value="${esc(initialPackaging)}"><input type="hidden" id="prodPackUnit" value="${esc(initialPackUnit)}"><div class="prod-pack-multipage ${initialPackaging === "sfuso" ? "is-sfuso" : "is-confezione"}" id="prodPackagingMultipage"><div class="prod-pack-tabs" id="prodPackagingSeg" role="tablist" aria-labelledby="prodPackagingLbl"><button type="button" class="prod-pack-tab is-confezione${initialPackaging === "confezione" ? " active" : ""}" data-pack-val="confezione" role="tab" aria-selected="${initialPackaging === "confezione" ? "true" : "false"}" aria-controls="prodPackPanel">${packIcon}<span>Confezione</span></button><button type="button" class="prod-pack-tab is-sfuso${initialPackaging === "sfuso" ? " active" : ""}" data-pack-val="sfuso" role="tab" aria-selected="${initialPackaging === "sfuso" ? "true" : "false"}" aria-controls="prodPackPanel">${looseIcon}<span>Sfuso</span></button></div><div class="prod-pack-panel" id="prodPackPanel" role="tabpanel"><div class="label-row"><div class="label-title-group"><label for="prodPackQty" id="prodNetContentLbl">${initialPackaging === "sfuso" ? "Unit\xE0 di vendita" : "Contenuto netto"}</label>${tipBtn("prodNetContentTip", "Suggerimento contenuto netto")}</div></div><div class="info-pop tip-pop" id="prodNetContentTip" hidden>${netContentTipHtml(initialPackaging)}</div><div class="prod-net-row"><div class="prod-seg prod-um-seg prod-sfuso-um-seg is-loose" id="prodPackUnitSeg" role="group" aria-labelledby="prodNetContentLbl">${PROD_SFUSO_UNITS.map((u) => `<button type="button" class="prod-seg-btn prod-um-btn${initialPackUnit === u ? " active" : ""}" data-sfuso-unit="${u}" aria-pressed="${initialPackUnit === u ? "true" : "false"}"><span class="prod-um-label">${u}</span></button>`).join("")}</div><div class="prod-net-combo-row${initialPackaging === "sfuso" ? " is-loose" : ""}" id="prodNetQtyRow"><div class="name-box prod-qty-box prod-combo-qty-box"><input id="prodPackQty" type="text" inputmode="${initialIsPiece ? "numeric" : "decimal"}" enterkeyhint="done" maxlength="7" autocomplete="off" translate="no" spellcheck="false" value="${esc(initialPackQtyStr)}" placeholder="${esc(packQtyPlaceholderFor(initialPackUnit))}" aria-label="Quantit\xE0 contenuto netto" ${initialPackaging === "sfuso" ? 'disabled readonly tabindex="-1" aria-disabled="true"' : ""}></div><div class="prod-um-dd prod-um-combo-dd" id="prodUnitComboDd"><button type="button" class="prod-seg-btn prod-um-btn prod-um-combo-btn active" id="prodUnitComboTrigger" aria-haspopup="listbox" aria-expanded="false" aria-label="Unit\xE0 di misura"><span class="prod-um-label" id="prodUnitComboLabel">${esc(initialPackUnit)}</span>${chevSvg}</button><div class="prod-um-menu prod-um-combo-menu" id="prodUnitComboMenu" role="listbox" aria-label="Seleziona unit\xE0 di misura" hidden><div class="prod-um-group"><span class="prod-um-group-lbl">Peso</span><div class="prod-um-group-opts">${PROD_WEIGHT_UNITS.map((u) => `<button type="button" class="prod-um-opt${initialPackUnit === u ? " selected" : ""}" data-um-val="${u}" role="option" aria-selected="${initialPackUnit === u ? "true" : "false"}">${u}</button>`).join("")}</div></div><div class="prod-um-group"><span class="prod-um-group-lbl">Volume</span><div class="prod-um-group-opts">${PROD_VOLUME_UNITS.map((u) => `<button type="button" class="prod-um-opt${initialPackUnit === u ? " selected" : ""}" data-um-val="${u}" role="option" aria-selected="${initialPackUnit === u ? "true" : "false"}">${u}</button>`).join("")}</div></div><div class="prod-um-group"><span class="prod-um-group-lbl">Lunghezza</span><div class="prod-um-group-opts">${PROD_LENGTH_UNITS.map((u) => `<button type="button" class="prod-um-opt${initialPackUnit === u ? " selected" : ""}" data-um-val="${u}" role="option" aria-selected="${initialPackUnit === u ? "true" : "false"}">${u}</button>`).join("")}</div></div><div class="prod-um-group"><span class="prod-um-group-lbl">Numero</span><div class="prod-um-group-opts"><button type="button" class="prod-um-opt${initialPackUnit === "pz" ? " selected" : ""}" data-um-val="pz" role="option" aria-selected="${initialPackUnit === "pz" ? "true" : "false"}">pz</button></div></div></div></div></div><div class="prod-pieces-expand-wrap${initialPiecesDisabled ? " is-hidden-unit" : ""}${initialPiecesExpanded ? " is-expanded" : ""}" id="prodNetPiecesWrap"><button type="button" class="prod-pieces-toggle-btn" id="prodPiecesToggleBtn" aria-expanded="${initialPiecesExpanded ? "true" : "false"}" aria-controls="prodNetPiecesRow"><span class="prod-pieces-toggle-ico" aria-hidden="true">\uFF0B</span><span>Aggiungi pezzi/Cf</span><span class="prod-pieces-toggle-opt">(facoltativo)</span></button><div class="prod-net-qty-row prod-net-pieces-row${initialPiecesDisabled ? " is-disabled" : ""}" id="prodNetPiecesRow"><div class="prod-pieces-lbl-group"><button type="button" class="prod-pieces-collapse-btn" id="prodPiecesCollapseBtn" aria-label="Rimuovi e chiudi pezzi per confezione" title="Chiudi Pezzi/Cf">\xD7</button><label class="prod-net-qty-lbl" for="prodPackPieces">Pezzi/Cf</label></div><div class="qty-row prod-pieces-ctrl"><div class="name-box prod-pieces-box"><input id="prodPackPieces" type="text" inputmode="numeric" enterkeyhint="done" maxlength="4" placeholder="Es. 6" autocomplete="off" translate="no" spellcheck="false" value="${esc(initialPackPiecesStr)}" ${initialPiecesDisabled ? 'disabled readonly tabindex="-1" aria-disabled="true"' : ""}></div><button type="button" id="prodPackPiecesMinus" aria-label="Diminuisci numero pezzi per confezione"${initialPiecesDisabled ? " disabled" : ""}>\u2212</button><button type="button" id="prodPackPiecesPlus" aria-label="Aumenta numero pezzi per confezione"${initialPiecesDisabled ? " disabled" : ""}>\uFF0B</button></div></div></div></div></div></div></div>
     <div class="field prod-desc-field" id="prodDescCard"><div class="label-row"><label>Anteprima descrizione completa</label></div><div class="prod-desc-value" id="prodDescValue" aria-live="polite">${initialDescHtml}</div></div>
   </div>
   <div class="product-stores-section"><div class="product-stores-head"><span class="product-stores-icon">${storeIcon}</span><div class="product-stores-text"><span class="product-stores-title">Supermercati e prezzi</span><span class="product-stores-desc" id="prodStoresDesc">${esc(storesDescText)}</span></div></div><div id="productStoreFields">${ss.map((s) => {
     const selected = assoc.includes(s.id) || (!productId && filterPreselectedStore === s.id), pr = prices.find((x) => x.productId === productId && x.storeId === s.id);
-    return `<div class="card store-price-row"><label class="check-line"><input type="checkbox" data-store-check="${s.id}" ${selected ? "checked" : ""}>${storeChipHtml(s, { defaultBold: true })}</label><div class="price-wrap ${selected ? "" : "hidden"}" id="priceField-${s.id}"><span class="price-row-label">Prezzo<br>Unitario</span><div class="price-input-group"><div class="name-box"><input class="price-input" id="price-${s.id}" type="text" inputmode="decimal" enterkeyhint="done" maxlength="8" placeholder="0,00" autocomplete="off" translate="no" spellcheck="false" aria-label="Prezzo di ${esc(s.name)} in euro" value="${pr ? String((pr.amountMinor / 100).toFixed(2)).replace(".", ",") : ""}"></div><span class="price-eur">\u20AC/<span class="store-price-unit">${esc(initialDisplayUnit)}</span></span></div></div></div>`;
+    return `<div class="card store-price-row"><label class="check-line"><input type="checkbox" data-store-check="${s.id}" ${selected ? "checked" : ""}>${storeChipHtml(s, { defaultBold: true })}</label><div class="price-wrap ${selected ? "" : "hidden"}" id="priceField-${s.id}"><span class="price-row-label">Prezzo Unit.<br>di LISTINO</span><div class="price-input-group"><div class="name-box"><input class="price-input" id="price-${s.id}" type="text" inputmode="decimal" enterkeyhint="done" maxlength="8" placeholder="0,00" autocomplete="off" translate="no" spellcheck="false" aria-label="Prezzo di ${esc(s.name)} in euro" value="${pr ? String((pr.amountMinor / 100).toFixed(2)).replace(".", ",") : ""}"></div><span class="price-eur">\u20AC/<span class="store-price-unit">${esc(initialDisplayUnit)}</span></span></div></div></div>`;
   }).join("") || '<div class="empty">Non hai ancora creato supermercati. Puoi salvare l\u2019articolo senza associarlo a uno store.</div>'}</div>${addListBoxHtml}</div></form></div>`;
   const cancelAction = () => {
     if (returnPage === "addItem" || returnPage === "list") {
@@ -376,20 +371,19 @@ export async function openProductForm(productId, returnPage = "products", return
   const packInp = $("#prodPackaging");
   const packMultipage = $("#prodPackagingMultipage");
   const packSeg = $("#prodPackagingSeg");
+  const netContentLblEl = $("#prodNetContentLbl");
   const netContentTipEl = $("#prodNetContentTip");
   const packUnitInp = $("#prodPackUnit");
   const packUnitSeg = $("#prodPackUnitSeg");
-  const weightTrigger = packUnitSeg?.querySelector('[data-um-trigger="weight"]');
-  const volumeTrigger = packUnitSeg?.querySelector('[data-um-trigger="volume"]');
-  const lengthTrigger = packUnitSeg?.querySelector('[data-um-trigger="length"]');
-  const pieceTrigger = packUnitSeg?.querySelector('[data-um-direct="pz"]');
-  const weightMenu = packUnitSeg?.querySelector('[data-um-menu="weight"]');
-  const volumeMenu = packUnitSeg?.querySelector('[data-um-menu="volume"]');
-  const lengthMenu = packUnitSeg?.querySelector('[data-um-menu="length"]');
+  const unitComboTrigger = $("#prodUnitComboTrigger");
+  const unitComboLabel = $("#prodUnitComboLabel");
+  const unitComboMenu = $("#prodUnitComboMenu");
   const packQtyInp = $("#prodPackQty");
   const packQtyBox = packQtyInp?.closest(".name-box");
-  const packQtyUnitTag = $("#prodPackQtyUnitTag");
   const prodNetQtyRow = $("#prodNetQtyRow");
+  const prodNetPiecesWrap = $("#prodNetPiecesWrap");
+  const prodPiecesToggleBtn = $("#prodPiecesToggleBtn");
+  const prodPiecesCollapseBtn = $("#prodPiecesCollapseBtn");
   const prodNetPiecesRow = $("#prodNetPiecesRow");
   const packPiecesInp = $("#prodPackPieces");
   const packPiecesBox = packPiecesInp?.closest(".name-box");
@@ -415,17 +409,18 @@ export async function openProductForm(productId, returnPage = "products", return
   const addFreeCb = $("#addNewProdFreeOffer");
   let savedAddQty = addQtyInp ? addQtyInp.value.trim() : fmtQtyUnit(1, initialSalesUnit);
   let savedAddDisc = "";
-  let lastConfezioneUnit = initialPackaging === "confezione" ? initialPackUnit : "kg";
+  let lastConfezioneUnit = initialPackaging === "confezione" ? initialPackUnit : "g";
   let lastConfezioneQty = initialPackaging === "confezione" ? initFields.packQtyStr : "";
   let lastConfezionePieces = initialPackaging === "confezione" && !isPiecePackUnit(initialPackUnit) ? initFields.packPiecesStr : "";
   let savedPackQty = packQtyInp ? packQtyInp.value.trim() : "";
   let savedPackPieces = packPiecesInp ? packPiecesInp.value.trim() : "";
+  let piecesExpanded = initialPiecesExpanded;
 
   const currentSalesUnit = () => salesUnitForPackaging(packInp?.value || "confezione", packUnitInp?.value || "kg");
 
   const closeUnitMenus = () => {
-    [weightMenu, volumeMenu, lengthMenu].forEach((m) => { if (m) m.hidden = true; });
-    [weightTrigger, volumeTrigger, lengthTrigger].forEach((t) => { if (t) t.setAttribute("aria-expanded", "false"); });
+    if (unitComboMenu) unitComboMenu.hidden = true;
+    if (unitComboTrigger) unitComboTrigger.setAttribute("aria-expanded", "false");
   };
 
   let getEffectiveBrandVal = () => brandInp?.value || "";
@@ -459,6 +454,7 @@ export async function openProductForm(productId, returnPage = "products", return
     const isSfuso = pack === "sfuso";
     const isPz = !isSfuso && isPiecePackUnit(u);
     const disabled = isSfuso || isPz;
+    prodNetPiecesWrap?.classList.toggle("is-hidden-unit", disabled);
     prodNetPiecesRow?.classList.toggle("is-disabled", disabled);
     packPiecesInp.disabled = disabled;
     packPiecesInp.readOnly = disabled;
@@ -467,6 +463,8 @@ export async function openProductForm(productId, returnPage = "products", return
     if (packPiecesMinus) packPiecesMinus.disabled = disabled;
     if (packPiecesPlus) packPiecesPlus.disabled = disabled;
     if (disabled) {
+      prodNetPiecesWrap?.classList.remove("is-expanded");
+      prodPiecesToggleBtn?.setAttribute("aria-expanded", "false");
       packPiecesBox?.classList.remove("editing");
       packPiecesInp.classList.remove("invalid");
       if (document.activeElement === packPiecesInp) packPiecesInp.blur();
@@ -476,6 +474,9 @@ export async function openProductForm(productId, returnPage = "products", return
     } else {
       packPiecesInp.value = lastConfezionePieces;
       savedPackPieces = lastConfezionePieces;
+      if (String(lastConfezionePieces || "").trim()) piecesExpanded = true;
+      prodNetPiecesWrap?.classList.toggle("is-expanded", piecesExpanded);
+      prodPiecesToggleBtn?.setAttribute("aria-expanded", piecesExpanded ? "true" : "false");
     }
   };
 
@@ -507,42 +508,23 @@ export async function openProductForm(productId, returnPage = "products", return
     const allowed = pack === "sfuso" ? PROD_SFUSO_UNITS : PROD_CONFEZIONE_UNITS;
     const resolved = allowed.includes(u)
       ? u
-      : (pack === "sfuso" && isVolumePackUnit(u)
-        ? "lt"
-        : (pack === "sfuso" && isLengthPackUnit(u)
-          ? "m"
-          : (pack === "sfuso" && isPiecePackUnit(u) ? "pz" : "kg")));
+      : (pack === "sfuso"
+        ? (isVolumePackUnit(u) ? "lt" : (isLengthPackUnit(u) ? "m" : (isPiecePackUnit(u) ? "pz" : "kg")))
+        : "g");
     if (pack === "confezione") lastConfezioneUnit = resolved;
     if (packUnitInp) packUnitInp.value = resolved;
-    const isWeight = isWeightPackUnit(resolved);
-    const isVol = isVolumePackUnit(resolved);
-    const isLen = isLengthPackUnit(resolved);
     const isPiece = isPiecePackUnit(resolved);
-    if (weightTrigger) {
-      weightTrigger.classList.toggle("active", isWeight);
-      const lbl = weightTrigger.querySelector(".prod-um-label");
-      if (lbl) lbl.textContent = isWeight ? resolved : "kg";
-    }
-    if (volumeTrigger) {
-      volumeTrigger.classList.toggle("active", isVol);
-      const lbl = volumeTrigger.querySelector(".prod-um-label");
-      if (lbl) lbl.textContent = isVol ? resolved : "lt";
-    }
-    if (lengthTrigger) {
-      lengthTrigger.classList.toggle("active", isLen);
-      const lbl = lengthTrigger.querySelector(".prod-um-label");
-      if (lbl) lbl.textContent = isLen ? resolved : "m";
-    }
-    if (pieceTrigger) {
-      pieceTrigger.classList.toggle("active", isPiece);
-      pieceTrigger.setAttribute("aria-pressed", isPiece ? "true" : "false");
-    }
-    packUnitSeg?.querySelectorAll(".prod-um-opt").forEach((opt) => {
+    packUnitSeg?.querySelectorAll("[data-sfuso-unit]").forEach((btn) => {
+      const act = btn.dataset.sfusoUnit === resolved;
+      btn.classList.toggle("active", act);
+      btn.setAttribute("aria-pressed", act ? "true" : "false");
+    });
+    if (unitComboLabel) unitComboLabel.textContent = resolved;
+    unitComboMenu?.querySelectorAll(".prod-um-opt").forEach((opt) => {
       const sel = opt.dataset.umVal === resolved;
       opt.classList.toggle("selected", sel);
       opt.setAttribute("aria-selected", sel ? "true" : "false");
     });
-    if (packQtyUnitTag) packQtyUnitTag.textContent = resolved;
     if (packQtyInp) {
       packQtyInp.placeholder = packQtyPlaceholderFor(resolved);
       packQtyInp.inputMode = isPiece ? "numeric" : "decimal";
@@ -553,6 +535,7 @@ export async function openProductForm(productId, returnPage = "products", return
       }
     }
     packUnitSeg?.classList.remove("invalid");
+    unitComboTrigger?.classList.remove("invalid");
     syncPackPiecesState();
     syncSalesUnitUI();
     syncDescriptionPreview();
@@ -574,6 +557,7 @@ export async function openProductForm(productId, returnPage = "products", return
       btn.setAttribute("aria-selected", act ? "true" : "false");
     });
     packSeg?.classList.remove("invalid");
+    if (netContentLblEl) netContentLblEl.textContent = resolved === "sfuso" ? "Unit\xE0 di vendita" : "Contenuto netto";
     if (netContentTipEl) netContentTipEl.innerHTML = netContentTipHtml(resolved);
     packUnitSeg?.classList.toggle("is-loose", resolved === "sfuso");
     prodNetQtyRow?.classList.toggle("is-loose", resolved === "sfuso");
@@ -608,7 +592,7 @@ export async function openProductForm(productId, returnPage = "products", return
           savedPackQty = lastConfezioneQty;
         }
       }
-      applyPackUnit(preferredUnit || lastConfezioneUnit || "kg");
+      applyPackUnit(preferredUnit || lastConfezioneUnit || "g");
     }
   };
 
@@ -773,60 +757,46 @@ export async function openProductForm(productId, returnPage = "products", return
     btn.addEventListener("click", () => applyPackaging(btn.dataset.packVal));
   });
 
-  const umGroups = {
-    weight: { defaultU: "kg", menu: weightMenu, trigger: weightTrigger, matches: isWeightPackUnit },
-    volume: { defaultU: "lt", menu: volumeMenu, trigger: volumeTrigger, matches: isVolumePackUnit },
-    length: { defaultU: "m", menu: lengthMenu, trigger: lengthTrigger, matches: isLengthPackUnit }
-  };
-  const handleGroupTrigger = (group) => {
-    const cfg = umGroups[group];
-    if (!cfg) return;
-    const pack = packInp?.value || "confezione";
-    if (pack === "sfuso") {
+  packUnitSeg?.querySelectorAll("[data-sfuso-unit]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
       closeUnitMenus();
-      applyPackUnit(cfg.defaultU);
-      return;
-    }
-    const alreadyInGroup = cfg.matches(packUnitInp?.value);
-    Object.entries(umGroups).forEach(([k, g]) => {
-      if (k !== group) {
-        if (g.menu) g.menu.hidden = true;
-        if (g.trigger) g.trigger.setAttribute("aria-expanded", "false");
-      }
+      applyPackUnit(btn.dataset.sfusoUnit);
     });
-    if (!alreadyInGroup) {
-      applyPackUnit(cfg.defaultU);
-      if (cfg.menu) cfg.menu.hidden = false;
-      if (cfg.trigger) cfg.trigger.setAttribute("aria-expanded", "true");
-    } else {
-      const nextOpen = cfg.menu ? cfg.menu.hidden : false;
-      if (cfg.menu) cfg.menu.hidden = !nextOpen;
-      if (cfg.trigger) cfg.trigger.setAttribute("aria-expanded", nextOpen ? "true" : "false");
-    }
-  };
-  weightTrigger?.addEventListener("click", (e) => {
-    e.stopPropagation();
-    handleGroupTrigger("weight");
   });
-  volumeTrigger?.addEventListener("click", (e) => {
+  unitComboTrigger?.addEventListener("click", (e) => {
     e.stopPropagation();
-    handleGroupTrigger("volume");
+    const nextOpen = unitComboMenu ? unitComboMenu.hidden : false;
+    if (nextOpen && document.activeElement === packQtyInp) packQtyInp.blur();
+    if (unitComboMenu) unitComboMenu.hidden = !nextOpen;
+    unitComboTrigger.setAttribute("aria-expanded", nextOpen ? "true" : "false");
   });
-  lengthTrigger?.addEventListener("click", (e) => {
-    e.stopPropagation();
-    handleGroupTrigger("length");
-  });
-  pieceTrigger?.addEventListener("click", (e) => {
-    e.stopPropagation();
-    closeUnitMenus();
-    applyPackUnit("pz");
-  });
-  packUnitSeg?.querySelectorAll(".prod-um-opt").forEach((opt) => {
+  unitComboMenu?.querySelectorAll(".prod-um-opt").forEach((opt) => {
     opt.addEventListener("click", (e) => {
       e.stopPropagation();
       applyPackUnit(opt.dataset.umVal);
       closeUnitMenus();
     });
+  });
+  prodPiecesToggleBtn?.addEventListener("click", () => {
+    piecesExpanded = true;
+    prodNetPiecesWrap?.classList.add("is-expanded");
+    prodPiecesToggleBtn.setAttribute("aria-expanded", "true");
+    packPiecesInp?.focus();
+  });
+  prodPiecesCollapseBtn?.addEventListener("click", () => {
+    piecesExpanded = false;
+    if (packPiecesInp) {
+      packPiecesInp.value = "";
+      packPiecesInp.classList.remove("invalid");
+      if (document.activeElement === packPiecesInp) packPiecesInp.blur();
+    }
+    packPiecesBox?.classList.remove("editing");
+    savedPackPieces = "";
+    lastConfezionePieces = "";
+    prodNetPiecesWrap?.classList.remove("is-expanded");
+    prodPiecesToggleBtn?.setAttribute("aria-expanded", "false");
+    syncDescriptionPreview();
   });
 
   const syncPieceMirrorFromQty = () => {
@@ -1577,11 +1547,17 @@ export async function saveProductForm(productId, returnPage, returnCategoryId = 
     $("#prodBrand")?.classList.toggle("invalid", brandOver);
     $("#prodPackagingSeg")?.classList.toggle("invalid", packMiss);
     $("#prodPackUnitSeg")?.classList.toggle("invalid", packUnitMiss);
+    $("#prodUnitComboTrigger")?.classList.toggle("invalid", packUnitMiss);
     $("#reqPackQty")?.classList.toggle("err", packMiss || packUnitMiss || packQtyEmpty || packQtyBad);
     $("#prodPackQty")?.classList.toggle("invalid", packQtyEmpty || packQtyBad);
     $("#prodPackPieces")?.classList.toggle("invalid", packPiecesBad);
+    if (packPiecesBad) {
+      $("#prodNetPiecesWrap")?.classList.add("is-expanded");
+      $("#prodPiecesToggleBtn")?.setAttribute("aria-expanded", "true");
+    }
     const scrollEl = $("#modalRoot .modal-scroll-body") || $("#modalRoot .modal");
-    const firstErrEl = catMiss ? $("#prodCategoryTrigger") : (itemNameMiss || itemNameOver) ? $("#prodItemName") : brandOver ? $("#prodBrand") : packMiss ? $("#prodPackagingSeg") : packUnitMiss ? $("#prodPackUnitSeg") : (packQtyEmpty || packQtyBad) ? $("#prodPackQty") : $("#prodPackPieces");
+    const unitErrEl = packaging === "sfuso" ? $("#prodPackUnitSeg") : $("#prodUnitComboTrigger");
+    const firstErrEl = catMiss ? $("#prodCategoryTrigger") : (itemNameMiss || itemNameOver) ? $("#prodItemName") : brandOver ? $("#prodBrand") : packMiss ? $("#prodPackagingSeg") : packUnitMiss ? unitErrEl : (packQtyEmpty || packQtyBad) ? $("#prodPackQty") : $("#prodPackPieces");
     if (firstErrEl && scrollEl) {
       firstErrEl.scrollIntoView({ behavior: "smooth", block: "center" });
     }

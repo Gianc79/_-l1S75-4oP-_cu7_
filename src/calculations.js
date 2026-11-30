@@ -330,14 +330,14 @@ export function productSearchText(p) {
 
 export function extractProductFields(p) {
   if (!p) {
-    return { isLegacy: false, itemName: "", brand: "", packaging: "confezione", packUnit: "kg", packQtyStr: "", packPieces: null, packPiecesStr: "", legacyName: "" };
+    return { isLegacy: false, itemName: "", brand: "", packaging: "confezione", packUnit: "g", packQtyStr: "", packPieces: null, packPiecesStr: "", legacyName: "" };
   }
   if (p.packaging === "confezione" || p.packaging === "sfuso") {
     const packaging = p.packaging;
     const rawU = p.packUnit === "l" ? "lt" : (p.packUnit === "pz." ? "pz" : p.packUnit);
     const packUnit = packaging === "sfuso"
       ? (PROD_SFUSO_UNITS.includes(rawU) ? rawU : (isVolumePackUnit(rawU) || p.unit === "lt" ? "lt" : (isLengthPackUnit(rawU) || p.unit === "m" ? "m" : (p.unit === "pz" || p.unit === "pz." ? "pz" : "kg"))))
-      : (PROD_CONFEZIONE_UNITS.includes(rawU) ? rawU : "kg");
+      : (PROD_CONFEZIONE_UNITS.includes(rawU) ? rawU : "g");
     const packQtyStr = packaging === "sfuso"
       ? (isPiecePackUnit(packUnit) ? "1" : "1,000")
       : (Number.isFinite(Number(p.packQty)) && Number(p.packQty) > 0 ? formatPackQtyValue(Number(p.packQty)) : "");
@@ -347,7 +347,7 @@ export function extractProductFields(p) {
     return { isLegacy: false, itemName: p.itemName || "", brand: String(p.brand || "").toLocaleUpperCase("it"), packaging, packUnit, packQtyStr, packPieces, packPiecesStr, legacyName: "" };
   }
   const packaging = (p.unit === "kg" || p.unit === "lt" || p.unit === "l" || p.unit === "m") ? "sfuso" : "confezione";
-  let packUnit = (p.unit === "lt" || p.unit === "l") ? "lt" : (p.unit === "m" ? "m" : "kg");
+  let packUnit = (p.unit === "lt" || p.unit === "l") ? "lt" : (p.unit === "m" ? "m" : (packaging === "confezione" ? "g" : "kg"));
   let itemName = String(p.name || "").trim();
   let packQtyStr = packaging === "sfuso" ? "1,000" : "";
   const m = /^(.*?)\s+(\d+(?:[.,]\d{1,3})?)\s*(kg|g|lt|l|cl|ml|cm|m|pz\.?)$/i.exec(itemName);
