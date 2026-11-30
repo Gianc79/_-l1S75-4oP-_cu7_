@@ -3,7 +3,7 @@
 export const CART_CELEBRATION_DATA_URI = "./CarrelloSpesa.webp";
 export const APP_NAME = "SpesaSuMisura";
 export const APP_VERSION = "1.89";
-export const MAX_SAVED_LISTS = 10;
+export const MAX_SAVED_LISTS = 20;
 export const DB_NAME = "spesaSuMisuraDB";
 export const DB_VERSION = 3;
 export const infoBtn = '<button type="button" class="info-btn" aria-label="Informazioni su questa schermata" title="Informazioni">i</button>';
