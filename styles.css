@@ -2519,6 +2519,14 @@ input.has-undo-x-left,.name-box input.has-undo-x-left,.name-box.dirty input.has-
 #replaceChoices .replace-choice-cat{display:block;font-size:11.5px;font-weight:500;line-height:1.18;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
 /* Modifica assegnazioni: etichetta Prezzo Unit. SCONTATO in riquadro giallo stile badge sconto scontrino */
 #quickManualBox>label>strong{display:inline-block;background:#ffe047;color:#123e6d;border:1px solid #e0b800;border-radius:6px;padding:3px 6px;font-weight:850;line-height:1.18}
+.assign-free-offer-row>.free-offer-opt{display:inline-flex;width:fit-content;max-width:100%}
+.assign-put-cart-row{margin-top:auto;padding:12px 4px 2px;display:flex;align-items:center;justify-content:center}
+.assign-put-cart-opt{display:inline-flex;width:fit-content;max-width:100%;min-height:30px;padding:5px 11px;gap:8px;border-radius:10px;border:1px solid #d0e0ee;background:#f4f9fd;font-size:14px;font-weight:750;color:#123e6d;cursor:pointer;transition:background .15s ease,border-color .15s ease,color .15s ease}
+.assign-put-cart-opt:has(input:checked){background:#eaf7ef;border-color:#9bd5b2;color:#0e5c2d}
+.assign-put-cart-opt input[type=checkbox]{width:20px;height:20px;flex:0 0 20px}
+.assign-put-cart-opt .assign-cart-ico{width:19px;height:19px;flex:0 0 19px;display:block;color:#6c8296;transition:color .15s ease}
+.assign-put-cart-opt:has(input:checked) .assign-cart-ico{color:#159447}
+.modal:has(.assign-put-cart-row) .modal-actions{margin-top:0!important;padding-top:10px!important}
 
 
 

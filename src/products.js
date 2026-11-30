@@ -348,12 +348,11 @@ export async function openProductForm(productId, returnPage = "products", return
   const deferCommit = returnPage === "editor";
   const buttons = productId
     ? [
-        { id: "prodSaveExistingBtn", label: "Modifica esistente", class: "btn-primary prod-detail-action-btn prod-detail-existing-btn", action: async () => saveProductForm(productId, returnPage, returnCategoryId, deferCommit ? { deferCommit: true, existingOverride: initialOverride } : {}) },
-        { id: "prodCancelBtn", label: "Annulla", class: "btn-plain prod-detail-action-btn", action: cancelAction },
-        { id: "prodSaveAsNewBtn", label: "Crea nuovo", class: "btn-azure prod-detail-action-btn", disabled: true, action: async () => {
+        { id: "prodSaveAsNewBtn", label: "Crea nuovo", class: "btn-azure-outline prod-detail-action-btn prod-detail-new-btn", disabled: true, action: async () => {
           if ($("#prodSaveAsNewBtn")?.disabled) return;
           await saveProductForm(null, returnPage, returnCategoryId, deferCommit ? { saveAsNew: true, deferCommit: true } : { saveAsNew: true });
-        } }
+        } },
+        { id: "prodSaveExistingBtn", label: "Salva modifiche", class: "btn-primary prod-detail-action-btn prod-detail-save-btn", action: async () => saveProductForm(productId, returnPage, returnCategoryId, deferCommit ? { deferCommit: true, existingOverride: initialOverride } : {}) }
       ]
     : [
         { label: "Annulla", class: "btn-plain", action: cancelAction },

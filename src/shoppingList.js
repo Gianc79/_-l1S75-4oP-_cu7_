@@ -692,7 +692,7 @@ export async function renderList() {
   const resetListIconSvg = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5" fill="#2f6db5" stroke="#173f73" stroke-width="1"/><path d="M7.2 7.2v3.9h3.9" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M8.1 14.3a5.2 5.2 0 1 0 1.3-5.7l-2.2 2.2" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   const emptyListLabel = savedLists.length ? "Nessuna lista caricata" : "Nessuna lista salvata";
   let html = `<div class="toolbar list-toolbar"><div class="list-title-stack"><div class="title-row"><h1>La mia Lista</h1>${infoBtn}</div><div class="list-inuse-wrap"><div class="list-inuse-left"><span class="list-inuse-badge${_cl ? "" : " is-empty"}">${_cl ? esc(_cl.name) : emptyListLabel}</span>${_cl && isListModified ? '<span class="list-modified-badge" title="Modifiche non ancora salvate" aria-label="Modifiche non ancora salvate"><span class="list-modified-dot" aria-hidden="true"></span>modificata</span>' : ""}</div></div></div><button type="button" class="kebab-menu-btn" id="clearListBtn" aria-label="Menu della lista" title="Menu della lista"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5.5" r="2.1" fill="currentColor"/><circle cx="12" cy="12" r="2.1" fill="currentColor"/><circle cx="12" cy="18.5" r="2.1" fill="currentColor"/></svg></button></div>
-  ${infoPop("Componi la tua lista aggiungendo articoli.<br>Gli articoli verranno ordinati per supermercato e secondo il relativo percorso di spesa.<br>Scorri a destra un articolo in lista per eliminarlo o a sinistra per sostituirlo.")}<div class="sticky-action-wrap list-sticky-btn-wrap list-primary-action-row"><button class="btn btn-primary btn-block" id="addItemBtn">${SVG_CIRCLED_PLUS}<span>Aggiungi articolo alla lista</span></button><div class="list-quick-actions"><button type="button" class="header-icon list-quick-icon${canResetList ? "" : " dim"}" id="resetListQuickBtn" ${canResetList ? "" : "disabled"} aria-label="Inizializza spesa" title="Inizializza spesa">${resetListIconSvg}</button><button type="button" class="header-icon list-quick-icon trash-mini${canEmptyList ? "" : " dim"}" id="emptyListQuickBtn" ${canEmptyList ? "" : "disabled"} aria-label="Svuota Lista spesa" title="Svuota Lista spesa">${TRASH_OFFICE}</button></div></div>
+  ${infoPop("Componi la tua lista aggiungendo articoli.<br>Gli articoli verranno ordinati per supermercato e secondo il relativo percorso di spesa.<br>Scorri a destra un articolo in lista per eliminarlo.")}<div class="sticky-action-wrap list-sticky-btn-wrap list-primary-action-row"><button class="btn btn-primary btn-block" id="addItemBtn">${SVG_CIRCLED_PLUS}<span>Aggiungi articolo alla lista</span></button><div class="list-quick-actions"><button type="button" class="header-icon list-quick-icon${canResetList ? "" : " dim"}" id="resetListQuickBtn" ${canResetList ? "" : "disabled"} aria-label="Inizializza spesa" title="Inizializza spesa">${resetListIconSvg}</button><button type="button" class="header-icon list-quick-icon trash-mini${canEmptyList ? "" : " dim"}" id="emptyListQuickBtn" ${canEmptyList ? "" : "disabled"} aria-label="Svuota Lista spesa" title="Svuota Lista spesa">${TRASH_OFFICE}</button></div></div>
   <div class="prod-filters-box prod-filters-split list-filters-box"><div class="prod-filters-head"><span class="prod-filters-title">Filtra per</span><button type="button" class="filter-clear${listFilterActive ? "" : " dim"}" id="resetListFilters" ${listFilterActive ? "" : "disabled"} aria-label="Azzera tutti i filtri" title="Azzera tutti i filtri">${SVG_FILTER_CLEAR}</button></div><div class="prod-filters-grid">${singleFilterHtml({ id: "listStoreFilter", allLabel: "Tutti i supermercati", options: storeOpts, selectedValue: storeVal, allDisabled: allStoresDisabled, searchMaxLength: 20, searchUppercase: true })}${singleFilterHtml({ id: "listCatFilter", allLabel: "Tutti i reparti", options: catOpts, selectedValue: catVal, allDisabled: allCatsDisabled, searchMaxLength: 25, searchUppercase: true })}</div></div>`;
   if (!visible.length) html += `<div class="empty" style="margin-top:14px">${items.length ? "Nessun articolo per questo filtro." : "La lista \xE8 vuota.<br>Inizia aggiungendo un articolo."}</div>`;
   else {
@@ -753,16 +753,14 @@ export async function renderList() {
       const brandHtml = dp.brand ? `<span class="row-brand">${esc(dp.brand)}</span>` : '<span class="row-brand is-empty" aria-hidden="true">&nbsp;</span>';
       const unitPriceHtml = unitPriceMinor !== null ? `<span class="row-unit-price">${esc(moneyPerUnit(unitPriceMinor, p))}</span>` : "";
       const midRow = `<span class="item-mid-row">${brandHtml}${unitPriceHtml}</span>`;
-      html += swipeWrap(`<div class="list-row shopping-list-row ${item.checked ? "checked" : ""}" data-list-item-id="${item.id}"><div class="item-check"><input type="checkbox" aria-label="Segna ${esc(dp.title)} come acquistato" data-check-item="${item.id}" ${item.checked ? "checked" : ""}></div><button type="button" class="row-button item-body" data-edit-item="${item.id}" aria-label="Modifica ${esc(dp.title)}"><span class="item-top-row"><span class="row-name">${dp.titleHtml}</span><span class="row-qty">${qtyText}</span></span>${midRow}<span class="item-bottom-row"><span class="row-cat">${catHtml}</span><span class="row-price${hasPrice ? "" : " is-nd"}">${priceText}</span></span></button></div>`, "swipe-shopping", { leftAction: { label: "Sostituisci", icon: SWIPE_REPLACE_SVG } });
+      html += swipeWrap(`<div class="list-row shopping-list-row ${item.checked ? "checked" : ""}" data-list-item-id="${item.id}"><div class="item-check"><input type="checkbox" aria-label="Segna ${esc(dp.title)} come acquistato" data-check-item="${item.id}" ${item.checked ? "checked" : ""}></div><button type="button" class="row-button item-body" data-edit-item="${item.id}" aria-label="Modifica ${esc(dp.title)}"><span class="item-top-row"><span class="row-name">${dp.titleHtml}</span><span class="row-qty">${qtyText}</span></span>${midRow}<span class="item-bottom-row"><span class="row-cat">${catHtml}</span><span class="row-price${hasPrice ? "" : " is-nd"}">${priceText}</span></span></button></div>`, "swipe-shopping");
     }
     if (lastStore !== "") html += "</div>";
   }
   html += '<div class="list-spacer" aria-hidden="true"></div>';
   main.innerHTML = html;
   window.scrollTo(0, prevPageScroll);
-  bindSwipeDelete(main, "[data-list-item-id]", (row) => removeItemWithUndo(row.dataset.listItemId), {
-    onSwipeLeft: (row) => openReplaceItemFromList(row.dataset.listItemId)
-  });
+  bindSwipeDelete(main, "[data-list-item-id]", (row) => removeItemWithUndo(row.dataset.listItemId));
   $("#addItemBtn").addEventListener("click", () => openAddItem());
   $("#clearListBtn").addEventListener("click", openListMenu);
   $("#resetListQuickBtn")?.addEventListener("click", () => clearOrReset(true));
@@ -1002,6 +1000,7 @@ export async function addProductToList(productId) {
 }
 
 const SVG_CART_CHECK = '<svg class="assign-cart-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9.2" cy="20" r="1.4" fill="currentColor" stroke="none"/><circle cx="17.4" cy="20" r="1.4" fill="currentColor" stroke="none"/><path d="M2.5 4h2.6l2.1 10.2a1.4 1.4 0 0 0 1.4 1.1h8.8a1.4 1.4 0 0 0 1.35-1.05L20.5 8h-3.2"/><path d="M10.4 9.3l2.2 2.2 4.6-4.8"/></svg>';
+const SVG_ASSIGN_EDIT = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>';
 
 function buildAssignStoreOptions(ss, assoc, prices, p, primaryExtraIds = []) {
   const primarySet = new Set((assoc || []).concat(primaryExtraIds || []).filter(Boolean));
@@ -1061,20 +1060,29 @@ function applyPendingProductView(dbProduct, dbAssoc, dbPrices, pendingSave) {
   return { p, assoc, prices };
 }
 
-export function assignEditorHtml(p, qtyVal, curStore, available, listPriceMinor, initialManualVal, initialFreeOffer = false) {
+export function assignEditorHtml(p, qtyVal, curStore, available, listPriceMinor, initialManualVal, initialFreeOffer = false, opts = {}) {
+  const showReplace = !!opts.showReplace;
   const unit = displayUnit(p);
   const dp = productDisplayParts(p);
   const brandRow = dp.brand ? `<span class="assign-product-brand">${esc(dp.brand)}</span>` : "";
   const storeIcon = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h18l-2-5H5L3 9Z"/><path d="M5 9v10h14V9M9 19v-6h6v6"/></svg>';
   const initialListVal = listPriceMinor !== null && listPriceMinor !== undefined ? (listPriceMinor / 100).toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false }) : "";
+  const replaceActionHtml = showReplace
+    ? `<button type="button" class="assign-product-act-btn is-replace" id="assignReplaceProductBtn" aria-label="Sostituisci articolo">${SWIPE_REPLACE_SVG}<span>Sostituisci articolo</span></button>`
+    : "";
   return `<div class="assign-editor">
-    <button type="button" class="assign-product-card assign-product-card-3d" id="assignEditProductBtn" aria-label="Modifica dettagli articolo" title="Modifica dettagli articolo">
-      <span class="assign-product-top">
-        <span class="assign-product-name">${dp.titleHtml}</span>
-        <span class="assign-product-unit">${esc(unit)}</span>
-      </span>
-      ${brandRow}
-    </button>
+    <div class="assign-product-card assign-product-card-box">
+      <div class="assign-product-info">
+        <span class="assign-product-top">
+          <span class="assign-product-name">${dp.titleHtml}</span>
+          <span class="assign-product-unit">${esc(unit)}</span>
+        </span>
+        ${brandRow}
+      </div>
+      <div class="assign-product-actions${showReplace ? " is-split" : ""}">
+        <button type="button" class="assign-product-act-btn is-edit" id="assignEditProductBtn" aria-label="Modifica articolo">${SVG_ASSIGN_EDIT}<span>Modifica articolo</span></button>${replaceActionHtml}
+      </div>
+    </div>
     <div class="assign-qty-row">
       <label for="quickQty">Quantit\xE0<br>[${esc(unit)}]</label>
       <div class="qty-row">
@@ -1180,7 +1188,7 @@ export async function openNewListItemEditor(productId, ov = null) {
   {
     const h = $("#modalRoot .modal-header");
     h.querySelector("h2").insertAdjacentHTML("beforeend", infoBtn);
-    h.insertAdjacentHTML("afterend", '<div class="info-pop" hidden>Qui si possono modificare la quantit\xE0 ed il supermercato dove si acquister\xE0 l\u2019articolo, aggiornare il Prezzo unitario di LISTINO o inserire quello SCONTATO.<br>Tocca il riquadro dell\u2019articolo in alto per modificarne i dettagli (descrizione, marca, reparto o imballo).</div>');
+    h.insertAdjacentHTML("afterend", '<div class="info-pop" hidden>Qui si possono modificare la quantit\xE0 ed il supermercato dove si acquister\xE0 l\u2019articolo, aggiornare il Prezzo unitario di LISTINO o inserire quello SCONTATO.<br>Usa il pulsante <strong>Modifica articolo</strong> nel riquadro in alto per modificarne i dettagli (descrizione, marca, reparto o imballo).</div>');
   }
   wireCustomDropdown("quickStore");
   listPriceState = wireListPrice(p, prices, ov?.editedPrices || null);
@@ -1350,9 +1358,10 @@ export async function openReplaceItemPicker(itemId, origProduct, currentProduct,
     if (sid === "__none__") return !s || s.size === 0;
     return !!s && s.has(sid);
   };
-  const candidates = products.filter((p) => p.id !== origProduct.id);
+  const activeRef = currentProduct || origProduct;
+  const candidates = products.filter((p) => p.id !== activeRef.id);
   const otherListProductIds = new Set(items.filter((i) => i.id !== itemId).map((i) => i.productId));
-  const defaultCat = origProduct.categoryId && catMap[origProduct.categoryId] ? origProduct.categoryId : "all";
+  const defaultCat = activeRef.categoryId && catMap[activeRef.categoryId] ? activeRef.categoryId : "all";
   const ps = {
     store: pickerState?.store || "all",
     cat: pickerState?.cat || defaultCat,
@@ -1386,16 +1395,18 @@ export async function openReplaceItemPicker(itemId, origProduct, currentProduct,
       allCatsDisabled: catOpts.every((o) => o.disabled)
     };
   };
-  const origDp = productDisplayParts(origProduct);
-  const origCatLabel = catMap[origProduct.categoryId]?.name || "Senza reparto";
-  const origCatHtml = origProduct.categoryId && catMap[origProduct.categoryId] ? esc(origCatLabel) : `<span class="it">${esc(origCatLabel)}</span>`;
+  const origDp = productDisplayParts(activeRef);
+  const origCatLabel = catMap[activeRef.categoryId]?.name || "Senza reparto";
+  const origCatHtml = activeRef.categoryId && catMap[activeRef.categoryId] ? esc(origCatLabel) : `<span class="it">${esc(origCatLabel)}</span>`;
   let curOpts = computeOpts();
   const body = `<div class="replace-context-bar"><span class="replace-context-lbl">In sostituzione di</span><span class="replace-context-name">${origDp.titleHtml}${origDp.brand ? ` <span class="replace-context-brand">${esc(origDp.brand)}</span>` : ""}</span><span class="replace-context-cat-row">${origCatHtml}</span></div><div class="prod-filters-box prod-filters-split"><div class="prod-filters-head"><span class="prod-filters-title">Filtra per</span><button type="button" class="filter-clear" id="resetReplaceFilters" aria-label="Azzera tutti i filtri" title="Azzera tutti i filtri">${SVG_FILTER_CLEAR}</button></div><div class="prod-filters-grid">${singleFilterHtml({ id: "replaceStoreFilter", allLabel: "Tutti i supermercati", options: curOpts.storeOpts, selectedValue: ps.store, allDisabled: curOpts.allStoresDisabled, searchMaxLength: 20, searchUppercase: true })}${singleFilterHtml({ id: "replaceCatFilter", allLabel: "Tutti i reparti", options: curOpts.catOpts, selectedValue: ps.cat, allDisabled: curOpts.allCatsDisabled, searchMaxLength: 25, searchUppercase: true })}</div></div><div class="field add-search-row"><input id="replaceProductSearch" type="search" class="search-input" maxlength="25" placeholder="Cerca sostituto o marca\u2026" aria-label="Cerca sostituto o marca" autocomplete="off"><button type="button" class="create-product-btn-square" id="replaceNewProdBtn" aria-label="Crea un nuovo articolo" title="Crea un nuovo articolo"><svg viewBox="0 0 24 24" aria-hidden="true" style="width:25px;height:25px"><rect x="3" y="3.5" width="13.5" height="15.5" rx="3" fill="#2d6ea9"/><path d="M6 7.5h7.5M6 11h5" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round"/><circle cx="17.2" cy="17.2" r="5.2" fill="#159447" stroke="#ffffff" stroke-width="1.3"/><path d="M17.2 14.5v5.4M14.5 17.2h5.4" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/></svg></button></div><div id="replaceChoices"></div>`;
   modal("Sostituisci articolo", body, [], {
     closeButton: true,
     backdropClose: false,
     alignTop: true,
-    themed: true
+    themed: true,
+    keepModalOnClose: true,
+    onClose: () => openQuickEdit(itemId, returnDraft)
   });
   {
     const hh = $("#modalRoot .modal-header");
@@ -1406,7 +1417,7 @@ export async function openReplaceItemPicker(itemId, origProduct, currentProduct,
   inp.value = ps.query;
 
   const selectReplacement = async (repProd, toastMsg = "") => {
-    const prevUnit = returnDraft?.prevUnit || currentProduct.unit;
+    const prevUnit = returnDraft?.prevUnit || activeRef.unit;
     const nextQty = repProd.unit === prevUnit
       ? normalizeDraftQtyForUnit(returnDraft?.qty, repProd.unit)
       : fmtQtyUnit(1, repProd.unit);
@@ -1416,7 +1427,8 @@ export async function openReplaceItemPicker(itemId, origProduct, currentProduct,
       manualAmount: "",
       freeOffer: false,
       editedPrices: null,
-      replacedProductId: repProd.id,
+      putInCart: returnDraft?.putInCart,
+      replacedProductId: repProd.id === origProduct.id ? null : repProd.id,
       pendingProductSave: null,
       pendingExtraSaves: Array.isArray(returnDraft?.pendingExtraSaves) ? returnDraft.pendingExtraSaves : []
     };
@@ -1545,7 +1557,11 @@ export async function openQuickEdit(itemId, ov = null) {
   const isExistingFree = !isReplaced && (item.manualUnitPriceMinor === 0 || ((item.manualUnitPriceMinor === null || item.manualUnitPriceMinor === undefined) && item.manualAmountMinor === 0));
   const initialFreeOffer = ov && ov.freeOffer !== undefined ? !!ov.freeOffer : isExistingFree;
   const initialManualVal = ov && ov.manualAmount !== undefined ? ov.manualAmount : (!isReplaced && !isExistingFree ? (item.manualUnitPriceMinor !== null && item.manualUnitPriceMinor !== undefined ? (item.manualUnitPriceMinor / 100).toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : (item.manualAmountMinor !== null && item.manualAmountMinor !== undefined ? (item.manualAmountMinor / 100).toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "")) : "");
-  const body = assignEditorHtml(p, ov ? ov.qty : fmtQtyUnit(item.quantity, p.unit), curStore, available, currentPrice ? currentPrice.amountMinor : null, initialManualVal, initialFreeOffer);
+  const initialPutInCart = !item.checked && (ov?.putInCart !== undefined ? !!ov.putInCart : true);
+  const putInCartHtml = !item.checked
+    ? `<div class="assign-put-cart-row"><label class="check-line assign-put-cart-opt" for="quickPutInCart"><input type="checkbox" id="quickPutInCart"${initialPutInCart ? " checked" : ""}><span>Metti nel carrello</span>${SVG_CART_CHECK}</label></div>`
+    : "";
+  const body = assignEditorHtml(p, ov ? ov.qty : fmtQtyUnit(item.quantity, p.unit), curStore, available, currentPrice ? currentPrice.amountMinor : null, initialManualVal, initialFreeOffer, { showReplace: true }) + putInCartHtml;
   let listPriceState = null;
   const commitEdit = async (markChecked) => {
     const q = parseQty($("#quickQty").value);
@@ -1618,34 +1634,35 @@ export async function openQuickEdit(itemId, ov = null) {
       showToast("Modifiche salvate");
     }
   };
-  const buttons = item.checked
-    ? [
-        { label: "Annulla", class: "btn-plain", action: () => closeModal() },
-        { label: "Salva modifiche", class: "btn-primary", action: () => commitEdit(false) }
-      ]
-    : [
-        { label: "Salva e metti nel carrello", labelHtml: `${SVG_CART_CHECK}<span>Salva e metti nel carrello</span>`, class: "btn-primary assign-cart-save-btn", action: () => commitEdit(true) },
-        { label: "Annulla", class: "btn-plain", action: () => closeModal() },
-        { label: "Salva modifiche", class: "btn-azure", action: () => commitEdit(false) }
-      ];
+  const buttons = [
+    { label: "Annulla", class: "btn-plain", action: () => closeModal() },
+    { label: "Salva modifiche", class: "btn-primary", action: () => commitEdit(!item.checked && !!$("#quickPutInCart")?.checked) }
+  ];
   modal("Modifica assegnazioni", body, buttons, { closeButton: false, backdropClose: false, alignTop: true, themed: true });
   {
     const h = $("#modalRoot .modal-header");
     h.querySelector("h2").insertAdjacentHTML("beforeend", infoBtn);
-    h.insertAdjacentHTML("afterend", '<div class="info-pop" hidden>Modifica la quantit\xE0 da acquistare, poi scegli il supermercato dove acquisterai l\u2019articolo e inserisci o modifica il relativo Prezzo di LISTINO.<br>Se l\u2019articolo \xE8 soggetto a Offerte o Promozioni, inserisci il relativo Prezzo SCONTATO.<br>Per modificare i dettagli di un articolo, clicca sul riquadro in alto della Descrizione.</div>');
+    h.insertAdjacentHTML("afterend", '<div class="info-pop" hidden>Modifica la quantit\xE0 da acquistare, poi scegli il supermercato dove acquisterai l\u2019articolo e inserisci o modifica il relativo Prezzo di LISTINO.<br>Se l\u2019articolo \xE8 soggetto a Offerte o Promozioni, inserisci il relativo Prezzo SCONTATO.<br>Usa i pulsanti nel riquadro in alto per <strong>modificare</strong> i dettagli dell\u2019articolo o <strong>sostituirlo</strong> con un altro.</div>');
   }
   wireCustomDropdown("quickStore");
   listPriceState = wireListPrice(p, prices, ov?.editedPrices || null);
   wireQuickQty(p);
   wireAmount(p, prices);
   wireManualAmount(initialManualVal, initialFreeOffer);
+  const captureQuickEditDraft = () => ({
+    ...captureAssignDraft(listPriceState),
+    prevUnit: p.unit,
+    putInCart: $("#quickPutInCart") ? !!$("#quickPutInCart").checked : undefined,
+    replacedProductId: isReplaced ? dbProduct.id : null,
+    pendingProductSave: pendingSave,
+    pendingExtraSaves
+  });
+  $("#assignReplaceProductBtn")?.addEventListener("click", () => {
+    const draft = captureQuickEditDraft();
+    openReplaceItemPicker(itemId, origProduct, p, draft);
+  });
   $("#assignEditProductBtn")?.addEventListener("click", () => {
-    const draft = {
-      ...captureAssignDraft(listPriceState),
-      replacedProductId: isReplaced ? dbProduct.id : null,
-      pendingProductSave: pendingSave,
-      pendingExtraSaves
-    };
+    const draft = captureQuickEditDraft();
     openProductForm(p.id, "editor", null, async (res) => {
       if (!res?.saved) {
         await openQuickEdit(itemId, draft);
