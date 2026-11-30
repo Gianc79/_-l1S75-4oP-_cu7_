@@ -2528,6 +2528,39 @@ input.has-undo-x-left,.name-box input.has-undo-x-left,.name-box.dirty input.has-
 .assign-put-cart-opt:has(input:checked) .assign-cart-ico{color:#159447}
 .modal:has(.assign-put-cart-row) .modal-actions{margin-top:0!important;padding-top:10px!important}
 
+/* v. 1.89 */
+/* Finestra Dettagli articolo (1A): fascia inferiore snella su 1 sola riga con 2 pulsanti in stile app ("Crea nuovo" + "Salva modifiche") */
+.modal-sticky-footer .modal-actions:has(.prod-detail-save-btn){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;align-items:stretch}
+.modal-sticky-footer .modal-actions:has(.prod-detail-save-btn) .btn{width:100%;min-width:0;min-height:42px;padding:9px 10px;font-size:clamp(13.5px,3.85vw,15px);line-height:1.15;white-space:nowrap}
+.modal.modal-header-themed.modal-has-sticky-footer:has(.prod-detail-save-btn) .modal-sticky-footer{padding:8px 14px calc(10px + env(safe-area-inset-bottom));border-top:1px solid #d6e3ee;box-shadow:0 -2px 10px rgba(15,45,75,.07)}
+.modal-backdrop.keyboard-open .modal.modal-has-sticky-footer:has(.prod-detail-save-btn) .modal-sticky-footer{padding:6px 14px 7px}
+.btn-azure-outline{background:linear-gradient(180deg,#f0f7ff 0%,#cee3fc 100%);border-color:#8db5e0;color:#154c85;box-shadow:inset 0 1px 0 rgba(255,255,255,.88),0 3px 0 #79a4d4,0 4px 9px rgba(23,79,134,.15)}
+.btn-azure-outline:active:not(:disabled){background:linear-gradient(180deg,#e0effe 0%,#bdd8fa 100%);box-shadow:inset 0 1px 2px rgba(21,76,133,.16),0 1px 0 #79a4d4,0 1px 4px rgba(23,79,134,.12)}
+.modal-sticky-footer .modal-actions .prod-detail-save-btn{box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 3px 0 #094836,0 4px 10px rgba(11,74,56,.20)}
+/* Finestra Modifica assegnazioni (2A): scheda articolo statica con barra azioni integrata in stile tattile 3D coerente col tema */
+.assign-product-card.assign-product-card-box{width:100%;padding:0;gap:0;background:#ffffff;border:1.5px solid #c2d6ea;border-radius:13px;overflow:hidden;box-shadow:0 2px 8px rgba(20,54,82,.07)}
+.assign-product-info{display:flex;flex-direction:column;gap:2px;padding:9px 12px 8px;width:100%;min-width:0;background:#ffffff}
+.assign-product-actions{display:grid;grid-template-columns:1fr;gap:8px;width:100%;padding:7px 9px 8px;border-top:1px solid #dce8f3;background:#f4f8fc}
+.assign-product-actions.is-split{grid-template-columns:repeat(2,minmax(0,1fr))}
+.assign-product-act-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;width:100%;min-width:0;min-height:36px;padding:6px 9px;border-radius:10px;border:1px solid transparent;font-family:inherit;font-size:13px;font-weight:750;line-height:1.15;cursor:pointer;white-space:nowrap;appearance:none;-webkit-appearance:none;transition:transform .08s ease,box-shadow .08s ease,background .12s ease}
+.assign-product-act-btn svg{width:15px;height:15px;flex:0 0 15px;display:block}
+.assign-product-act-btn.is-edit{background:linear-gradient(180deg,#f3f9ff 0%,#d7e8fc 100%);border-color:#96bae2;color:#164878;box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 2px 0 #7fa7d4,0 3px 6px rgba(23,79,134,.12)}
+.assign-product-act-btn.is-edit:active{transform:translateY(1.5px);background:linear-gradient(180deg,#e4f1fe 0%,#c5defa 100%);box-shadow:inset 0 1px 2px rgba(22,72,120,.15),0 0.5px 0 #7fa7d4,0 1px 3px rgba(23,79,134,.1)}
+.assign-product-act-btn.is-replace{background:linear-gradient(180deg,#f1fbf7 0%,#d4eee4 100%);border-color:#8ec2ae;color:#0e5942;box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 2px 0 #76b09a,0 3px 6px rgba(15,82,60,.12)}
+.assign-product-act-btn.is-replace:active{transform:translateY(1.5px);background:linear-gradient(180deg,#e3f7ef 0%,#c2e6d8 100%);box-shadow:inset 0 1px 2px rgba(14,89,66,.15),0 0.5px 0 #76b09a,0 1px 3px rgba(15,82,60,.1)}
+.modal:has(.assign-editor) .modal-actions:not(:has(.assign-cart-save-btn)){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;align-items:stretch}
+.modal:has(.assign-editor) .modal-actions:not(:has(.assign-cart-save-btn)) .btn{width:100%;min-width:0;min-height:42px;padding:9px 10px;font-size:clamp(13.5px,3.85vw,15px);line-height:1.15;letter-spacing:-.2px;white-space:nowrap}
+@media(max-height:700px){
+  .assign-product-info{padding:7px 11px 6px}
+  .assign-product-actions{padding:6px 8px 7px;gap:7px}
+  .assign-product-act-btn{min-height:33px;padding:5px 7px;font-size:12.5px}
+}
+@media(max-width:360px){
+  .assign-product-act-btn{font-size:12px;gap:4.5px;padding:6px 6px}
+  .assign-product-act-btn svg{width:14px;height:14px;flex:0 0 14px}
+  .modal-sticky-footer .modal-actions:has(.prod-detail-save-btn) .btn,.modal:has(.assign-editor) .modal-actions:not(:has(.assign-cart-save-btn)) .btn{padding:8px 6px;font-size:13px}
+}
+
 
 
 
