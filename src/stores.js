@@ -298,9 +298,7 @@ export async function openStoreDetail(storeId) {
   await openManageCategories(storeId);
 }
 
-export function bindCategoryDrag(list, onReorder, opts = {}) {
-  const onTap = typeof opts.onTap === "function" ? opts.onTap : null;
-  const onDragStart = typeof opts.onDragStart === "function" ? opts.onDragStart : null;
+export function bindCategoryDrag(list, onReorder) {
   const getScrollHost = () => {
     const m = $("#modalRoot .modal");
     if (!m) return null;
@@ -311,7 +309,6 @@ export function bindCategoryDrag(list, onReorder, opts = {}) {
   list.querySelectorAll("[data-route]").forEach((row) => {
     let timer = null, drag = null, placeholder = null, pointerId = null, activeTouchBlock = false;
     let startX = 0, startY = 0, currentY = 0, autoFrame = null, initialBodyOverflow = "", dragLeft = 0, grabY = 0;
-    let moved = false, swiped = false;
     const stopAuto = () => {
       if (autoFrame !== null) {
         cancelAnimationFrame(autoFrame);
@@ -448,7 +445,6 @@ export function bindCategoryDrag(list, onReorder, opts = {}) {
     };
     const beginDrag = () => {
       if (!row.isConnected || row.dataset.swiping === "1" || row.dataset.swipeDeleting === "1" || drag) return;
-      onDragStart?.(row.dataset.route);
       drag = row;
       row.dataset.dragging = "1";
       row.style.touchAction = "none";
@@ -489,14 +485,11 @@ export function bindCategoryDrag(list, onReorder, opts = {}) {
       currentY = e.clientY;
       if (!drag) {
         const dx = e.clientX - startX, dy = e.clientY - startY;
-        if (Math.abs(dx) > 8 || Math.abs(dy) > 8) moved = true;
         if (e.pointerType === "mouse" && Math.abs(dy) > 4 && Math.abs(dy) >= Math.abs(dx)) {
-          moved = true;
           clearTimeout(timer);
           timer = null;
           beginDrag();
         } else if (Math.abs(dx) > 10 || Math.abs(dy) > 10) {
-          moved = true;
           clearTimeout(timer);
           timer = null;
           detachWindowListeners();
@@ -514,12 +507,7 @@ export function bindCategoryDrag(list, onReorder, opts = {}) {
       timer = null;
       detachWindowListeners();
       setTouchBlock(false);
-      if (!drag) {
-        if (onTap && !moved && !swiped && row.dataset.swiping !== "1" && row.dataset.swipeDeleting !== "1" && row.isConnected) {
-          onTap(row.dataset.route);
-        }
-        return;
-      }
+      if (!drag) return;
       try {
         row.releasePointerCapture(pointerId);
       } catch (_) {
@@ -555,7 +543,6 @@ export function bindCategoryDrag(list, onReorder, opts = {}) {
     };
     row.addEventListener("contextmenu", (e) => e.preventDefault());
     row.addEventListener("swipestart", () => {
-      swiped = true;
       clearTimeout(timer);
       timer = null;
       detachWindowListeners();
@@ -566,8 +553,6 @@ export function bindCategoryDrag(list, onReorder, opts = {}) {
       startX = e.clientX;
       startY = currentY = e.clientY;
       pointerId = e.pointerId;
-      moved = false;
-      swiped = false;
       clearTimeout(timer);
       window.addEventListener("pointermove", onWinMove, { passive: false });
       window.addEventListener("pointerup", onWinUp, { passive: false });
@@ -575,7 +560,7 @@ export function bindCategoryDrag(list, onReorder, opts = {}) {
       timer = setTimeout(() => {
         timer = null;
         beginDrag();
-      }, e.pointerType === "mouse" ? 210 : 185);
+      }, e.pointerType === "mouse" ? 120 : 155);
     });
   });
 }
@@ -585,7 +570,6 @@ export async function openManageCategories(storeId) {
   if (!s) return;
   let cats = await allCategoriesSorted(), routes = (await getAll("storeCategoryRoutes")).filter((r) => r.storeId === storeId).sort((a, b) => a.position - b.position);
   let order = routes.map((r) => r.categoryId).filter((id, i, a) => cats.some((c) => c.id === id) && a.indexOf(id) === i);
-  let pickedRouteId = null;
   const copySvg = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="2.8" width="11.5" height="14.2" rx="2.2" fill="#cfe6fc" stroke="#174f86" stroke-width="1.65"/><rect x="4" y="6.8" width="11.5" height="14.4" rx="2.2" fill="#ffffff" stroke="#174f86" stroke-width="1.7"/><path d="M7.2 10.6h5.1M7.2 13.7h5.1M7.2 16.8h3.4" stroke="#174f86" stroke-width="1.55" stroke-linecap="round"/><circle cx="17.2" cy="17.4" r="4.3" fill="#159447" stroke="#ffffff" stroke-width="1.35"/><path d="M15.4 17.4h3.5M17.5 15.8l1.6 1.6-1.6 1.6" fill="none" stroke="#ffffff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
   const colorSvg = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 0 0 0 18c1.1 0 1.8-.7 1.8-1.6 0-.5-.2-.9-.4-1.2-.2-.3-.4-.7-.4-1.1 0-.9.7-1.6 1.6-1.6H16.5A4.5 4.5 0 0 0 21 11c0-4.4-4-8-9-8z" fill="#ffffff" stroke="#123e6d" stroke-width="1.75" stroke-linejoin="round"/><circle cx="7.5" cy="11" r="1.45" fill="#e02424"/><circle cx="10.2" cy="7.5" r="1.45" fill="#f5b700"/><circle cx="14.5" cy="7.5" r="1.45" fill="#159447"/><circle cx="17.2" cy="11" r="1.45" fill="#1d6fd6"/></svg>`;
   const plusSvg = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/></svg>`;
@@ -619,48 +603,13 @@ export async function openManageCategories(storeId) {
     const selected = new Set(order), used = order.map((id) => cats.find((c) => c.id === id)).filter(Boolean), other = cats.filter((c) => !selected.has(c.id));
     const content = $("#manageCategoryContent");
     if (!content) return;
-    if (pickedRouteId && (!order.includes(pickedRouteId) || order.length <= 1)) pickedRouteId = null;
     content.innerHTML = `
     <div class="category-section-head route-section-head"><span class="route-title-with-ico"><strong>Percorso di Spesa</strong><span class="title-count-badge">${used.length}</span></span><div class="route-head-actions"><button type="button" class="header-icon copy-mini" id="copyRouteBtn" aria-label="Copia configurazione da altro supermercato" title="Copia configurazione">${copySvg}</button><button type="button" class="header-icon trash-mini" id="removeAllStoreCategories" ${used.length ? "" : "disabled"} aria-label="Rimuovi tutti i reparti dal percorso" title="Rimuovi tutti i reparti dal percorso">${TRASH_OFFICE}</button></div></div>
-    <div id="routePickBar" class="route-pick-bar" hidden></div>
     <div id="usedCategoryList">${used.map((c, idx) => swipeWrap(`<div class="route-row" data-route="${c.id}"><span class="route-pos-badge" aria-hidden="true">${idx + 1}</span><span class="route-name">${esc(c.name)}</span></div>`, "swipe-route", { deleteLabel: "Rimuovi" })).join("") || '<div class="empty route-empty">Inizia ad aggiungere reparti e ordinali<br>secondo il percorso di spesa.</div>'}</div>
     <div class="category-section-head"><strong>Reparti disponibili (${other.length})</strong><button type="button" class="btn btn-primary btn-small" id="addAllStoreCategories" ${other.length ? "" : "disabled"}>Aggiungi tutti</button></div>
     <div id="unusedCategoryList">${other.map((c) => `<div class="route-row route-row-unselected"><span class="route-name">${esc(c.name)}</span><button type="button" class="circle-add" data-add-store-cat="${c.id}" aria-label="Aggiungi ${esc(c.name)} a questo supermercato" title="Aggiungi reparto">${plusSvg}</button></div>`).join("") || '<div class="empty">Tutti i reparti sono gi\xE0 utilizzati.</div>'}</div><button type="button" class="btn btn-primary btn-block" id="newStoreCategoryBtn" style="margin-top:10px">+ Nuovo Reparto</button>`;
-    const syncPickUI = () => {
-      const listEl = $("#usedCategoryList");
-      const bar = $("#routePickBar");
-      if (!listEl || !bar) return;
-      const valid = pickedRouteId && order.includes(pickedRouteId) && order.length > 1;
-      if (!valid) {
-        pickedRouteId = null;
-        listEl.classList.remove("is-pick-mode");
-        listEl.querySelectorAll("[data-route]").forEach((r) => {
-          r.classList.remove("is-picked");
-          r.removeAttribute("aria-selected");
-        });
-        bar.hidden = true;
-        bar.innerHTML = "";
-        return;
-      }
-      const pickedIdx = order.indexOf(pickedRouteId);
-      const pickedCat = cats.find((c) => c.id === pickedRouteId);
-      listEl.classList.add("is-pick-mode");
-      listEl.querySelectorAll("[data-route]").forEach((r) => {
-        const isSel = r.dataset.route === pickedRouteId;
-        r.classList.toggle("is-picked", isSel);
-        r.setAttribute("aria-selected", String(isSel));
-      });
-      bar.hidden = false;
-      bar.innerHTML = `<span class="route-pick-info"><span class="route-pick-badge">${pickedIdx + 1}</span><span class="route-pick-text"><strong>${esc(pickedCat ? pickedCat.name : "")}</strong> \u2014 tocca la riga di destinazione</span></span><button type="button" class="route-pick-cancel" id="cancelRoutePickBtn">Annulla</button>`;
-      $("#cancelRoutePickBtn")?.addEventListener("click", (ev) => {
-        ev.stopPropagation();
-        pickedRouteId = null;
-        syncPickUI();
-      });
-    };
     const copyBtn = $("#copyRouteBtn");
     if (copyBtn) copyBtn.onclick = () => {
-      pickedRouteId = null;
       const prevScroll = getManageScroll();
       const refreshOrder = async () => {
         const latest = (await getAll("storeCategoryRoutes")).filter((r) => r.storeId === storeId).sort((a, b) => a.position - b.position);
@@ -680,7 +629,6 @@ export async function openManageCategories(storeId) {
       const prevScroll = getManageScroll();
       const yes = await confirmDialog("Rimuovi tutti i reparti dal percorso", `Vuoi rimuovere tutti i reparti dal percorso di \u201C${esc(s.name)}\u201D?<br>I reparti rimossi non verranno comunque eliminati dal database.`, "Rimuovi tutti", { closeButton: false, backdropClose: false, overlay: true });
       if (yes) {
-        pickedRouteId = null;
         order = [];
         await persist();
         paint(prevScroll);
@@ -688,7 +636,6 @@ export async function openManageCategories(storeId) {
       }
     };
     $("#newStoreCategoryBtn").onclick = () => {
-      pickedRouteId = null;
       const prevScroll = getManageScroll();
       openNewCategoryWindow(async () => {
         cats = await allCategoriesSorted();
@@ -697,7 +644,6 @@ export async function openManageCategories(storeId) {
     };
     const addAll = $("#addAllStoreCategories");
     if (addAll) addAll.onclick = async () => {
-      pickedRouteId = null;
       const prevScroll = getManageScroll();
       for (const c of other) if (!order.includes(c.id)) order.push(c.id);
       await persist();
@@ -708,14 +654,12 @@ export async function openManageCategories(storeId) {
     bindSwipeDelete($("#usedCategoryList"), "[data-route]", async (row) => {
       const prevScroll = getManageScroll();
       const id = row.dataset.route;
-      if (pickedRouteId === id) pickedRouteId = null;
       const prevOrder = [...order];
       order = order.filter((x) => x !== id);
       await persist();
       paint(prevScroll);
       await refreshStoreCount();
       showUndoToast("Reparto rimosso dal percorso", async () => {
-        pickedRouteId = null;
         order = prevOrder;
         await persist();
         if ($("#manageCategoryContent")) paint(prevScroll);
@@ -724,7 +668,6 @@ export async function openManageCategories(storeId) {
     });
     content.querySelectorAll("[data-add-store-cat]").forEach((b) => b.addEventListener("click", async (e) => {
       e.stopPropagation();
-      pickedRouteId = null;
       const prevScroll = getManageScroll();
       const id = b.dataset.addStoreCat;
       if (!order.includes(id)) order.push(id);
@@ -735,61 +678,13 @@ export async function openManageCategories(storeId) {
     const list = $("#usedCategoryList");
     if (list) {
       bindCategoryDrag(list, async (next) => {
-        pickedRouteId = null;
         const prevScroll = getManageScroll();
         order = next.filter((id) => cats.some((c) => c.id === id));
         await persist();
         paint(prevScroll);
         await refreshStoreCount();
-      }, {
-        onDragStart: () => {
-          if (pickedRouteId) {
-            pickedRouteId = null;
-            syncPickUI();
-          }
-        },
-        onTap: async (catId) => {
-          if (order.length <= 1) return;
-          if (!pickedRouteId) {
-            pickedRouteId = catId;
-            try {
-              navigator.vibrate?.(10);
-            } catch (_) {
-            }
-            syncPickUI();
-            return;
-          }
-          if (pickedRouteId === catId) {
-            pickedRouteId = null;
-            syncPickUI();
-            return;
-          }
-          const fromIdx = order.indexOf(pickedRouteId);
-          const toIdx = order.indexOf(catId);
-          const movedId = pickedRouteId;
-          const catObj = cats.find((c) => c.id === movedId);
-          pickedRouteId = null;
-          if (fromIdx < 0 || toIdx < 0 || fromIdx === toIdx) {
-            syncPickUI();
-            return;
-          }
-          const prevScroll = getManageScroll();
-          order.splice(fromIdx, 1);
-          order.splice(toIdx, 0, movedId);
-          await persist();
-          paint(prevScroll);
-          await refreshStoreCount();
-          const movedRow = $(`#usedCategoryList [data-route="${CSS.escape(movedId)}"]`);
-          if (movedRow) {
-            movedRow.classList.add("route-row-moved");
-            movedRow.scrollIntoView({ block: "nearest", behavior: "smooth" });
-            setTimeout(() => movedRow.classList.remove("route-row-moved"), 850);
-          }
-          if (catObj) showToast(`${catObj.name} \u2192 posizione ${toIdx + 1}`);
-        }
       });
     }
-    syncPickUI();
     fitRouteNames(content);
     if (scrollBefore && (scrollBefore.m > 0 || scrollBefore.b > 0)) {
       const apply = () => {
@@ -970,7 +865,6 @@ export async function openManageCategories(storeId) {
     renderColorUI();
   };
   const showManageModal = async (savedScroll = null) => {
-    pickedRouteId = null;
     const st = await settings(), allStores = await allStoresSorted();
     const body = `<div class="store-name-sticky"><div class="field" style="margin:0 0 6px"><label for="storeNameInput">Nome <span class="label-hint">(max 20 caratteri)</span></label></div><div class="name-copy-row"><div class="field" style="flex:1;min-width:0;margin:0"><div class="name-box"><input id="storeNameInput" type="text" maxlength="20" enterkeyhint="done" value="${esc(s.name)}" autocomplete="off" autocapitalize="characters"></div></div><button type="button" class="btn btn-secondary copy-icon-btn store-color-icon-btn" id="storeColorBtn" aria-label="Personalizza colori supermercato" title="Colori supermercato">${colorSvg}</button></div></div>
     <div id="manageCategoryContent"></div>`;
@@ -980,7 +874,7 @@ export async function openManageCategories(storeId) {
     {
       const h = $("#modalRoot .modal-header");
       h.querySelector("h2").insertAdjacentHTML("beforeend", infoBtn);
-      h.insertAdjacentHTML("afterend", '<div class="info-pop" hidden>Personalizza i colori di identificazione del supermercato, aggiungi i reparti che utilizzi, poi tieni premuto e trascina un reparto oppure toccalo brevemente e tocca la riga di destinazione per ordinarlo secondo il tuo percorso di spesa.<br>Per rimuovere un reparto dal percorso, scorrere verso destra.</div>');
+      h.insertAdjacentHTML("afterend", '<div class="info-pop" hidden>Personalizza i colori di identificazione del supermercato, aggiungi i reparti che utilizzi, poi tieni premuto un reparto e trascinalo per ordinarlo secondo il tuo percorso di spesa.<br>Per rimuovere un reparto dal percorso, scorrere verso destra.</div>');
     }
     const nameIn = $("#storeNameInput");
     forceUppercaseInput(nameIn);
