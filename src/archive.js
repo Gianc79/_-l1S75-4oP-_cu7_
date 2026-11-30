@@ -156,8 +156,9 @@ export function resolveReceiptStore(receipt, sMap = null) {
       isLive: true
     };
   }
-  const snapName = receipt?.storeNameSnapshot || "Senza supermercato";
-  const isNone = !receipt?.storeId && snapName === "Senza supermercato";
+  const rawSnap = receipt?.storeNameSnapshot || "";
+  const isNone = !receipt?.storeId && (!rawSnap || rawSnap === "Senza negozio" || rawSnap === "Senza supermercato");
+  const snapName = isNone ? "Senza negozio" : rawSnap;
   return {
     storeId: receipt?.storeId || null,
     name: snapName,
@@ -533,10 +534,10 @@ export function unifyOrphanStoreIdsInTx(tx, primaryId, orphanIds, receipts) {
 function receiptStoreChip(receipt, extraClass = "", sMap = null) {
   const rs = resolveReceiptStore(receipt, sMap);
   if (rs.isNone) {
-    return '<span class="it">Senza supermercato</span>';
+    return '<span class="it">Senza negozio</span>';
   }
   const virtualStore = {
-    name: rs.name || "Supermercato",
+    name: rs.name || "Negozio",
     bgColor: rs.bgColor || null,
     textColor: rs.textColor || null
   };
@@ -668,7 +669,7 @@ function resolveActiveItemPricing(item, priceLookup, quickUnitMinor = null) {
 
 function buildReceiptSnapshot({ storeObj, storeId, itemsToArchive, purchaseDate, note, sourceListName, quickPricesMap, pMap, cMap, priceLookup, routes = [] }) {
   const ts = now();
-  const storeNameSnapshot = storeObj ? storeObj.name : "Senza supermercato";
+  const storeNameSnapshot = storeObj ? storeObj.name : "Senza negozio";
   const routePosition = (sid, catId) => {
     if (!sid || !catId) return 99999;
     return routes.find((r) => r.storeId === sid && r.categoryId === catId)?.position ?? 99999;
@@ -961,11 +962,11 @@ export async function openArchiveWindow(opts = {}) {
 
   const storeFilterOptions = storeEntries.map((info) => {
     const html = info.isNone
-      ? '<span style="font-style:italic">Senza supermercato</span>'
+      ? '<span style="font-style:italic">Senza negozio</span>'
       : (storeHasColors(info) ? storeChipHtml({ ...info, name: info.displayName }) : "");
     return { id: info.key, label: info.displayName, html, disabled: false };
   });
-  const allStoresLabel = "Tutti i supermercati";
+  const allStoresLabel = "Tutti i negozi";
 
   const initMonthParts = (dateFilter.month || latestReceiptIso.slice(0, 7)).split("-");
   const initMonthYear = initMonthParts[0] || availableYears[0];
@@ -1263,7 +1264,7 @@ export async function openArchiveWindow(opts = {}) {
       const rs = resolveReceiptStore(rec, sMap);
       const yes = await confirmDialog(
         "Elimina scontrino",
-        `Lo scontrino di <strong>${esc(rs.name || "Senza supermercato")}</strong> del ${dt} verr\xE0 eliminato definitivamente.<br>Procedere comunque?`,
+        `Lo scontrino di <strong>${esc(rs.name || "Senza negozio")}</strong> del ${dt} verr\xE0 eliminato definitivamente.<br>Procedere comunque?`,
         "Elimina",
         { closeButton: false, backdropClose: false, keepModalOnClose: true, keepOnConfirm: true, onClose: () => openArchiveWindow(currentArchiveOpts()) }
       );
@@ -1555,7 +1556,7 @@ export async function openArchiveCurrentListModal() {
     const key = sto ? sto.id : "__none__";
     let g = groupsMap.get(key);
     if (!g) {
-      g = { key, storeId: sto ? sto.id : null, storeObj: sto, storeName: sto ? sto.name : "Senza supermercato", items: [] };
+      g = { key, storeId: sto ? sto.id : null, storeObj: sto, storeName: sto ? sto.name : "Senza negozio", items: [] };
       groupsMap.set(key, g);
     }
     g.items.push(it);
@@ -1577,7 +1578,7 @@ export async function openArchiveCurrentListModal() {
   const isMultiStore = groups.length > 1;
   const storeRowsHtml = groups.map((g) => {
     const chkCount = g.items.filter((i) => i.checked).length;
-    const chip = g.storeObj ? storeChipHtml(g.storeObj, { className: "archive-store-chip", defaultBold: true }) : '<span class="it">Senza supermercato</span>';
+    const chip = g.storeObj ? storeChipHtml(g.storeObj, { className: "archive-store-chip", defaultBold: true }) : '<span class="it">Senza negozio</span>';
     return `<label class="archive-store-opt">
       <input type="checkbox" data-arch-store="${esc(g.key)}" ${selectedStoreKeys.has(g.key) ? "checked" : ""}>
       <span class="archive-store-opt-body">
@@ -1599,13 +1600,13 @@ export async function openArchiveCurrentListModal() {
     </div>
     ${isMultiStore ? `
       <div class="archive-card">
-        <div class="archive-card-title">Supermercati da archiviare</div>
+        <div class="archive-card-title">Negozi da archiviare</div>
         <div class="archive-card-hint">Verr\xE0 creato uno scontrino distinto per ciascun punto vendita selezionato.</div>
         <div class="archive-store-list">${storeRowsHtml}</div>
       </div>` : `
       <div class="archive-card archive-single-store-bar">
-        <span class="archive-single-lbl">Supermercato</span>
-        <span>${groups[0].storeObj ? storeChipHtml(groups[0].storeObj, { className: "archive-store-chip", defaultBold: true }) : '<span class="it">Senza supermercato</span>'}</span>
+        <span class="archive-single-lbl">Negozio</span>
+        <span>${groups[0].storeObj ? storeChipHtml(groups[0].storeObj, { className: "archive-store-chip", defaultBold: true }) : '<span class="it">Senza negozio</span>'}</span>
       </div>`}
 
     <div class="archive-card archive-meta-card">
@@ -1810,7 +1811,7 @@ export async function openArchiveCurrentListModal() {
     if (archiveBtn) archiveBtn.disabled = totalItems === 0;
 
     if (!totalItems) {
-      liveSummary.innerHTML = `<div class="archive-live-empty">Seleziona almeno un supermercato con articoli da archiviare.</div>`;
+      liveSummary.innerHTML = `<div class="archive-live-empty">Seleziona almeno un negozio con articoli da archiviare.</div>`;
       return;
     }
 
@@ -1875,7 +1876,7 @@ export async function openArchiveCurrentListModal() {
             </div>`;
           }).join("")}
         </div>
-        ${hasAnyWithStore ? `<label class="check-line archive-save-prices-opt"><input type="checkbox" id="archiveSaveCatalogPrices"${saveQuickPricesToCatalog ? " checked" : ""}> <span>Aggiorna anche il prezzo di listino del supermercato</span></label>` : ""}
+        ${hasAnyWithStore ? `<label class="check-line archive-save-prices-opt"><input type="checkbox" id="archiveSaveCatalogPrices"${saveQuickPricesToCatalog ? " checked" : ""}> <span>Aggiorna anche il prezzo di listino del negozio</span></label>` : ""}
       `;
 
       missingBox.querySelectorAll("[data-nd-item]").forEach((inp) => {
@@ -2198,7 +2199,7 @@ export async function openReceiptDetailWindow(receiptId, archiveOpts = {}, detai
       action: async () => {
         const yes = await confirmDialog(
           "Elimina scontrino",
-          `Lo scontrino di <strong>${esc(resolvedStore.name || "Senza supermercato")}</strong> del ${dt} verr\xE0 eliminato definitivamente.<br>Procedere comunque?`,
+          `Lo scontrino di <strong>${esc(resolvedStore.name || "Senza negozio")}</strong> del ${dt} verr\xE0 eliminato definitivamente.<br>Procedere comunque?`,
           "Elimina",
           { overlay: true, closeButton: false, backdropClose: false }
         );
@@ -2228,7 +2229,7 @@ export async function openReceiptDetailWindow(receiptId, archiveOpts = {}, detai
   {
     const hh = $("#modalRoot .modal-header");
     hh.querySelector("h2").insertAdjacentHTML("beforeend", infoBtn);
-    hh.insertAdjacentHTML("afterend", `<div class="info-pop" hidden>Prezzi, quantit\xE0, unit\xE0 di vendita e formato degli articoli restano congelati alla data di archiviazione; nome, marca, reparto, supermercato e percorso di spesa si aggiornano automaticamente con il catalogo.<br>Puoi aggiungere AGGIUNTE (es. sacchetti) o DETRAZIONI (es. buoni fedelt\xE0) allo scontrino, modificarne l'importo con la matita o eliminarle scorrendo verso destra.</div>`);
+    hh.insertAdjacentHTML("afterend", `<div class="info-pop" hidden>Prezzi, quantit\xE0, unit\xE0 di vendita e formato degli articoli restano congelati alla data di archiviazione; nome, marca, reparto, negozio e percorso di spesa si aggiornano automaticamente con il catalogo.<br>Puoi aggiungere AGGIUNTE (es. sacchetti) o DETRAZIONI (es. buoni fedelt\xE0) allo scontrino, modificarne l'importo con la matita o eliminarle scorrendo verso destra.</div>`);
   }
 
   const root = $("#modalRoot");

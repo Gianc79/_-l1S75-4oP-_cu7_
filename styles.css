@@ -2679,6 +2679,22 @@ input.has-undo-x-left,.name-box input.has-undo-x-left,.name-box.dirty input.has-
 #manageCategoryContent .route-row .route-name{padding:3px 2px;font-size:13px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #manageCategoryContent #unusedCategoryList .circle-add{width:30px;height:30px;min-width:30px;min-height:30px;flex:0 0 30px}
 #manageCategoryContent #unusedCategoryList .circle-add svg{width:18px;height:18px}
+/* Schermata Reparti: ricerca allineata in stile 3D senza spazio morto + contatore articoli a destra sulla 2a riga */
+.products-search-sticky.cats-search-sticky{top:calc(var(--header-h,73px) + 54px)!important;margin-top:0;padding:4px 0 8px}
+@media(max-width:619px){.products-search-sticky.cats-search-sticky{top:calc(var(--header-h,62px) + 54px)!important}}
+.cats-search-sticky .search-wrap{margin-bottom:0}
+.cats-search-sticky input[type=search]#catsSearch{min-height:42px;height:42px;padding-top:6px;padding-bottom:6px;border-radius:12px;border:1.5px solid #bfcdd6;background-color:#ffffff;background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23174f86' stroke-width='2.3' stroke-linecap='round'><circle cx='10.5' cy='10.5' r='6.5'/><path d='M15.5 15.5L21 21'/></svg>"),linear-gradient(180deg,#ffffff 0%,#f2f6fa 100%)!important;background-size:18px,100% 100%!important;box-shadow:inset 0 1px 0 #ffffff,0 2px 0 #adc0cc,0 3px 6px rgba(15,40,65,.09);font-size:14.5px;transition:border-color .15s ease,box-shadow .15s ease}
+.cats-search-sticky input[type=search]#catsSearch:focus,.cats-search-sticky input[type=search]#catsSearch.has-query{border-color:#174f86;background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23174f86' stroke-width='2.3' stroke-linecap='round'><circle cx='10.5' cy='10.5' r='6.5'/><path d='M15.5 15.5L21 21'/></svg>"),linear-gradient(180deg,#ffffff 0%,#eef6fe 100%)!important;box-shadow:0 0 0 2px rgba(23,79,134,.14),0 2px 0 #8fb4d6,0 3px 6px rgba(15,40,65,.10)}
+.cats-search-sticky .search-clear{width:26px;height:26px;font-size:18px}
+#categoriesList .list-row.compact .row-button{display:flex;flex-direction:column;align-items:stretch;width:100%}
+#categoriesList .cat-sub-row{display:flex;align-items:center;justify-content:flex-end;margin-top:2px;width:100%}
+#categoriesList .cat-count-pill{display:inline-flex;align-items:center;justify-content:center;padding:1.5px 8px;border-radius:999px;background:#e3effa;border:1px solid #bfd6ee;color:#174f86;font-size:11.5px;font-weight:750;line-height:1.2;white-space:nowrap}
+#categoriesList .cat-count-pill.is-empty{background:#eef2f6;border:1px dashed #c2cfd9;color:#6e8091;font-weight:650;font-style:italic}
+/* Finestra Aggiungi articolo: riquadri sempre su 3 righe anche senza Marca */
+#pickList .pick-opt .row-brand{min-height:15.4px}
+/* Finestra Aggiungi articolo alla lista: riquadri su 3 righe (Nome / Marca / Reparto) */
+#productChoices .choice-row{padding:6px 11px}
+#productChoices .product-meta{display:block;margin-top:0;font-size:12px;font-weight:400;line-height:1.18;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 
 

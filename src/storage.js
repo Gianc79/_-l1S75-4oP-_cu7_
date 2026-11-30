@@ -161,7 +161,7 @@ export async function setDefaultStore(id) {
   } else {
     await renderStores();
   }
-  showToast("Nuovo supermercato predefinito");
+  showToast("Nuovo negozio predefinito");
 }
 
 export async function snapshotItems() {

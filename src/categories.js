@@ -14,7 +14,7 @@ export async function renderCategories() {
   const [cats, products] = await Promise.all([allCategoriesSorted(), getAll("products")]);
   const counts = {};
   for (const pr of products) if (pr.categoryId) counts[pr.categoryId] = (counts[pr.categoryId] || 0) + 1;
-  $("#appMain").innerHTML = `<div class="toolbar"><div class="title-row"><h1>Reparti</h1><span class="title-count-badge" id="catsCount">${cats.length}</span>${infoBtn}</div><button type="button" class="header-icon trash-mini" id="delAllCatsBtn" aria-label="Elimina tutti i reparti" title="Elimina tutti i reparti">${TRASH_OFFICE}</button></div>${infoPop("Crea e gestisci il database dei tuoi reparti.<br>Per eliminare un singolo reparto, scorri il relativo riquadro verso destra.<br>In ogni reparto andranno poi aggiunti i relativi articoli.")}<div class="sticky-action-wrap list-sticky-btn-wrap"><button class="btn btn-primary btn-block" id="newCategoryBtn">${SVG_CIRCLED_PLUS}<span>Crea un nuovo reparto</span></button></div><div class="products-search-sticky"><div class="search-wrap"><input type="search" class="search-input" id="catsSearch" maxlength="25" placeholder="Cerca reparto\u2026" aria-label="Cerca reparto" autocomplete="off" autocapitalize="characters"></div></div><div id="categoriesList"></div>`;
+  $("#appMain").innerHTML = `<div class="toolbar"><div class="title-row"><h1>Reparti</h1><span class="title-count-badge" id="catsCount">${cats.length}</span>${infoBtn}</div><button type="button" class="header-icon trash-mini" id="delAllCatsBtn" aria-label="Elimina tutti i reparti" title="Elimina tutti i reparti">${TRASH_OFFICE}</button></div>${infoPop("Crea e gestisci il database dei tuoi reparti.<br>Per eliminare un singolo reparto, scorri il relativo riquadro verso destra.<br>In ogni reparto andranno poi aggiunti i relativi articoli.")}<div class="sticky-action-wrap list-sticky-btn-wrap"><button class="btn btn-primary btn-block" id="newCategoryBtn">${SVG_CIRCLED_PLUS}<span>Crea un nuovo reparto</span></button></div><div class="products-search-sticky cats-search-sticky"><div class="search-wrap"><input type="search" class="search-input" id="catsSearch" maxlength="25" placeholder="Cerca reparto\u2026" aria-label="Cerca reparto" autocomplete="off" autocapitalize="characters"></div></div><div id="categoriesList"></div>`;
   const list = $("#categoriesList"), inp = $("#catsSearch"), d = $("#delAllCatsBtn");
   forceUppercaseInput(inp);
   const filteredCats = () => filterBySearch(cats, state.catsSearchQuery, (c) => c.name);
@@ -23,6 +23,7 @@ export async function renderCategories() {
     state.catsSearchQuery = inp.value;
     const filtered = filteredCats();
     const hasQuery = !!state.catsSearchQuery.trim();
+    inp.classList.toggle("has-query", hasQuery);
     if (d) {
       d.disabled = !filtered.length;
       d.classList.toggle("dim", !filtered.length);
@@ -33,7 +34,7 @@ export async function renderCategories() {
     $("#catsCount").textContent = String(filtered.length);
     list.innerHTML = filtered.length ? filtered.map((c) => {
       const n = counts[c.id] || 0;
-      return swipeWrap(`<div class="list-row compact" data-cat-delete="${c.id}"><button type="button" class="row-button" data-cat-edit="${c.id}"><span class="row-name">${esc(c.name)}</span><div class="row-sub">${n === 1 ? "1 articolo" : n + " articoli"}</div></button></div>`, "swipe-compact");
+      return swipeWrap(`<div class="list-row compact" data-cat-delete="${c.id}"><button type="button" class="row-button" data-cat-edit="${c.id}"><span class="row-name">${esc(c.name)}</span><div class="cat-sub-row"><span class="cat-count-pill${n === 0 ? " is-empty" : ""}">${n === 1 ? "1 articolo" : n + " articoli"}</span></div></button></div>`, "swipe-compact");
     }).join("") : `<div class="empty">${cats.length ? "Nessun reparto trovato." : "Non ci sono ancora reparti. Creane uno con il pulsante qui sopra."}</div>`;
     list.querySelectorAll("[data-cat-edit]").forEach((b) => b.addEventListener("click", () => openCategoryForm(b.dataset.catEdit)));
     bindSwipeDelete(list, "[data-cat-delete]", async (row) => {
@@ -211,7 +212,7 @@ export async function openCategoryProductPicker(id) {
     const f = filterBySearch(all, inp.value, productSearchText);
     $("#pickList").innerHTML = f.map((p) => {
       const dp = productDisplayParts(p);
-      const brandRow = dp.brand ? `<span class="row-brand">${esc(dp.brand)}</span>` : "";
+      const brandRow = dp.brand ? `<span class="row-brand">${esc(dp.brand)}</span>` : '<span class="row-brand is-empty" aria-hidden="true">&nbsp;</span>';
       const hasCat = !!(p.categoryId && cmap[p.categoryId]);
       const catLabel = hasCat ? cmap[p.categoryId].name : "Senza reparto";
       return `<button type="button" class="pick-opt" data-pick="${p.id}" ${p.categoryId === id ? "disabled" : ""}><span class="item-top-row"><strong class="row-name">${dp.titleHtml}</strong><span class="row-qty">${esc(displayUnit(p))}</span></span>${brandRow}<span class="pick-sub${hasCat ? "" : " it"}">${esc(catLabel)}</span></button>`;

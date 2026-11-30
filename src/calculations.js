@@ -229,11 +229,11 @@ export function salesUnitForPackaging(packaging, packUnit = "kg") {
 }
 
 export function storesDescFor(packaging, packUnit = "kg") {
-  if (packaging !== "sfuso") return "Attiva i supermercati e inserisci il prezzo per confezione (\u20AC/Cf).";
-  if (isPiecePackUnit(packUnit)) return "Attiva i supermercati e inserisci il prezzo (\u20AC/pz).";
-  if (isVolumePackUnit(packUnit)) return "Attiva i supermercati e inserisci il prezzo (\u20AC/lt).";
-  if (isLengthPackUnit(packUnit)) return "Attiva i supermercati e inserisci il prezzo (\u20AC/m).";
-  return "Attiva i supermercati e inserisci il prezzo (\u20AC/kg).";
+  if (packaging !== "sfuso") return "Attiva i negozi e inserisci il prezzo per confezione (\u20AC/Cf).";
+  if (isPiecePackUnit(packUnit)) return "Attiva i negozi e inserisci il prezzo (\u20AC/pz).";
+  if (isVolumePackUnit(packUnit)) return "Attiva i negozi e inserisci il prezzo (\u20AC/lt).";
+  if (isLengthPackUnit(packUnit)) return "Attiva i negozi e inserisci il prezzo (\u20AC/m).";
+  return "Attiva i negozi e inserisci il prezzo (\u20AC/kg).";
 }
 
 export function packQtyValid(q, packUnit = "kg") {

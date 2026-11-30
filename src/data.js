@@ -61,7 +61,7 @@ export const GUIDE_HTML = `<div class="guide-text">
         </div>
         <div class="guide-feature">
           <div class="guide-feature-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M8.5 18H13a3 3 0 0 0 0-6h-2a3 3 0 0 1 0-6h4.5"/></svg></div>
-          <div class="guide-feature-body"><strong>Evita giri a vuoto:</strong> segui il tuo percorso abituale nei reparti di ogni singolo supermercato.</div>
+          <div class="guide-feature-body"><strong>Evita giri a vuoto:</strong> segui il tuo percorso abituale nei reparti di ogni singolo negozio.</div>
         </div>
         <div class="guide-feature">
           <div class="guide-feature-ico is-green" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5L6 21V3Z"/><path d="M9 9h6"/><path d="m9.5 14 1.8 1.8 3.4-3.6"/></svg></div>
@@ -74,12 +74,12 @@ export const GUIDE_HTML = `<div class="guide-text">
       <p>Dimentica le categorie standard preimpostate. Crea i reparti che usi davvero e scegli il livello di dettaglio che preferisci: puoi creare un unico reparto <strong>ORTOFRUTTA</strong> oppure diversi sottoreparti (<strong>FRUTTA</strong>, <strong>VERDURA</strong>, <strong>ORTAGGI</strong>, <strong>SPEZIE</strong>, ecc.).</p>
     </div>
     <div class="guide-section">
-      <h3>SUPERMERCATI <span class="guide-h-sub">(Imposta il tuo percorso)</span></h3>
-      <p>Ogni punto vendita \xE8 diverso. Configura i tuoi supermercati selezionando i reparti che ti interessano e ordinandoli nella sequenza esatta in cui li incontri mentre fai la spesa.</p>
+      <h3>NEGOZI <span class="guide-h-sub">(Imposta il tuo percorso)</span></h3>
+      <p>Ogni punto vendita \xE8 diverso. Configura i tuoi negozi selezionando i reparti che ti interessano e ordinandoli nella sequenza esatta in cui li incontri mentre fai la spesa.</p>
     </div>
     <div class="guide-section">
       <h3>ARTICOLI <span class="guide-h-sub">(Confronta i prezzi)</span></h3>
-      <p>Costruisci il tuo catalogo personale. Per ogni prodotto puoi inserire la descrizione e associare il prezzo di ogni supermercato, cos\xEC saprai sempre dove ti conviene acquistarlo.</p>
+      <p>Costruisci il tuo catalogo personale. Per ogni prodotto puoi inserire la descrizione e associare il prezzo di ogni negozio, cos\xEC saprai sempre dove ti conviene acquistarlo.</p>
     </div>
     <div class="guide-section">
       <h3>LA MIA LISTA <span class="guide-h-sub">(Fai la spesa senza sorprese)</span></h3>

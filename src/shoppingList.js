@@ -386,7 +386,7 @@ export function wireListPrice(p, prices, initialEditedPrices = null) {
   selectAllOnFocus(inp);
 
   box?.closest(".manual-input-wrap")?.addEventListener("click", () => {
-    if (!currentSid) showToast("Seleziona prima un supermercato.");
+    if (!currentSid) showToast("Seleziona prima un negozio.");
   });
 
   inp.addEventListener("input", () => {
@@ -627,7 +627,7 @@ export async function renderList() {
   };
   const matchesStore = (it, sid) => sid === "all" || itemStoreKey(it) === sid;
   const matchesCat = (it, cid) => cid === "all" || itemCatKey(it) === cid;
-  const storeOpts = [{ id: "__none__", label: "Senza supermercato", html: '<span style="font-style:italic">Senza supermercato</span>' }]
+  const storeOpts = [{ id: "__none__", label: "Senza negozio", html: '<span style="font-style:italic">Senza negozio</span>' }]
     .concat(storeList.map((sto) => ({ id: sto.id, label: sto.name, html: storeHasColors(sto) ? storeChipHtml(sto) : "" })))
     .map((o) => ({
       ...o,
@@ -650,7 +650,7 @@ export async function renderList() {
     const pa = pMap[a.productId], pb = pMap[b.productId];
     if (!pa || !pb) return 0;
     if (showAllStores) {
-      const sa = sMap[a.storeId]?.name || "Senza supermercato", sb = sMap[b.storeId]?.name || "Senza supermercato";
+      const sa = sMap[a.storeId]?.name || "Senza negozio", sb = sMap[b.storeId]?.name || "Senza negozio";
       const cmp = sa.localeCompare(sb, "it");
       if (cmp) return cmp;
       if (a.storeId && b.storeId) {
@@ -692,8 +692,8 @@ export async function renderList() {
   const resetListIconSvg = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5" fill="#2f6db5" stroke="#173f73" stroke-width="1"/><path d="M7.2 7.2v3.9h3.9" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M8.1 14.3a5.2 5.2 0 1 0 1.3-5.7l-2.2 2.2" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   const emptyListLabel = savedLists.length ? "Nessuna lista caricata" : "Nessuna lista salvata";
   let html = `<div class="toolbar list-toolbar"><div class="list-title-stack"><div class="title-row"><h1>La mia Lista</h1>${infoBtn}</div><div class="list-inuse-wrap"><div class="list-inuse-left"><span class="list-inuse-badge${_cl ? "" : " is-empty"}">${_cl ? esc(_cl.name) : emptyListLabel}</span>${_cl && isListModified ? '<span class="list-modified-badge" title="Modifiche non ancora salvate" aria-label="Modifiche non ancora salvate"><span class="list-modified-dot" aria-hidden="true"></span>modificata</span>' : ""}</div></div></div><button type="button" class="kebab-menu-btn" id="clearListBtn" aria-label="Menu della lista" title="Menu della lista"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5.5" r="2.1" fill="currentColor"/><circle cx="12" cy="12" r="2.1" fill="currentColor"/><circle cx="12" cy="18.5" r="2.1" fill="currentColor"/></svg></button></div>
-  ${infoPop("Componi la tua lista aggiungendo articoli.<br>Gli articoli verranno ordinati per supermercato e secondo il relativo percorso di spesa.<br>Scorri a destra un articolo in lista per eliminarlo.")}<div class="sticky-action-wrap list-sticky-btn-wrap list-primary-action-row"><button class="btn btn-primary btn-block" id="addItemBtn">${SVG_CIRCLED_PLUS}<span>Aggiungi articolo alla lista</span></button><div class="list-quick-actions"><button type="button" class="header-icon list-quick-icon${canResetList ? "" : " dim"}" id="resetListQuickBtn" ${canResetList ? "" : "disabled"} aria-label="Inizializza spesa" title="Inizializza spesa">${resetListIconSvg}</button><button type="button" class="header-icon list-quick-icon trash-mini${canEmptyList ? "" : " dim"}" id="emptyListQuickBtn" ${canEmptyList ? "" : "disabled"} aria-label="Svuota Lista spesa" title="Svuota Lista spesa">${TRASH_OFFICE}</button></div></div>
-  <div class="prod-filters-box prod-filters-split list-filters-box"><div class="prod-filters-head"><button type="button" class="filter-clear${listFilterActive ? "" : " dim"}" id="resetListFilters" ${listFilterActive ? "" : "disabled"} aria-label="Azzera tutti i filtri" title="Azzera tutti i filtri">${SVG_FILTER_CLEAR}</button></div><div class="prod-filters-grid">${singleFilterHtml({ id: "listStoreFilter", allLabel: "Tutti i supermercati", options: storeOpts, selectedValue: storeVal, allDisabled: allStoresDisabled, searchMaxLength: 20, searchUppercase: true })}${singleFilterHtml({ id: "listCatFilter", allLabel: "Tutti i reparti", options: catOpts, selectedValue: catVal, allDisabled: allCatsDisabled, searchMaxLength: 25, searchUppercase: true })}</div></div>`;
+  ${infoPop("Componi la tua lista aggiungendo articoli.<br>Gli articoli verranno ordinati per negozio e secondo il relativo percorso di spesa.<br>Scorri a destra un articolo in lista per eliminarlo.")}<div class="sticky-action-wrap list-sticky-btn-wrap list-primary-action-row"><button class="btn btn-primary btn-block" id="addItemBtn">${SVG_CIRCLED_PLUS}<span>Aggiungi articolo alla lista</span></button><div class="list-quick-actions"><button type="button" class="header-icon list-quick-icon${canResetList ? "" : " dim"}" id="resetListQuickBtn" ${canResetList ? "" : "disabled"} aria-label="Inizializza spesa" title="Inizializza spesa">${resetListIconSvg}</button><button type="button" class="header-icon list-quick-icon trash-mini${canEmptyList ? "" : " dim"}" id="emptyListQuickBtn" ${canEmptyList ? "" : "disabled"} aria-label="Svuota Lista spesa" title="Svuota Lista spesa">${TRASH_OFFICE}</button></div></div>
+  <div class="prod-filters-box prod-filters-split list-filters-box"><div class="prod-filters-head"><button type="button" class="filter-clear${listFilterActive ? "" : " dim"}" id="resetListFilters" ${listFilterActive ? "" : "disabled"} aria-label="Azzera tutti i filtri" title="Azzera tutti i filtri">${SVG_FILTER_CLEAR}</button></div><div class="prod-filters-grid">${singleFilterHtml({ id: "listStoreFilter", allLabel: "Tutti i negozi", options: storeOpts, selectedValue: storeVal, allDisabled: allStoresDisabled, searchMaxLength: 20, searchUppercase: true })}${singleFilterHtml({ id: "listCatFilter", allLabel: "Tutti i reparti", options: catOpts, selectedValue: catVal, allDisabled: allCatsDisabled, searchMaxLength: 25, searchUppercase: true })}</div></div>`;
   if (!visible.length) html += `<div class="empty" style="margin-top:14px">${items.length ? "Nessun articolo per questo filtro." : "La lista \xE8 vuota.<br>Inizia aggiungendo un articolo."}</div>`;
   else {
     const storeTotals = new Map();
@@ -728,7 +728,7 @@ export async function renderList() {
       if (storeKey !== lastStore) {
         const isFirst = lastStore === "";
         if (!isFirst) html += "</div>";
-        const storePart = sto ? storeChipHtml(sto, { className: "store-chip-heading" }) : '<span class="it">SENZA SUPERMERCATO</span>';
+        const storePart = sto ? storeChipHtml(sto, { className: "store-chip-heading" }) : '<span class="it">SENZA NEGOZIO</span>';
         const stStat = storeTotals.get(storeKey);
         const metaParts = [`${stStat.count} ${stStat.count === 1 ? "articolo" : "articoli"}`];
         if (stStat.known > 0) metaParts.push(money(stStat.cents));
@@ -845,6 +845,7 @@ export async function checkCelebration() {
 
 export async function openAddItem() {
   const products = await allProductsSorted(), catList = await allCategoriesSorted(), stores2 = await allStoresSorted(), assoc = await getAll("productStores");
+  const catsById = Object.fromEntries(catList.map((c) => [c.id, c]));
   const prodStoreMap = new Map();
   for (const a of assoc) {
     let s = prodStoreMap.get(a.productId);
@@ -867,7 +868,7 @@ export async function openAddItem() {
   const matchesCat = (p, cid) => cid === "all" || (cid === "__none__" ? !p.categoryId : p.categoryId === cid);
   const computeOpts = () => {
     const storeVal = asv.store, catVal = asv.cat;
-    const storeOpts = [{ id: "__none__", label: "Senza supermercato", html: '<span style="font-style:italic">Senza supermercato</span>' }].concat(stores2.map((x) => ({ id: x.id, label: x.name, html: storeHasColors(x) ? storeChipHtml(x) : "" }))).map((o) => ({
+    const storeOpts = [{ id: "__none__", label: "Senza negozio", html: '<span style="font-style:italic">Senza negozio</span>' }].concat(stores2.map((x) => ({ id: x.id, label: x.name, html: storeHasColors(x) ? storeChipHtml(x) : "" }))).map((o) => ({
       ...o,
       disabled: o.id !== storeVal && !products.some((p) => hasInStore(p, o.id) && matchesCat(p, catVal))
     }));
@@ -878,7 +879,7 @@ export async function openAddItem() {
     return { storeOpts, catOpts, showAllStores: storeVal === "all", showAllCats: catVal === "all", allStoresDisabled: storeOpts.every((o) => o.disabled), allCatsDisabled: catOpts.every((o) => o.disabled) };
   };
   let curOpts = computeOpts();
-  const body = `<div class="prod-filters-box prod-filters-split"><div class="prod-filters-head"><button type="button" class="filter-clear" id="resetAddFilters" aria-label="Azzera tutti i filtri" title="Azzera tutti i filtri">${SVG_FILTER_CLEAR}</button></div><div class="prod-filters-grid">${singleFilterHtml({ id: "addStoreFilter", allLabel: "Tutti i supermercati", options: curOpts.storeOpts, selectedValue: asv.store, allDisabled: curOpts.allStoresDisabled, searchMaxLength: 20, searchUppercase: true })}${singleFilterHtml({ id: "addCatFilter", allLabel: "Tutti i reparti", options: curOpts.catOpts, selectedValue: asv.cat, allDisabled: curOpts.allCatsDisabled, searchMaxLength: 25, searchUppercase: true })}</div></div><div class="field add-search-row"><input id="productSearch" type="search" class="search-input" maxlength="25" placeholder="Cerca articolo o marca\u2026" aria-label="Cerca articolo o marca" autocomplete="off"><button type="button" class="create-product-btn-square" id="addFromListNewProdBtn" aria-label="Crea un nuovo articolo" title="Crea un nuovo articolo"><svg viewBox="0 0 24 24" aria-hidden="true" style="width:25px;height:25px"><rect x="3" y="3.5" width="13.5" height="15.5" rx="3" fill="#2d6ea9"/><path d="M6 7.5h7.5M6 11h5" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round"/><circle cx="17.2" cy="17.2" r="5.2" fill="#159447" stroke="#ffffff" stroke-width="1.3"/><path d="M17.2 14.5v5.4M14.5 17.2h5.4" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/></svg></button></div><div id="productChoices"></div>`;
+  const body = `<div class="prod-filters-box prod-filters-split"><div class="prod-filters-head"><button type="button" class="filter-clear" id="resetAddFilters" aria-label="Azzera tutti i filtri" title="Azzera tutti i filtri">${SVG_FILTER_CLEAR}</button></div><div class="prod-filters-grid">${singleFilterHtml({ id: "addStoreFilter", allLabel: "Tutti i negozi", options: curOpts.storeOpts, selectedValue: asv.store, allDisabled: curOpts.allStoresDisabled, searchMaxLength: 20, searchUppercase: true })}${singleFilterHtml({ id: "addCatFilter", allLabel: "Tutti i reparti", options: curOpts.catOpts, selectedValue: asv.cat, allDisabled: curOpts.allCatsDisabled, searchMaxLength: 25, searchUppercase: true })}</div></div><div class="field add-search-row"><input id="productSearch" type="search" class="search-input" maxlength="25" placeholder="Cerca articolo o marca\u2026" aria-label="Cerca articolo o marca" autocomplete="off"><button type="button" class="create-product-btn-square" id="addFromListNewProdBtn" aria-label="Crea un nuovo articolo" title="Crea un nuovo articolo"><svg viewBox="0 0 24 24" aria-hidden="true" style="width:25px;height:25px"><rect x="3" y="3.5" width="13.5" height="15.5" rx="3" fill="#2d6ea9"/><path d="M6 7.5h7.5M6 11h5" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round"/><circle cx="17.2" cy="17.2" r="5.2" fill="#159447" stroke="#ffffff" stroke-width="1.3"/><path d="M17.2 14.5v5.4M14.5 17.2h5.4" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/></svg></button></div><div id="productChoices"></div>`;
   modal("Aggiungi articolo alla lista", body, [], {
     closeButton: true,
     backdropClose: false,
@@ -901,7 +902,7 @@ export async function openAddItem() {
   $("#addFromListNewProdBtn")?.addEventListener("click", () => openProductForm(null, "addItem"));
   const paint = async () => {
     curOpts = computeOpts();
-    updateSingleFilterUI("addStoreFilter", { allLabel: "Tutti i supermercati", options: curOpts.storeOpts, selectedValue: asv.store, allDisabled: curOpts.allStoresDisabled });
+    updateSingleFilterUI("addStoreFilter", { allLabel: "Tutti i negozi", options: curOpts.storeOpts, selectedValue: asv.store, allDisabled: curOpts.allStoresDisabled });
     updateSingleFilterUI("addCatFilter", { allLabel: "Tutti i reparti", options: curOpts.catOpts, selectedValue: asv.cat, allDisabled: curOpts.allCatsDisabled });
     const rf = $("#resetAddFilters");
     if (rf) {
@@ -918,10 +919,13 @@ export async function openAddItem() {
       const existing = itemByProduct.get(p.id);
       const dp = productDisplayParts(p);
       const brandRow = dp.brand ? `<span class="row-brand">${esc(dp.brand)}</span>` : '<span class="row-brand is-empty" aria-hidden="true">&nbsp;</span>';
+      const hasCat = !!(p.categoryId && catsById[p.categoryId]);
+      const catLabel = hasCat ? catsById[p.categoryId].name : "Senza reparto";
+      const catRow = `<span class="product-meta${hasCat ? "" : " it"}">${esc(catLabel)}</span>`;
       if (existing) {
-        return swipeWrap(`<div class="choice-row already-in-list" data-remove-added-product="${existing.id}"><div class="choice-main"><span class="item-top-row"><strong class="row-name fit-name">${dp.titleHtml}</strong><span class="row-qty">${esc(displayUnit(p))}</span></span>${brandRow}</div></div>`, "swipe-choice");
+        return swipeWrap(`<div class="choice-row already-in-list" data-remove-added-product="${existing.id}"><div class="choice-main"><span class="item-top-row"><strong class="row-name fit-name">${dp.titleHtml}</strong><span class="row-qty">${esc(displayUnit(p))}</span></span>${brandRow}${catRow}</div></div>`, "swipe-choice");
       }
-      return `<button type="button" class="choice-row choice-row-3d" data-add-product="${p.id}" aria-label="Aggiungi ${esc(dp.title)} alla lista"><span class="choice-main"><span class="item-top-row"><strong class="row-name fit-name">${dp.titleHtml}</strong><span class="row-qty">${esc(displayUnit(p))}</span></span>${brandRow}</span></button>`;
+      return `<button type="button" class="choice-row choice-row-3d" data-add-product="${p.id}" aria-label="Aggiungi ${esc(dp.title)} alla lista"><span class="choice-main"><span class="item-top-row"><strong class="row-name fit-name">${dp.titleHtml}</strong><span class="row-qty">${esc(displayUnit(p))}</span></span>${brandRow}${catRow}</span></button>`;
     }).join("") : '<div class="empty">Nessun articolo trovato.</div>';
     choices.querySelectorAll("[data-add-product]").forEach((b) => b.addEventListener("click", () => addProductToList(b.dataset.addProduct)));
     bindSwipeDelete(choices, "[data-remove-added-product]", async (row) => {
@@ -1014,7 +1018,7 @@ function buildAssignStoreOptions(ss, assoc, prices, p, primaryExtraIds = []) {
   const primary = ss.filter((s) => primarySet.has(s.id)).map(mapStore);
   const others = ss.filter((s) => !primarySet.has(s.id)).map(mapStore);
   if (primary.length && others.length) {
-    return primary.concat([{ id: "__divider_other_stores__", name: "Altri supermercati", divider: true }], others);
+    return primary.concat([{ id: "__divider_other_stores__", name: "Altri negozi", divider: true }], others);
   }
   return primary.concat(others);
 }
@@ -1094,7 +1098,7 @@ export function assignEditorHtml(p, qtyVal, curStore, available, listPriceMinor,
     <div class="assign-pricing-card">
       <div class="assign-pricing-head">
         <span class="product-stores-icon" aria-hidden="true">${storeIcon}</span>
-        <span class="product-stores-title">Supermercati e prezzi</span>
+        <span class="product-stores-title">Negozi e prezzi</span>
       </div>
       <div class="field assign-store-field">
         ${customDropdown("quickStore", curStore, available, true, true)}
@@ -1135,7 +1139,9 @@ export async function openNewListItemEditor(productId, ov = null) {
   const initialFreeOffer = !!(ov && ov.freeOffer);
   const initialManualVal = ov && ov.manualAmount !== undefined ? ov.manualAmount : "";
   const initialPrice = initialStore ? prices.find((x) => x.productId === p.id && x.storeId === initialStore) : null;
-  const body = assignEditorHtml(p, ov ? ov.qty : fmtQtyUnit(1, p.unit), initialStore, available, initialPrice ? initialPrice.amountMinor : null, initialManualVal, initialFreeOffer);
+  const initialPutInCart = !!(ov?.putInCart);
+  const putInCartHtml = `<div class="assign-put-cart-row"><label class="check-line assign-put-cart-opt" for="quickPutInCart"><input type="checkbox" id="quickPutInCart"${initialPutInCart ? " checked" : ""}><span>Metti nel carrello</span>${SVG_CART_CHECK}</label></div>`;
+  const body = assignEditorHtml(p, ov ? ov.qty : fmtQtyUnit(1, p.unit), initialStore, available, initialPrice ? initialPrice.amountMinor : null, initialManualVal, initialFreeOffer) + putInCartHtml;
   let listPriceState = null;
   const commitAdd = async (markChecked) => {
     const q = parseQty($("#quickQty").value);
@@ -1180,15 +1186,14 @@ export async function openNewListItemEditor(productId, ov = null) {
     showToast(markChecked ? "Articolo aggiunto e messo nel carrello" : "Articolo aggiunto alla lista");
   };
   const buttons = [
-    { label: "Aggiungi e metti nel carrello", labelHtml: `${SVG_CART_CHECK}<span>Aggiungi e metti nel carrello</span>`, class: "btn-primary assign-cart-save-btn", action: () => commitAdd(true) },
     { label: "Annulla", class: "btn-plain", action: () => closeModal() },
-    { label: "Aggiungi", class: "btn-azure", action: () => commitAdd(false) }
+    { label: "Aggiungi", class: "btn-primary", action: () => commitAdd(!!$("#quickPutInCart")?.checked) }
   ];
   modal("Modifica assegnazioni", body, buttons, { closeButton: false, backdropClose: false, keepModalOnClose: true, onClose: () => openAddItem(), alignTop: true, themed: true });
   {
     const h = $("#modalRoot .modal-header");
     h.querySelector("h2").insertAdjacentHTML("beforeend", infoBtn);
-    h.insertAdjacentHTML("afterend", '<div class="info-pop" hidden>Qui si possono modificare la quantit\xE0 ed il supermercato dove si acquister\xE0 l\u2019articolo, aggiornare il Prezzo unitario di LISTINO o inserire quello SCONTATO.<br>Usa il pulsante <strong>Modifica articolo</strong> nel riquadro in alto per modificarne i dettagli (descrizione, marca, reparto o imballo).</div>');
+    h.insertAdjacentHTML("afterend", '<div class="info-pop" hidden>Qui si possono modificare la quantit\xE0 ed il negozio dove si acquister\xE0 l\u2019articolo, aggiornare il Prezzo unitario di LISTINO o inserire quello SCONTATO.<br>Usa il pulsante <strong>Modifica articolo</strong> nel riquadro in alto per modificarne i dettagli (descrizione, marca, reparto o imballo).</div>');
   }
   wireCustomDropdown("quickStore");
   listPriceState = wireListPrice(p, prices, ov?.editedPrices || null);
@@ -1196,7 +1201,7 @@ export async function openNewListItemEditor(productId, ov = null) {
   wireAmount(p, prices);
   wireManualAmount(initialManualVal, initialFreeOffer);
   $("#assignEditProductBtn")?.addEventListener("click", () => {
-    const draft = { ...captureAssignDraft(listPriceState), pendingProductSave: pendingSave, pendingExtraSaves };
+    const draft = { ...captureAssignDraft(listPriceState), putInCart: $("#quickPutInCart") ? !!$("#quickPutInCart").checked : false, pendingProductSave: pendingSave, pendingExtraSaves };
     openProductForm(p.id, "editor", null, async (res) => {
       if (!res?.saved) {
         await openNewListItemEditor(productId, draft);
@@ -1374,7 +1379,7 @@ export async function openReplaceItemPicker(itemId, origProduct, currentProduct,
   const matchesCat = (p, cid) => cid === "all" || (cid === "__none__" ? !p.categoryId : p.categoryId === cid);
   const computeOpts = () => {
     const storeVal = ps.store, catVal = ps.cat;
-    const storeOpts = [{ id: "__none__", label: "Senza supermercato", html: '<span style="font-style:italic">Senza supermercato</span>' }]
+    const storeOpts = [{ id: "__none__", label: "Senza negozio", html: '<span style="font-style:italic">Senza negozio</span>' }]
       .concat(stores2.map((x) => ({ id: x.id, label: x.name, html: storeHasColors(x) ? storeChipHtml(x) : "" })))
       .map((o) => ({
         ...o,
@@ -1399,7 +1404,7 @@ export async function openReplaceItemPicker(itemId, origProduct, currentProduct,
   const origCatLabel = catMap[activeRef.categoryId]?.name || "Senza reparto";
   const origCatHtml = activeRef.categoryId && catMap[activeRef.categoryId] ? esc(origCatLabel) : `<span class="it">${esc(origCatLabel)}</span>`;
   let curOpts = computeOpts();
-  const body = `<div class="replace-context-bar"><span class="replace-context-lbl">In sostituzione di</span><span class="replace-context-name">${origDp.titleHtml}${origDp.brand ? ` <span class="replace-context-brand">${esc(origDp.brand)}</span>` : ""}</span><span class="replace-context-cat-row">${origCatHtml}</span></div><div class="prod-filters-box prod-filters-split"><div class="prod-filters-head"><button type="button" class="filter-clear" id="resetReplaceFilters" aria-label="Azzera tutti i filtri" title="Azzera tutti i filtri">${SVG_FILTER_CLEAR}</button></div><div class="prod-filters-grid">${singleFilterHtml({ id: "replaceStoreFilter", allLabel: "Tutti i supermercati", options: curOpts.storeOpts, selectedValue: ps.store, allDisabled: curOpts.allStoresDisabled, searchMaxLength: 20, searchUppercase: true })}${singleFilterHtml({ id: "replaceCatFilter", allLabel: "Tutti i reparti", options: curOpts.catOpts, selectedValue: ps.cat, allDisabled: curOpts.allCatsDisabled, searchMaxLength: 25, searchUppercase: true })}</div></div><div class="field add-search-row"><input id="replaceProductSearch" type="search" class="search-input" maxlength="25" placeholder="Cerca sostituto o marca\u2026" aria-label="Cerca sostituto o marca" autocomplete="off"><button type="button" class="create-product-btn-square" id="replaceNewProdBtn" aria-label="Crea un nuovo articolo" title="Crea un nuovo articolo"><svg viewBox="0 0 24 24" aria-hidden="true" style="width:25px;height:25px"><rect x="3" y="3.5" width="13.5" height="15.5" rx="3" fill="#2d6ea9"/><path d="M6 7.5h7.5M6 11h5" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round"/><circle cx="17.2" cy="17.2" r="5.2" fill="#159447" stroke="#ffffff" stroke-width="1.3"/><path d="M17.2 14.5v5.4M14.5 17.2h5.4" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/></svg></button></div><div id="replaceChoices"></div>`;
+  const body = `<div class="replace-context-bar"><span class="replace-context-lbl">In sostituzione di</span><span class="replace-context-name">${origDp.titleHtml}${origDp.brand ? ` <span class="replace-context-brand">${esc(origDp.brand)}</span>` : ""}</span><span class="replace-context-cat-row">${origCatHtml}</span></div><div class="prod-filters-box prod-filters-split"><div class="prod-filters-head"><button type="button" class="filter-clear" id="resetReplaceFilters" aria-label="Azzera tutti i filtri" title="Azzera tutti i filtri">${SVG_FILTER_CLEAR}</button></div><div class="prod-filters-grid">${singleFilterHtml({ id: "replaceStoreFilter", allLabel: "Tutti i negozi", options: curOpts.storeOpts, selectedValue: ps.store, allDisabled: curOpts.allStoresDisabled, searchMaxLength: 20, searchUppercase: true })}${singleFilterHtml({ id: "replaceCatFilter", allLabel: "Tutti i reparti", options: curOpts.catOpts, selectedValue: ps.cat, allDisabled: curOpts.allCatsDisabled, searchMaxLength: 25, searchUppercase: true })}</div></div><div class="field add-search-row"><input id="replaceProductSearch" type="search" class="search-input" maxlength="25" placeholder="Cerca sostituto o marca\u2026" aria-label="Cerca sostituto o marca" autocomplete="off"><button type="button" class="create-product-btn-square" id="replaceNewProdBtn" aria-label="Crea un nuovo articolo" title="Crea un nuovo articolo"><svg viewBox="0 0 24 24" aria-hidden="true" style="width:25px;height:25px"><rect x="3" y="3.5" width="13.5" height="15.5" rx="3" fill="#2d6ea9"/><path d="M6 7.5h7.5M6 11h5" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round"/><circle cx="17.2" cy="17.2" r="5.2" fill="#159447" stroke="#ffffff" stroke-width="1.3"/><path d="M17.2 14.5v5.4M14.5 17.2h5.4" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/></svg></button></div><div id="replaceChoices"></div>`;
   modal("Sostituisci articolo", body, [], {
     closeButton: true,
     backdropClose: false,
@@ -1454,7 +1459,7 @@ export async function openReplaceItemPicker(itemId, origProduct, currentProduct,
 
   const paint = () => {
     curOpts = computeOpts();
-    updateSingleFilterUI("replaceStoreFilter", { allLabel: "Tutti i supermercati", options: curOpts.storeOpts, selectedValue: ps.store, allDisabled: curOpts.allStoresDisabled });
+    updateSingleFilterUI("replaceStoreFilter", { allLabel: "Tutti i negozi", options: curOpts.storeOpts, selectedValue: ps.store, allDisabled: curOpts.allStoresDisabled });
     updateSingleFilterUI("replaceCatFilter", { allLabel: "Tutti i reparti", options: curOpts.catOpts, selectedValue: ps.cat, allDisabled: curOpts.allCatsDisabled });
     const rf = $("#resetReplaceFilters");
     if (rf) {
@@ -1642,7 +1647,7 @@ export async function openQuickEdit(itemId, ov = null) {
   {
     const h = $("#modalRoot .modal-header");
     h.querySelector("h2").insertAdjacentHTML("beforeend", infoBtn);
-    h.insertAdjacentHTML("afterend", '<div class="info-pop" hidden>Modifica la quantit\xE0 da acquistare, poi scegli il supermercato dove acquisterai l\u2019articolo e inserisci o modifica il relativo Prezzo di LISTINO.<br>Se l\u2019articolo \xE8 soggetto a Offerte o Promozioni, inserisci il relativo Prezzo SCONTATO.<br>Usa i pulsanti nel riquadro in alto per <strong>modificare</strong> i dettagli dell\u2019articolo o <strong>sostituirlo</strong> con un altro.</div>');
+    h.insertAdjacentHTML("afterend", '<div class="info-pop" hidden>Modifica la quantit\xE0 da acquistare, poi scegli il negozio dove acquisterai l\u2019articolo e inserisci o modifica il relativo Prezzo di LISTINO.<br>Se l\u2019articolo \xE8 soggetto a Offerte o Promozioni, inserisci il relativo Prezzo SCONTATO.<br>Usa i pulsanti nel riquadro in alto per <strong>modificare</strong> i dettagli dell\u2019articolo o <strong>sostituirlo</strong> con un altro.</div>');
   }
   wireCustomDropdown("quickStore");
   listPriceState = wireListPrice(p, prices, ov?.editedPrices || null);

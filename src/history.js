@@ -350,7 +350,7 @@ export async function importBackup(file) {
     for (const name of stores) {
       if (!Array.isArray(payload.data[name])) throw new Error("Il backup non contiene tutti gli archivi richiesti.");
     }
-    const d = payload.data, counts = `<ul><li>${d.products.length} articoli</li><li>${d.stores.length} supermercati</li><li>${d.shoppingListItems.length} articoli nella lista</li></ul>`;
+    const d = payload.data, counts = `<ul><li>${d.products.length} articoli</li><li>${d.stores.length} negozi</li><li>${d.shoppingListItems.length} articoli nella lista</li></ul>`;
     const tx = state.db.transaction(stores, "readwrite");
     for (const name of stores) {
       const os = tx.objectStore(name);
