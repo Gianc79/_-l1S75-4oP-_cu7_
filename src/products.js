@@ -129,7 +129,7 @@ export async function renderProductsSection(host, preloaded = null, isStillActiv
     const cat = p.categoryId ? cMap[p.categoryId] : null;
     const du = displayUnit(p);
     const pr = effectiveStoreId ? priceLookup.get(`${p.id}|${effectiveStoreId}`) : null;
-    const listPriceText = pr ? moneyPerUnit(pr.amountMinor, p) : `N/D \u20AC/${du}`;
+    const listPriceText = pr ? moneyPerUnit(pr.amountMinor, p) : "N/D";
 
     const prodItems = listItemsByProduct.get(p.id) || [];
     let promoUnitMinor = null;
