@@ -1,4 +1,4 @@
-// Bootstrap principale app v. 1.91, gestione header/navigazione, blocco verticale e uscita app
+// Bootstrap principale app v. 1.92, gestione header/navigazione, splash, blocco verticale e uscita app
 import { Capacitor } from "@capacitor/core";
 import { App } from "@capacitor/app";
 import { state } from "./state.js";
@@ -13,6 +13,16 @@ import { render } from "./router.js";
 export { render };
 
 export async function init() {
+  const splashStartedAt = performance.now();
+  const splashEl = $("#appSplashOverlay");
+  const hideSplash = () => {
+    if (!splashEl || splashEl.dataset.closing === "1") return;
+    splashEl.dataset.closing = "1";
+    splashEl.classList.add("is-hiding");
+    setTimeout(() => { splashEl.classList.add("hidden"); }, 280);
+  };
+  splashEl?.addEventListener("click", hideSplash, { once: true });
+
   const preloadCartImg = new Image();
   preloadCartImg.onerror = () => {
     if (state.CART_CELEBRATION_IMG === "./CarrelloSpesa.webp") {
@@ -34,7 +44,7 @@ export async function init() {
     return;
   }
 
-  // Ripristina filtro negozio lista salvato
+  // Ripristina filtri negozio e reparto lista salvati
   try {
     const savedStore = localStorage.getItem("spesaSuMisura.selectedStore");
     if (savedStore) {
@@ -45,9 +55,12 @@ export async function init() {
     state.selectedStores = state.selectedStore === "all"
       ? ["all"]
       : [state.selectedStore === "__none__" ? "none" : state.selectedStore];
+    const savedCat = localStorage.getItem("spesaSuMisura.selectedCategory");
+    state.selectedCategory = savedCat || "all";
   } catch (_) {
     state.selectedStore = "all";
     state.selectedStores = ["all"];
+    state.selectedCategory = "all";
   }
 
   // Atterraggio sempre su Home all'apertura
@@ -120,6 +133,7 @@ export async function init() {
     await confirmDialog("Uscire dall'app?", "Vuoi chiudere SpesaSuMisura?", "Esci", {
       cancelFirst: true,
       center: true,
+      blueHeader: true,
       onConfirm: attemptExitApp
     });
   };
@@ -221,6 +235,9 @@ export async function init() {
     if (mainEl) {
       mainEl.innerHTML = `<div class="empty"><strong>Impossibile avviare l'interfaccia.</strong><br>${esc(e?.message || String(e))}</div>`;
     }
+  } finally {
+    const remaining = Math.max(0, 750 - (performance.now() - splashStartedAt));
+    setTimeout(hideSplash, remaining);
   }
 }
 

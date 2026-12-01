@@ -156,20 +156,20 @@ export async function renderHome() {
 
   const quickActionsHtml = `
     <section class="home-quick-grid" aria-label="Azioni rapide">
-      <button type="button" class="quick-tile" id="qaNewProd">
-        <span class="quick-tile-ico is-blue">${ICONS.plusCircle}</span>
-        <span class="quick-tile-label">Nuovo articolo</span>
-        <span class="quick-tile-sub tnum">${products.length} in catalogo</span>
+      <button type="button" class="quick-tile" id="qaStores">
+        <span class="quick-tile-ico is-amber">${ICONS.store}</span>
+        <span class="quick-tile-label">Negozi e Reparti</span>
+        <span class="quick-tile-sub tnum">${storesList.length} ${storesList.length === 1 ? "negozio" : "negozi"} \u00B7 ${cats.length} reparti</span>
       </button>
       <button type="button" class="quick-tile" id="qaSavedLists">
         <span class="quick-tile-ico is-green">${ICONS.folder}</span>
         <span class="quick-tile-label">Liste salvate</span>
         <span class="quick-tile-sub tnum">${savedLists.length} disponibili</span>
       </button>
-      <button type="button" class="quick-tile" id="qaStores">
-        <span class="quick-tile-ico is-amber">${ICONS.store}</span>
-        <span class="quick-tile-label">Negozi e percorsi</span>
-        <span class="quick-tile-sub tnum">${storesList.length} ${storesList.length === 1 ? "negozio" : "negozi"} \u00B7 ${cats.length} reparti</span>
+      <button type="button" class="quick-tile" id="qaNewProd">
+        <span class="quick-tile-ico is-blue">${ICONS.plusCircle}</span>
+        <span class="quick-tile-label">Nuovo articolo</span>
+        <span class="quick-tile-sub tnum">${products.length} in catalogo</span>
       </button>
       <button type="button" class="quick-tile" id="qaArchive">
         <span class="quick-tile-ico is-slate">${ICONS.receipt}</span>

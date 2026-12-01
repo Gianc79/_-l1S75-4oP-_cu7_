@@ -1,7 +1,7 @@
-// Router centrale v. 1.91: gestisce le 4 viste principali e le 5 sottopagine a pieno schermo
+// Router centrale v. 1.92: gestisce le 4 viste principali e le 5 sottopagine a pieno schermo
 import { state } from "./state.js";
 import { $ } from "./calculations.js";
-import { updateNav, updateScrollTopButton } from "./ui.js";
+import { updateFloatingAddButton, updateNav, updateScrollTopButton } from "./ui.js";
 import { renderHome } from "./home.js";
 import { renderList } from "./shoppingList.js";
 import { renderCatalog } from "./catalog.js";
@@ -12,6 +12,7 @@ import { renderProductForm } from "./products.js";
 
 export async function render() {
   updateNav();
+  updateFloatingAddButton();
 
   const footer = $("#listFooter");
   if (footer) footer.classList.toggle("hidden", state.page !== "list");

@@ -1,11 +1,11 @@
-// Stato applicativo condiviso in memoria (v. 1.91)
+// Stato applicativo condiviso in memoria (v. 1.92)
 import { CART_CELEBRATION_DATA_URI } from "./data.js";
 
 export const state = {
   CART_CELEBRATION_IMG: CART_CELEBRATION_DATA_URI,
   db: undefined,
   page: "home",
-  catalogTab: "products", // "products" | "stores" | "categories"
+  catalogTab: "categories", // "categories" | "stores" | "products"
   archiveTab: "receipts", // "receipts" | "stats"
   selectedStore: "all",
   selectedStores: ["all"],
@@ -37,6 +37,7 @@ export const state = {
   catState: null,
   catDetailQuery: "",
   catsSearchQuery: "",
+  storesSearchQuery: "",
   storesSelectedFilter: "all",
   archiveFilters: {
     storeFilter: "all",

@@ -91,10 +91,17 @@ export function bindSwipeDelete(root, rowSelector, onDelete, opts = {}) {
       if (e.pointerType === "mouse" && e.button !== 0) return;
       if (e.target.closest('input[type="checkbox"], [data-drag-handle], .row-edit-inline, .store-star-btn')) return;
       if (row.dataset.swipeDeleting === "1" || row.dataset.dragging === "1") return;
+      const pid = e.pointerId;
       const startX = e.clientX, startY = e.clientY;
       let velX = startX, velT = performance.now();
       let swipeState = "pending", offset = 0;
+      const onTouchMoveGuard = (te) => {
+        if ((swipeState === "swiping" || swipeState === "swiping-left") && te.cancelable) {
+          te.preventDefault();
+        }
+      };
       const onMove = (ev) => {
+        if (ev.pointerId !== pid) return;
         if (row.dataset.dragging === "1" || row.classList.contains("dragging")) {
           swipeState = "cancel";
           cleanup();
@@ -102,7 +109,7 @@ export function bindSwipeDelete(root, rowSelector, onDelete, opts = {}) {
         }
         const dx = ev.clientX - startX, dy = ev.clientY - startY;
         if (swipeState === "pending") {
-          if (Math.abs(dy) > 9 && Math.abs(dy) >= Math.abs(dx)) {
+          if (Math.abs(dy) > 10 && Math.abs(dy) >= Math.abs(dx)) {
             swipeState = "cancel";
             cleanup();
             return;
@@ -112,18 +119,20 @@ export function bindSwipeDelete(root, rowSelector, onDelete, opts = {}) {
             cleanup();
             return;
           }
-          if (dx > 10 && dx > Math.abs(dy) * 1.25) {
+          if (dx > 8 && dx > Math.abs(dy) * 1.15) {
             swipeState = "swiping";
             row.dataset.swiping = "1";
             row.dispatchEvent(new CustomEvent("swipestart", { bubbles: true }));
             wrap.classList.add("swiping");
             row.style.transition = "none";
-          } else if (onSwipeLeft && dx < -10 && Math.abs(dx) > Math.abs(dy) * 1.25) {
+            try { row.setPointerCapture?.(pid); } catch (_) {}
+          } else if (onSwipeLeft && dx < -8 && Math.abs(dx) > Math.abs(dy) * 1.15) {
             swipeState = "swiping-left";
             row.dataset.swiping = "1";
             row.dispatchEvent(new CustomEvent("swipestart", { bubbles: true }));
             wrap.classList.add("swiping", "swiping-left");
             row.style.transition = "none";
+            try { row.setPointerCapture?.(pid); } catch (_) {}
           } else {
             return;
           }
@@ -134,7 +143,7 @@ export function bindSwipeDelete(root, rowSelector, onDelete, opts = {}) {
           const nowT = performance.now();
           if (nowT - velT > 45) { velX = ev.clientX; velT = nowT; }
           const w = wrap.offsetWidth || 300;
-          const threshold = Math.min(125, Math.max(84, w * 0.34));
+          const threshold = Math.min(120, Math.max(76, w * 0.32));
           const armed = offset >= threshold;
           row.style.transform = `translate3d(${offset}px, 0, 0)`;
           if (bg) bg.style.opacity = String(Math.min(1, offset / 22));
@@ -148,7 +157,7 @@ export function bindSwipeDelete(root, rowSelector, onDelete, opts = {}) {
           const nowT = performance.now();
           if (nowT - velT > 45) { velX = ev.clientX; velT = nowT; }
           const w = wrap.offsetWidth || 300;
-          const threshold = Math.min(125, Math.max(84, w * 0.34));
+          const threshold = Math.min(120, Math.max(76, w * 0.32));
           const armed = absOff >= threshold;
           row.style.transform = `translate3d(${offset}px, 0, 0)`;
           if (bgLeft) bgLeft.style.opacity = String(Math.min(1, absOff / 22));
@@ -158,6 +167,7 @@ export function bindSwipeDelete(root, rowSelector, onDelete, opts = {}) {
         }
       };
       const onUp = (ev) => {
+        if (ev.pointerId !== pid) return;
         cleanup();
         if (swipeState !== "swiping" && swipeState !== "swiping-left") return;
         const suppress = (ce) => { ce.preventDefault(); ce.stopPropagation(); };
@@ -167,10 +177,10 @@ export function bindSwipeDelete(root, rowSelector, onDelete, opts = {}) {
         const dt = Math.max(16, performance.now() - velT);
         const vx = (ev.clientX - velX) / dt;
         const w = wrap.offsetWidth || 300;
-        const threshold = Math.min(125, Math.max(84, w * 0.34));
+        const threshold = Math.min(120, Math.max(76, w * 0.32));
         if (swipeState === "swiping-left") {
           const absOff = Math.abs(offset);
-          const shouldTrigger = ev.type === "pointerup" && (absOff >= threshold || (absOff >= 54 && vx < -0.42));
+          const shouldTrigger = ev.type === "pointerup" && (absOff >= threshold || (absOff >= 50 && vx < -0.38));
           row.style.transition = "transform 0.2s cubic-bezier(0.22, 1, 0.36, 1)";
           row.style.transform = "translate3d(0, 0, 0)";
           if (bgLeft) { bgLeft.style.transition = "opacity 0.18s ease"; bgLeft.style.opacity = "0"; }
@@ -184,7 +194,7 @@ export function bindSwipeDelete(root, rowSelector, onDelete, opts = {}) {
           if (shouldTrigger) onSwipeLeft(row);
           return;
         }
-        const shouldDelete = ev.type === "pointerup" && (offset >= threshold || (offset >= 54 && vx > 0.42));
+        const shouldDelete = ev.type === "pointerup" && (offset >= threshold || (offset >= 50 && vx > 0.38));
         if (shouldDelete) {
           row.dataset.swipeDeleting = "1";
           row.style.transition = "transform 0.18s cubic-bezier(0.22, 0.8, 0.36, 1), opacity 0.18s ease";
@@ -229,10 +239,13 @@ export function bindSwipeDelete(root, rowSelector, onDelete, opts = {}) {
         }
       };
       const cleanup = () => {
+        try { if (row.hasPointerCapture?.(pid)) row.releasePointerCapture(pid); } catch (_) {}
+        row.removeEventListener("touchmove", onTouchMoveGuard);
         window.removeEventListener("pointermove", onMove);
         window.removeEventListener("pointerup", onUp);
         window.removeEventListener("pointercancel", onUp);
       };
+      row.addEventListener("touchmove", onTouchMoveGuard, { passive: false });
       window.addEventListener("pointermove", onMove, { passive: false });
       window.addEventListener("pointerup", onUp);
       window.addEventListener("pointercancel", onUp);
@@ -498,7 +511,9 @@ export function closeModal(runOnClose = true) {
   const finishClose = () => {
     clearTimeout(state.activeModalCloseTimer);
     state.activeModalCloseTimer = null;
-    if ($("#modalBackdrop") === bd) $("#modalRoot").innerHTML = "";
+    if (bd && bd.isConnected && bd.classList.contains("modal-closing")) {
+      bd.remove();
+    }
     updateScrollTopButton();
   };
   const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
@@ -508,7 +523,7 @@ export function closeModal(runOnClose = true) {
     updateScrollTopButton();
     state.activeModalCloseTimer = setTimeout(finishClose, 180);
   } else {
-    $("#modalRoot").innerHTML = "";
+    if (bd && bd.isConnected) bd.remove();
     updateScrollTopButton();
   }
   if (runOnClose && typeof onClose === "function") {
@@ -534,19 +549,25 @@ export function modal(title, body, buttons = [], opts = {}) {
   state.currentModal = opts.onClose || null;
   state.currentModalKeep = !!opts.keepModalOnClose;
   const closeButton = opts.closeButton ? `<button class="modal-close" id="modalCloseBtn" type="button" aria-label="Chiudi" title="Chiudi">\u00D7</button>` : "";
-  const headerHtml = title || opts.closeButton ? `<div class="modal-header">${title ? `<h2>${esc(title)}</h2>` : ""}${closeButton}</div>` : "";
-  const isSwitch = !!$("#modalBackdrop");
+  const headerClass = opts.blueHeader ? "modal-header is-blue" : "modal-header";
+  const headerHtml = title || opts.closeButton ? `<div class="${headerClass}">${title ? `<h2>${esc(title)}</h2>` : ""}${closeButton}</div>` : "";
+  const existingBackdrop = $("#modalBackdrop");
+  const isSwitch = !!(existingBackdrop && !existingBackdrop.classList.contains("modal-closing"));
+  if (existingBackdrop && existingBackdrop.classList.contains("modal-closing")) {
+    existingBackdrop.remove();
+  }
   const modalClasses = ["modal", isSwitch ? "modal-switch" : "modal-enter"];
   if (opts.sheet) modalClasses.push("modal-sheet");
   if (opts.stickyFooter) modalClasses.push("modal-has-sticky-footer");
   if (opts.wide) modalClasses.push("modal-wide");
+  if (opts.allowOverflow) modalClasses.push("modal-overflow-visible");
   const actionsHtml = buttons.length
     ? `<div class="modal-actions">${buttons.map((b, i) => `<button type="button" class="btn ${b.class || "btn-secondary"}"${b.id ? ` id="${esc(b.id)}"` : ""}${b.disabled ? " disabled" : ""} data-modal-action="${i}">${b.labelHtml || esc(b.label)}</button>`).join("")}</div>`
     : "";
   const bodyHtml = opts.stickyFooter ? `<div class="modal-scroll-body">${body}</div>` : `<div class="modal-body">${body}</div>`;
   const footerHtml = opts.stickyFooter ? `<div class="modal-sticky-footer">${opts.stickyFooterHtml || ""}${actionsHtml}</div>` : actionsHtml;
   const sectionHtml = `<section class="${modalClasses.join(" ")}" role="dialog" aria-modal="true" aria-label="${esc(title || "Finestra")}" tabindex="-1">${headerHtml}${bodyHtml}${footerHtml}</section>`;
-  const backdropClass = `modal-backdrop${opts.sheet ? " is-sheet" : ""}${opts.center ? " modal-center" : ""}`;
+  const backdropClass = `modal-backdrop${opts.sheet ? " is-sheet" : ""}${opts.center ? " modal-center" : ""}${opts.alignTop ? " modal-top" : ""}`;
   let backdrop = $("#modalBackdrop");
   if (backdrop) {
     backdrop.className = backdropClass;
@@ -599,14 +620,9 @@ export function modal(title, body, buttons = [], opts = {}) {
       backdrop.querySelectorAll(".custom-dropdown-menu").forEach((m) => { m.hidden = true; });
       backdrop.querySelectorAll(".custom-dropdown-trigger").forEach((t) => t.setAttribute("aria-expanded", "false"));
     }
-    if (e.target.id === "modalBackdrop" && opts.backdropClose !== false) {
-      if (opts.keepModalOnClose && opts.onClose) {
-        state.currentModal = null;
-        state.currentModalKeep = false;
-        opts.onClose();
-      } else {
-        closeModal();
-      }
+    if (!e.target.closest(".store-filter-wrap")) {
+      backdrop.querySelectorAll(".store-filter-menu").forEach((m) => { m.hidden = true; });
+      backdrop.querySelectorAll(".store-filter-trigger").forEach((t) => t.setAttribute("aria-expanded", "false"));
     }
   };
 
@@ -617,6 +633,9 @@ export function modal(title, body, buttons = [], opts = {}) {
 
 export async function confirmDialog(title, message, confirmText = "Elimina", opts = {}) {
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  clearTimeout(state.activeModalCloseTimer);
+  state.activeModalCloseTimer = null;
+  document.querySelectorAll("#modalBackdrop.modal-closing").forEach((el) => el.remove());
   return new Promise((resolve) => {
     let settled = false;
     const settleFalse = () => {
@@ -627,9 +646,10 @@ export async function confirmDialog(title, message, confirmText = "Elimina", opt
       if (typeof opts.onClose === "function") await opts.onClose();
     };
     const cancelLabel = opts.cancelLabel || "Annulla";
-    if (opts.overlay || $("#modalBackdrop")) {
+    if (opts.overlay || $("#modalBackdrop:not(.modal-closing)")) {
       const root = $("#modalRoot");
       const closeButton = opts.closeButton ? `<button class="modal-close" type="button" aria-label="Chiudi">\u00D7</button>` : "";
+      const headerClass = opts.blueHeader ? "modal-header is-blue" : "modal-header";
       const btns = opts.singleButton
         ? [{ label: confirmText, class: opts.confirmClass || "btn-primary", kind: "confirm" }]
         : (opts.cancelFirst
@@ -638,7 +658,7 @@ export async function confirmDialog(title, message, confirmText = "Elimina", opt
       const overlay = document.createElement("div");
       overlay.className = "modal-backdrop modal-overlay modal-center modal-opening";
       overlay.id = "confirmOverlayBackdrop";
-      overlay.innerHTML = `<section class="modal modal-dialog modal-enter" role="dialog" aria-modal="true" aria-label="${esc(title || "Conferma")}" tabindex="-1">${title ? `<div class="modal-header"><h2>${esc(title)}</h2>${closeButton}</div>` : ""}<div class="modal-body">${opts.rawBody ? message : `<p class="dialog-msg">${message}</p>`}</div><div class="modal-actions">${btns.map((b) => `<button type="button" class="btn ${b.class}" data-overlay-kind="${b.kind}">${esc(b.label)}</button>`).join("")}</div></section>`;
+      overlay.innerHTML = `<section class="modal modal-dialog modal-enter" role="dialog" aria-modal="true" aria-label="${esc(title || "Conferma")}" tabindex="-1">${title ? `<div class="${headerClass}"><h2>${esc(title)}</h2>${closeButton}</div>` : ""}<div class="modal-body">${opts.rawBody ? message : `<p class="dialog-msg">${message}</p>`}</div><div class="modal-actions">${btns.map((b) => `<button type="button" class="btn ${b.class}" data-overlay-kind="${b.kind}">${esc(b.label)}</button>`).join("")}</div></section>`;
       const cleanup = () => {
         if (state.activeConfirmOverlayDismiss === dismiss) state.activeConfirmOverlayDismiss = null;
         overlay.remove();
@@ -654,9 +674,6 @@ export async function confirmDialog(title, message, confirmText = "Elimina", opt
         cleanup();
         if (typeof opts.onConfirm === "function") opts.onConfirm();
         if (!settled) { settled = true; resolve(true); }
-      });
-      overlay.addEventListener("click", (e) => {
-        if (e.target === overlay && opts.backdropClose !== false) dismiss();
       });
       root.appendChild(overlay);
       return;
@@ -686,7 +703,8 @@ export async function confirmDialog(title, message, confirmText = "Elimina", opt
     const btns = opts.singleButton ? [confirmBtn] : (opts.cancelFirst ? [cancelBtn, confirmBtn] : [confirmBtn, cancelBtn]);
     modal(title, opts.rawBody ? message : `<p class="dialog-msg">${message}</p>`, btns, {
       closeButton: !!opts.closeButton,
-      backdropClose: opts.backdropClose,
+      blueHeader: !!opts.blueHeader,
+      backdropClose: false,
       keepModalOnClose: !!opts.keepModalOnClose,
       center: true,
       onClose: onDismiss
@@ -761,6 +779,12 @@ export function goBack(fallbackPage = "home") {
     closeModal();
     return;
   }
+  if (state.page === "productForm" && state.productReturnPage === "editor" && typeof state.productReturnFn === "function") {
+    const fn = state.productReturnFn;
+    state.productReturnFn = null;
+    fn({ saved: false });
+    return;
+  }
   if (state.pageStack.length) {
     const prev = state.pageStack.pop();
     if (typeof prev === "string") {
@@ -778,7 +802,7 @@ export function goBack(fallbackPage = "home") {
   }
 }
 
-export function openCatalogTab(tab = "products") {
+export function openCatalogTab(tab = "categories") {
   state.catalogTab = tab;
   setPage("catalog", { clearStack: true });
 }
@@ -837,7 +861,7 @@ export function updateScrollTopButton(ev) {
   } else {
     btn.style.zIndex = "18";
     btn.style.bottom = state.page === "list"
-      ? "calc(132px + env(safe-area-inset-bottom))"
+      ? "calc(182px + env(safe-area-inset-bottom))"
       : "calc(82px + env(safe-area-inset-bottom))";
     eligible = window.scrollY > 280;
   }
@@ -854,7 +878,11 @@ export function updateScrollTopButton(ev) {
   }
 }
 
-export function updateFloatingAddButton() {}
+export function updateFloatingAddButton() {
+  const btn = $("#footerAddItemBtn");
+  if (!btn) return;
+  btn.classList.toggle("hidden", state.page !== "list");
+}
 
 export function isInstalledPwa() {
   return Boolean(
@@ -989,7 +1017,7 @@ export function customDropdown(id, selectedId, options, includeNone = true, inli
     })));
   const selectable = choices.filter((x) => !x.divider);
   const current = selectable.find((x) => x.id === (selectedId || "")) || selectable[0] || { id: "", name: "Nessuno", menuName: "Nessuno", labelHtml: "", menuHtml: "" };
-  return `<div class="custom-dropdown${inline ? " inline-dd" : ""}" data-custom-dropdown="${esc(id)}"><input type="hidden" id="${esc(id)}" value="${esc(current.id)}"><button type="button" class="custom-dropdown-trigger" id="${esc(id)}Trigger" aria-haspopup="listbox" aria-expanded="false"><span class="dd-label-txt${current.id === "__none__" ? " it" : ""}" id="${esc(id)}Label">${current.labelHtml || esc(current.name)}</span><span class="dd-chevron">${ICONS.chevronDown}</span></button><div class="custom-dropdown-menu" id="${esc(id)}Menu" role="listbox" hidden>${searchable ? '<div class="dd-search-wrap"><input type="text" class="dd-search" placeholder="Cerca\u2026" autocomplete="off"><button type="button" class="dd-clear" hidden aria-label="Cancella testo">\u00D7</button></div>' : ""}${choices.map((x) => x.divider ? `<div class="custom-dropdown-divider" role="presentation">${esc(x.name)}</div>` : `<button type="button" class="custom-dropdown-option ${x.id === current.id ? "selected" : ""}${x.disabled ? " is-disabled" : ""}" role="option" aria-selected="${x.id === current.id ? "true" : "false"}" ${x.disabled ? 'disabled aria-disabled="true"' : ""} data-dropdown-id="${esc(id)}" data-value="${esc(x.id)}" data-label="${esc(x.name)}"${x.labelHtml ? ` data-label-html="${esc(x.labelHtml)}"` : ""}>${x.menuHtml || x.labelHtml || esc(x.menuName || x.name)}</button>`).join("")}</div></div>`;
+  return `<div class="custom-dropdown${inline ? " inline-dd" : ""}" data-custom-dropdown="${esc(id)}"><input type="hidden" id="${esc(id)}" value="${esc(current.id)}"><button type="button" class="custom-dropdown-trigger" id="${esc(id)}Trigger" aria-haspopup="listbox" aria-expanded="false"><span class="dd-label-txt${current.id === "__none__" ? " it" : ""}" id="${esc(id)}Label">${current.labelHtml || esc(current.name)}</span><span class="dd-chevron">${ICONS.chevronDown}</span></button><div class="custom-dropdown-menu" id="${esc(id)}Menu" role="listbox" hidden>${searchable ? '<div class="dd-search-wrap"><input type="text" class="dd-search" placeholder="Cerca\u2026" autocomplete="off"><button type="button" class="dd-clear" hidden aria-label="Cancella testo">\u00D7</button></div>' : ""}${choices.map((x) => x.divider ? `<div class="custom-dropdown-divider" role="presentation">${esc(x.name)}</div>` : `<button type="button" class="custom-dropdown-option ${x.id === current.id ? "selected" : ""}${x.disabled ? " is-disabled" : ""}" role="option" aria-selected="${x.id === current.id ? "true" : "false"}" ${x.disabled ? 'disabled aria-disabled="true"' : ""} data-dropdown-id="${esc(id)}" data-value="${esc(x.id)}" data-label="${esc(x.name)}"${x.labelHtml ? ` data-label-html="${esc(x.labelHtml)}"` : ""}>${x.menuHtml || x.labelHtml || esc(x.menuName || x.name)}</button>`).join("")}${searchable ? '<div class="filter-empty-msg muted small" hidden>Nessun risultato.</div>' : ""}</div></div>`;
 }
 
 export function wireCustomDropdown(id) {
@@ -997,13 +1025,19 @@ export function wireCustomDropdown(id) {
   if (ds0) {
     const tr = $(`#${id}Trigger`), mn = $(`#${id}Menu`);
     const dcl = ds0.parentElement.querySelector(".dd-clear");
+    const emptyMsg = mn.querySelector(".filter-empty-msg");
     const runSearch = () => {
       dcl.hidden = !ds0.value;
+      const q = searchNorm(ds0.value);
       const opts = [...mn.querySelectorAll(".custom-dropdown-option")];
-      applyDropdownSearch(mn, opts, ds0.value, (o) => o.dataset.label, { keepFirst: (o) => o.dataset.value === "__new__" });
+      const vis = applyDropdownSearch(mn, opts, ds0.value, (o) => o.dataset.label, {
+        keepFirst: (o) => o.dataset.value === "__new__",
+        insertBefore: emptyMsg
+      });
+      if (emptyMsg) emptyMsg.hidden = !q || vis > 0;
     };
     dcl.addEventListener("mousedown", (e) => e.preventDefault());
-    dcl.addEventListener("click", () => { ds0.value = ""; runSearch(); ds0.blur(); });
+    dcl.addEventListener("click", (e) => { e.stopPropagation(); ds0.value = ""; runSearch(); ds0.focus(); });
     ds0.addEventListener("input", runSearch);
     tr.addEventListener("click", () => {
       setTimeout(() => { if (!mn.hidden) { ds0.value = ""; runSearch(); } }, 40);
@@ -1053,8 +1087,13 @@ export function wireCustomDropdown(id) {
 
 let globalInputUndoBound = false;
 let globalInputUndoSync = null;
+let globalInputUndoReset = null;
 export function syncGlobalInputUndo() {
   if (typeof globalInputUndoSync === "function") globalInputUndoSync();
+}
+export function resetGlobalInputUndoBaseline(inp, newVal = "") {
+  if (inp) inp.dataset.undoInitial = String(newVal ?? "");
+  if (typeof globalInputUndoReset === "function") globalInputUndoReset(inp, String(newVal ?? ""));
 }
 export function initGlobalInputUndo() {
   if (globalInputUndoBound || typeof document === "undefined") return;
@@ -1075,10 +1114,11 @@ export function initGlobalInputUndo() {
 
   const isUndoEligible = (el) => {
     if (!el || el.tagName !== "INPUT" || el.disabled || el.readOnly) return false;
+    if (el.dataset.noGlobalUndo === "1") return false;
     const type = (el.getAttribute("type") || "text").toLowerCase();
     if (type !== "text" && type !== "number") return false;
     if (el.classList.contains("search-input") || el.classList.contains("dd-search") || el.classList.contains("receipt-adj-edit-input") || el.id === "cpInR" || el.id === "cpInG" || el.id === "cpInB") return false;
-    return el.offsetWidth >= 60;
+    return el.offsetWidth >= 44;
   };
 
   const hideUndoBtn = () => {
@@ -1100,23 +1140,12 @@ export function initGlobalInputUndo() {
       return;
     }
     const rect = activeInput.getBoundingClientRect();
-    if (rect.width < 60 || rect.height < 20 || rect.bottom < 0 || rect.top > window.innerHeight) { btn.hidden = true; return; }
-    const cs = getComputedStyle(activeInput);
-    const align = (cs.textAlign || "left").toLowerCase();
-    const placeLeft = rect.width < 150 || align === "right" || align === "end" || align === "center";
-    if (placeLeft) {
-      activeInput.classList.remove("has-undo-x");
-      activeInput.classList.add("has-undo-x-left");
-      btn.classList.add("is-left");
-      btn.style.left = `${Math.round(rect.left + 6)}px`;
-      btn.style.top = `${Math.round(rect.top + (rect.height - 22) / 2)}px`;
-    } else {
-      activeInput.classList.remove("has-undo-x-left");
-      activeInput.classList.add("has-undo-x");
-      btn.classList.remove("is-left");
-      btn.style.left = `${Math.round(rect.right - 28)}px`;
-      btn.style.top = `${Math.round(rect.top + (rect.height - 24) / 2)}px`;
-    }
+    if (rect.width < 44 || rect.height < 20 || rect.bottom < 0 || rect.top > window.innerHeight) { btn.hidden = true; return; }
+    activeInput.classList.remove("has-undo-x-left");
+    activeInput.classList.add("has-undo-x");
+    btn.classList.remove("is-left");
+    btn.style.left = `${Math.round(rect.right - 28)}px`;
+    btn.style.top = `${Math.round(rect.top + (rect.height - 24) / 2)}px`;
     btn.hidden = false;
   };
 
@@ -1128,16 +1157,32 @@ export function initGlobalInputUndo() {
   globalInputUndoSync = () => {
     if (!activeInput || !activeInput.isConnected) { hideUndoBtn(); return; }
     if (activeInput.value !== initialValue) positionUndoBtn();
-    else btn.hidden = true;
+    else {
+      activeInput.classList.remove("has-undo-x", "has-undo-x-left");
+      btn.hidden = true;
+    }
+  };
+
+  globalInputUndoReset = (inp, newVal) => {
+    if (activeInput && (!inp || activeInput === inp)) {
+      initialValue = newVal;
+      if (activeInput.value === initialValue) {
+        activeInput.classList.remove("has-undo-x", "has-undo-x-left");
+        btn.hidden = true;
+      } else {
+        positionUndoBtn();
+      }
+    }
   };
 
   const triggerUndo = () => {
     const inp = activeInput, orig = initialValue;
-    hideUndoBtn();
-    if (!inp || !inp.isConnected) return;
+    if (!inp || !inp.isConnected) { hideUndoBtn(); return; }
     inp.value = orig;
+    inp.classList.remove("has-undo-x", "has-undo-x-left");
+    btn.hidden = true;
     inp.dispatchEvent(new Event("input", { bubbles: true }));
-    inp.blur();
+    try { inp.focus(); } catch (_) {}
   };
 
   btn.addEventListener("pointerdown", (e) => { if (e.cancelable) e.preventDefault(); e.stopPropagation(); triggerUndo(); });

@@ -1,7 +1,7 @@
-// Gestione articoli (catalogo) e scheda anagrafica completa a piena pagina (v. 1.91)
+// Gestione articoli (catalogo) e scheda anagrafica completa a piena pagina (v. 1.92)
 import { state } from "./state.js";
 import { ICONS, PROD_BRAND_MAX, PROD_CONFEZIONE_UNITS, PROD_NAME_MAX, PROD_SFUSO_UNITS, SVG_FILTER_CLEAR, TRASH_OFFICE } from "./data.js";
-import { $, buildPriceLookup, composeProductDescription, displayUnit, esc, eurosFromInput, extractProductFields, filterBySearch, fitStoreChipLabels, fmtQtyUnit, formatPackQtyValue, formatProductNetParts, formatTitleWithNetHtml, isLengthPackUnit, isPiecePackUnit, isVolumePackUnit, moneyPerUnit, norm, now, packQtyPlaceholderFor, packQtyValid, parsePackPieces, parseQty, productDisplayParts, productInStore, productSearchText, qtyValid, quantityStepValue, salesUnitForPackaging, storeChipHtml, storeHasColors, storesDescFor, uuid } from "./calculations.js";
+import { $, buildPriceLookup, composeProductDescription, computeListItemPricing, displayUnit, esc, eurosFromInput, extractProductFields, filterBySearch, fitSingleLineTitles, fitStoreChipLabels, fmtQtyUnit, formatPackQtyValue, formatProductNetParts, formatTitleWithNetHtml, isLengthPackUnit, isPiecePackUnit, isVolumePackUnit, moneyPerUnit, norm, now, packQtyPlaceholderFor, packQtyValid, parsePackPieces, parseQty, productDisplayParts, productInStore, productSearchText, qtyValid, quantityStepValue, salesUnitForPackaging, storeChipHtml, storeHasColors, storesDescFor, uuid } from "./calculations.js";
 import { activeItems, allCategoriesSorted, allProductsSorted, allStoresSorted, getAll, getOne, settings, txDone } from "./storage.js";
 import { attachSearchClear, bindSwipeDelete, closeModal, confirmDialog, customDropdown, forceUppercaseInput, goBack, modal, releaseModalKeyboard, selectAllOnFocus, setDropdownValue, setPage, showToast, singleFilterHtml, swipeWrap, updateHeader, updateSingleFilterUI, wireCustomDropdown, wireSingleFilter } from "./ui.js";
 import { createCategoryRecord } from "./categories.js";
@@ -19,12 +19,14 @@ export async function renderProducts() {
 }
 
 export async function renderProductsSection(host) {
-  const [products, cats, storesList, assoc, prices] = await Promise.all([
+  const [products, cats, storesList, assoc, prices, stg, listItems] = await Promise.all([
     allProductsSorted(),
     allCategoriesSorted(),
     allStoresSorted(),
     getAll("productStores"),
-    getAll("productPrices")
+    getAll("productPrices"),
+    settings(),
+    activeItems()
   ]);
 
   const cMap = Object.fromEntries(cats.map((c) => [c.id, c]));
@@ -43,17 +45,21 @@ export async function renderProductsSection(host) {
     .concat(cats.map((c) => ({ id: c.id, label: c.name })));
 
   host.innerHTML = `
-    <div class="section-toolbar">
-      <button type="button" class="btn btn-primary btn-grow" id="newProductBtn">${ICONS.plusCircle}<span>Nuovo articolo</span></button>
-      <button type="button" class="icon-btn-subtle${products.length ? "" : " dim"}" id="delAllProdsBtn" ${products.length ? "" : "disabled"} aria-label="Elimina articoli filtrati" title="Elimina articoli">${TRASH_OFFICE}</button>
+    <div class="catalog-sticky-bar">
+      <div class="section-toolbar">
+        <button type="button" class="btn btn-primary btn-grow" id="newProductBtn">${ICONS.plusCircle}<span>Nuovo articolo</span></button>
+        <button type="button" class="icon-btn-subtle${products.length ? "" : " dim"}" id="delAllProdsBtn" ${products.length ? "" : "disabled"} aria-label="Elimina articoli filtrati" title="Elimina articoli">${TRASH_OFFICE}</button>
+      </div>
+      <div class="search-wrap">
+        <input type="search" id="prodSearch" class="search-input" maxlength="25" placeholder="Cerca articolo o marca\u2026" autocomplete="off" value="${esc(state.productsView.q || "")}">
+      </div>
     </div>
-    <div class="filters-row">
-      ${singleFilterHtml({ id: "prodStoreFilter", allLabel: "Tutti i negozi", options: storeOpts, selectedValue: state.productsView.store, searchUppercase: true })}
-      ${singleFilterHtml({ id: "prodCatFilter", allLabel: "Tutti i reparti", options: catOpts, selectedValue: state.productsView.cat, searchUppercase: true })}
-      <button type="button" class="icon-btn-subtle" id="resetProdFiltersBtn" aria-label="Azzera filtri" title="Azzera filtri">${SVG_FILTER_CLEAR}</button>
-    </div>
-    <div class="search-wrap" style="margin-bottom:10px">
-      <input type="search" id="prodSearch" class="search-input" maxlength="25" placeholder="Cerca articolo o marca\u2026" autocomplete="off" value="${esc(state.productsView.q || "")}">
+    <div class="filters-box-stacked">
+      <div class="filters-stack-col">
+        ${singleFilterHtml({ id: "prodStoreFilter", allLabel: "Tutti i negozi", options: storeOpts, selectedValue: state.productsView.store, searchUppercase: true })}
+        ${singleFilterHtml({ id: "prodCatFilter", allLabel: "Tutti i reparti", options: catOpts, selectedValue: state.productsView.cat, searchUppercase: true })}
+      </div>
+      <button type="button" class="icon-btn-subtle filters-reset-btn" id="resetProdFiltersBtn" aria-label="Azzera filtri" title="Azzera filtri">${SVG_FILTER_CLEAR}</button>
     </div>
     <div class="list-stack" id="productsList"></div>
   `;
@@ -94,31 +100,49 @@ export async function renderProductsSection(host) {
       return;
     }
 
-    const activeStoreId = state.productsView.store !== "all" && state.productsView.store !== "__none__" ? state.productsView.store : null;
+    const filterStoreId = state.productsView.store;
+    const effectiveStoreId = filterStoreId === "__none__"
+      ? null
+      : (filterStoreId !== "all" ? filterStoreId : (stg.defaultStoreId || null));
 
     listEl.innerHTML = filtered.map((p) => {
       const dp = productDisplayParts(p);
       const cat = p.categoryId ? cMap[p.categoryId] : null;
-      const storeCount = assoc.filter((a) => a.productId === p.id).length;
-      const pr = activeStoreId ? priceLookup.get(`${p.id}|${activeStoreId}`) : null;
-      const metaParts = [];
-      if (dp.brand) metaParts.push(esc(dp.brand));
-      metaParts.push(cat ? esc(cat.name) : '<span class="it">Senza reparto</span>');
-      if (activeStoreId) {
-        metaParts.push(pr ? `<strong class="tnum">${esc(moneyPerUnit(pr.amountMinor, p))}</strong>` : '<span class="muted">N/D</span>');
-      } else if (storeCount > 0) {
-        metaParts.push(`<span class="tnum">${storeCount} ${storeCount === 1 ? "negozio" : "negozi"}</span>`);
+      const du = displayUnit(p);
+      const pr = effectiveStoreId ? priceLookup.get(`${p.id}|${effectiveStoreId}`) : null;
+      const listPriceText = pr ? moneyPerUnit(pr.amountMinor, p) : `N/D \u20AC/${du}`;
+
+      // Cerca eventuale prezzo scontato nella lista attiva per questo articolo/negozio
+      const matchingItems = listItems.filter((it) => it.productId === p.id && (!effectiveStoreId || it.storeId === effectiveStoreId));
+      const fallbackItems = matchingItems.length ? matchingItems : listItems.filter((it) => it.productId === p.id);
+      let promoUnitMinor = null;
+      for (const it of fallbackItems) {
+        const pricing = computeListItemPricing(it, priceLookup);
+        if (pricing.isPromo && pricing.effectiveUnitPriceMinor !== null) {
+          promoUnitMinor = pricing.effectiveUnitPriceMinor;
+          break;
+        }
       }
+
       return swipeWrap(`
-        <div class="list-row" data-prod-delete="${p.id}">
-          <button type="button" class="row-button" data-prod-open="${p.id}">
-            <div class="row-main-line">${dp.titleHtml}</div>
-            <div class="row-meta-line">${metaParts.join(' <span class="meta-sep">\u00B7</span> ')}</div>
+        <div class="list-row prod-card-row" data-prod-delete="${p.id}">
+          <button type="button" class="row-button prod-card-btn" data-prod-open="${p.id}">
+            <div class="prod-card-left">
+              <div class="row-main-line prod-row-title-1line">${dp.titleHtml}</div>
+              <div class="prod-row-brand brand-bold-blue">${dp.brand ? esc(dp.brand) : "&nbsp;"}</div>
+              <div class="prod-row-cat">${cat ? esc(cat.name) : '<span class="it">Senza reparto</span>'}</div>
+            </div>
+            <div class="prod-card-right">
+              <div class="prod-right-unit${dp.isSfuso ? " sfuso-unit-orange" : ""}">${esc(du)}</div>
+              <div class="prod-right-price tnum${pr ? "" : " is-nd"}">${esc(listPriceText)}</div>
+              <div class="prod-right-promo">${promoUnitMinor !== null ? `<span class="promo-price-badge tnum">${esc(moneyPerUnit(promoUnitMinor, p))}</span>` : "&nbsp;"}</div>
+            </div>
           </button>
-          <span class="row-right-unit">${esc(displayUnit(p))}</span>
         </div>
       `, "swipe-compact");
     }).join("");
+
+    fitSingleLineTitles(listEl);
 
     listEl.querySelectorAll("[data-prod-open]").forEach((btn) => {
       btn.addEventListener("click", () => openProductForm(btn.dataset.prodOpen, "catalog"));
@@ -177,8 +201,12 @@ export async function renderProductsSection(host) {
   delAllBtn?.addEventListener("click", async () => {
     const targets = getFiltered();
     if (!targets.length) return;
+    const isFiltered = state.productsView.store !== "all" || state.productsView.cat !== "all" || !!(state.productsView.q || "").trim();
+    const dlgTitle = isFiltered
+      ? `Elimina ${targets.length} ${targets.length === 1 ? "articolo filtrato" : "articoli filtrati"}`
+      : `Elimina tutti i ${targets.length} articoli`;
     const yes = await confirmDialog(
-      `Elimina ${targets.length} ${targets.length === 1 ? "articolo" : "articoli"}`,
+      dlgTitle,
       "Gli articoli selezionati verranno rimossi definitivamente dal catalogo e dalla lista attiva. Gli scontrini archiviati resteranno congelati.",
       "Elimina",
       { cancelFirst: true }
@@ -343,7 +371,7 @@ export async function renderProductForm() {
             <span class="label-hint">max ${PROD_BRAND_MAX} · facoltativa</span>
           </div>
           <div class="brand-ac-wrap">
-            <input id="prodBrand" type="text" maxlength="${PROD_BRAND_MAX}" placeholder="Es. BARILLA" value="${esc(initFields.brand)}" autocomplete="off" autocapitalize="characters">
+            <input id="prodBrand" type="text" maxlength="${PROD_BRAND_MAX}" value="${esc(initFields.brand)}" autocomplete="off" autocapitalize="characters">
           </div>
         </div>
         <div class="field" style="margin-bottom:0">
@@ -364,17 +392,20 @@ export async function renderProductForm() {
 
         <div id="packConfezioneBox" class="${initialPackaging === "sfuso" ? "hidden" : ""}" style="margin-top:12px">
           <div class="field">
-            <label for="prodPackQty">Contenuto netto <span class="req-star" id="reqPackQty">*</span></label>
-            <div class="qty-unit-row">
-              <input id="prodPackQty" type="text" inputmode="${isPiecePackUnit(initialPackUnit) ? "numeric" : "decimal"}" placeholder="${esc(packQtyPlaceholderFor(initialPackUnit))}" value="${esc(initialPackaging === "confezione" ? initFields.packQtyStr : "")}" autocomplete="off">
-              <select id="prodConfUnitSelect" class="unit-select" aria-label="Unit\xE0 contenuto">
-                ${PROD_CONFEZIONE_UNITS.map((u) => `<option value="${u}"${u === initialPackUnit ? " selected" : ""}>${u}</option>`).join("")}
-              </select>
+            <label>Unit\xE0 di misura</label>
+            <div class="unit-btn-grid" id="prodConfUnitRow">
+              ${PROD_CONFEZIONE_UNITS.map((u) => `<button type="button" class="filter-chip unit-btn${initialPackUnit === u ? " active" : ""}" data-conf-unit="${u}">${u}</button>`).join("")}
             </div>
           </div>
-          <div class="field${isPiecePackUnit(initialPackUnit) ? " hidden" : ""}" id="packPiecesField" style="margin-bottom:0">
-            <label for="prodPackPieces">N. pezzi nella confezione <span class="label-hint">(facoltativo, es. 6 bottiglie)</span></label>
-            <input id="prodPackPieces" type="number" inputmode="numeric" min="0" max="1000" placeholder="Es. 6" value="${esc(initFields.packPiecesStr || "")}" autocomplete="off">
+          <div class="pack-inputs-2col">
+            <div class="field" style="margin-bottom:0">
+              <label for="prodPackQty">Contenuto netto <span class="req-star" id="reqPackQty">*</span></label>
+              <input id="prodPackQty" type="text" inputmode="${isPiecePackUnit(initialPackUnit) ? "numeric" : "decimal"}" placeholder="${esc(packQtyPlaceholderFor(initialPackUnit))}" value="${esc(initialPackaging === "confezione" ? initFields.packQtyStr : "")}" autocomplete="off">
+            </div>
+            <div class="field${isPiecePackUnit(initialPackUnit) ? " hidden" : ""}" id="packPiecesField" style="margin-bottom:0">
+              <label for="prodPackPieces">N. pezzi <span class="label-hint">(fac.)</span></label>
+              <input id="prodPackPieces" type="number" inputmode="numeric" min="0" max="1000" placeholder="Es. 6" value="${esc(initFields.packPiecesStr || "")}" autocomplete="off">
+            </div>
           </div>
         </div>
 
@@ -397,14 +428,17 @@ export async function renderProductForm() {
           ${storesList.map((s) => {
             const checked = initSelectedStores.has(s.id);
             const prVal = initPricesMap.has(s.id) ? fmtPrice(initPricesMap.get(s.id)) : "";
-            return `<div class="store-price-row${checked ? " is-active" : ""}">
+            return `<div class="store-price-row store-price-row-2line${checked ? " is-active" : ""}">
               <label class="store-price-check">
                 <input type="checkbox" data-store-check="${s.id}"${checked ? " checked" : ""}>
                 <span class="store-price-name">${storeChipHtml(s, { defaultBold: true })}</span>
               </label>
               <div class="store-price-input-wrap${checked ? "" : " hidden"}" id="priceField-${s.id}">
-                <input type="text" inputmode="decimal" class="price-input tnum" id="price-${s.id}" placeholder="0,00" value="${esc(prVal)}" autocomplete="off">
-                <span class="store-price-unit">\u20AC/${esc(displayUnit(initialSalesUnit, initialPackaging))}</span>
+                <span class="store-price-lbl">Prezzo listino</span>
+                <div class="store-price-input-group">
+                  <input type="text" inputmode="decimal" class="price-input tnum" id="price-${s.id}" placeholder="0,00" value="${esc(prVal)}" autocomplete="off">
+                  <span class="store-price-unit${initialPackaging === "sfuso" ? " sfuso-unit-orange" : ""}">\u20AC/${esc(displayUnit(initialSalesUnit, initialPackaging))}</span>
+                </div>
               </div>
             </div>`;
           }).join("")}
@@ -462,7 +496,7 @@ export async function renderProductForm() {
   const packUnitInp = $("#prodPackUnit");
   const packQtyInp = $("#prodPackQty");
   const packPiecesInp = $("#prodPackPieces");
-  const confUnitSel = $("#prodConfUnitSelect");
+  const confUnitRow = $("#prodConfUnitRow");
   const confBox = $("#packConfezioneBox");
   const sfusoBox = $("#packSfusoBox");
   const piecesField = $("#packPiecesField");
@@ -475,6 +509,10 @@ export async function renderProductForm() {
   let lastConfPieces = initialPackaging === "confezione" ? initFields.packPiecesStr : "";
 
   forceUppercaseInput(brandInp);
+  selectAllOnFocus(itemNameInp);
+  selectAllOnFocus(brandInp);
+  selectAllOnFocus(packQtyInp);
+  selectAllOnFocus(packPiecesInp);
 
   // Brand ghost autocomplete
   let currentSuggestion = "";
@@ -563,8 +601,15 @@ export async function renderProductForm() {
     const pu = packUnitInp.value;
     const su = salesUnitForPackaging(pack, pu);
     const du = displayUnit(su, pack);
-    document.querySelectorAll(".store-price-unit").forEach((el) => { el.textContent = `\u20AC/${du}`; });
-    document.querySelectorAll(".new-prod-qty-unit").forEach((el) => { el.textContent = du; });
+    const isSf = pack === "sfuso";
+    document.querySelectorAll(".store-price-unit").forEach((el) => {
+      el.textContent = `\u20AC/${du}`;
+      el.classList.toggle("sfuso-unit-orange", isSf);
+    });
+    document.querySelectorAll(".new-prod-qty-unit").forEach((el) => {
+      el.textContent = du;
+      el.classList.toggle("sfuso-unit-orange", isSf);
+    });
     if (storesDescEl) storesDescEl.textContent = storesDescFor(pack, pu);
     const addQ = $("#addNewProdQty");
     if (addQ) {
@@ -573,10 +618,16 @@ export async function renderProductForm() {
     }
   };
 
+  const syncConfUnitButtons = (unitVal) => {
+    confUnitRow?.querySelectorAll("[data-conf-unit]").forEach((b) => {
+      b.classList.toggle("active", b.dataset.confUnit === unitVal);
+    });
+  };
+
   const applyPackaging = (packVal) => {
     const prevPack = packInp.value;
     if (prevPack === "confezione") {
-      lastConfUnit = confUnitSel.value;
+      lastConfUnit = packUnitInp.value;
       lastConfQty = packQtyInp.value;
       lastConfPieces = packPiecesInp.value;
     }
@@ -598,7 +649,7 @@ export async function renderProductForm() {
       $("#prodSfusoUnitRow").querySelectorAll("[data-sfuso-unit]").forEach((b) => b.classList.toggle("active", b.dataset.sfusoUnit === sfUnit));
     } else {
       packUnitInp.value = lastConfUnit || "g";
-      confUnitSel.value = packUnitInp.value;
+      syncConfUnitButtons(packUnitInp.value);
       packQtyInp.value = lastConfQty;
       packPiecesInp.value = lastConfPieces;
       piecesField.classList.toggle("hidden", isPiecePackUnit(packUnitInp.value));
@@ -613,14 +664,18 @@ export async function renderProductForm() {
     btn.addEventListener("click", () => applyPackaging(btn.dataset.packVal));
   });
 
-  confUnitSel.addEventListener("change", () => {
-    packUnitInp.value = confUnitSel.value;
-    lastConfUnit = confUnitSel.value;
-    piecesField.classList.toggle("hidden", isPiecePackUnit(confUnitSel.value));
-    packQtyInp.placeholder = packQtyPlaceholderFor(confUnitSel.value);
-    packQtyInp.inputMode = isPiecePackUnit(confUnitSel.value) ? "numeric" : "decimal";
-    syncUnitLabels();
-    syncPreview();
+  confUnitRow?.querySelectorAll("[data-conf-unit]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const u = btn.dataset.confUnit;
+      packUnitInp.value = u;
+      lastConfUnit = u;
+      syncConfUnitButtons(u);
+      piecesField.classList.toggle("hidden", isPiecePackUnit(u));
+      packQtyInp.placeholder = packQtyPlaceholderFor(u);
+      packQtyInp.inputMode = isPiecePackUnit(u) ? "numeric" : "decimal";
+      syncUnitLabels();
+      syncPreview();
+    });
   });
 
   $("#prodSfusoUnitRow").querySelectorAll("[data-sfuso-unit]").forEach((btn) => {
@@ -676,10 +731,20 @@ export async function renderProductForm() {
   // Store price checkboxes & inputs
   document.querySelectorAll("[data-store-check]").forEach((cb) => {
     cb.addEventListener("change", () => {
+      const sid = cb.dataset.storeCheck;
       const row = cb.closest(".store-price-row");
-      const wrap = $("#priceField-" + cb.dataset.storeCheck);
+      const wrap = $("#priceField-" + sid);
       row?.classList.toggle("is-active", cb.checked);
       wrap?.classList.toggle("hidden", !cb.checked);
+      if (cb.checked) {
+        const prInp = $("#price-" + sid);
+        if (prInp) {
+          requestAnimationFrame(() => {
+            prInp.focus();
+            try { prInp.select(); } catch (_) {}
+          });
+        }
+      }
     });
   });
   document.querySelectorAll(".price-input").forEach((inp) => {
@@ -735,33 +800,34 @@ export async function renderProductForm() {
 }
 
 function openInlineCategoryCreator(existingPending, onCreated) {
+  const submit = async () => {
+    const name = ($("#newCatName")?.value || "").trim().toLocaleUpperCase("it");
+    if (!name) { showToast("Inserisci il nome del reparto."); return; }
+    if (name.length > 25) { showToast("Massimo 25 caratteri."); return; }
+    const n = norm(name);
+    if ((await getAll("categories")).some((c) => c.nameNormalized === n) || existingPending.some((c) => c.nameNormalized === n)) {
+      showToast("Reparto gi\xE0 presente.");
+      return;
+    }
+    const pendingCat = { id: `__pending_cat__:${uuid()}`, name, nameNormalized: n, isPending: true };
+    closeModal(false);
+    onCreated(pendingCat);
+  };
   modal(
     "Nuovo reparto",
-    `<div class="field"><label for="newCatName">Nome reparto <span class="label-hint">(max 25)</span></label><input id="newCatName" type="text" maxlength="25" enterkeyhint="done" placeholder="Es. ORTOFRUTTA" autocapitalize="characters"></div>`,
+    `<div class="field" style="margin-bottom:0"><label for="newCatName">Nome reparto <span class="label-hint">(max 25)</span></label><input id="newCatName" type="text" maxlength="25" enterkeyhint="done" placeholder="Es. FRUTTA" autocapitalize="characters"></div>`,
     [
-      { label: "Annulla", class: "btn-plain", action: () => closeModal(false) },
-      {
-        label: "Aggiungi",
-        class: "btn-primary",
-        action: async () => {
-          const name = ($("#newCatName")?.value || "").trim().toLocaleUpperCase("it");
-          if (!name) { showToast("Inserisci il nome del reparto."); return; }
-          if (name.length > 25) { showToast("Massimo 25 caratteri."); return; }
-          const n = norm(name);
-          if ((await getAll("categories")).some((c) => c.nameNormalized === n) || existingPending.some((c) => c.nameNormalized === n)) {
-            showToast("Reparto gi\xE0 presente.");
-            return;
-          }
-          const pendingCat = { id: `__pending_cat__:${uuid()}`, name, nameNormalized: n, isPending: true };
-          closeModal(false);
-          onCreated(pendingCat);
-        }
-      }
+      { label: "Chiudi", class: "btn-plain", action: () => closeModal(false) },
+      { label: "Crea reparto", class: "btn-primary", action: submit }
     ],
-    { sheet: true, closeButton: true, backdropClose: false }
+    { alignTop: true, blueHeader: true, closeButton: true, backdropClose: false }
   );
   const inp = $("#newCatName");
   forceUppercaseInput(inp);
+  if (inp) inp.dataset.undoInitial = "";
+  inp?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.keyCode === 13) { e.preventDefault(); submit(); }
+  });
   setTimeout(() => inp?.focus(), 60);
 }
 

@@ -61,6 +61,23 @@ export function fitStoreChipLabels(root = document) {
   });
 }
 
+export function fitSingleLineTitles(root = document) {
+  if (!root) return;
+  const targets = root.querySelectorAll(".prod-row-title-1line, .list-page-title");
+  targets.forEach((el) => {
+    if (!el.offsetParent && getComputedStyle(el).display === "none") return;
+    el.style.fontSize = "";
+    const isListTitle = el.classList.contains("list-page-title");
+    const minSize = isListTitle ? 12.5 : 10.5;
+    let fs = parseFloat(getComputedStyle(el).fontSize) || (isListTitle ? 19 : 14);
+    el.style.fontSize = fs + "px";
+    while (el.scrollWidth > el.clientWidth + 1 && fs > minSize) {
+      fs -= 0.5;
+      el.style.fontSize = fs + "px";
+    }
+  });
+}
+
 export const uuid = () => crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2);
 
 export const now = () => (/* @__PURE__ */ new Date()).toISOString();

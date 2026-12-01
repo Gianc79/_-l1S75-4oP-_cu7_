@@ -1,9 +1,9 @@
-// Gestione negozi, configurazione colori, negozio predefinito e percorso reparti (v. 1.91)
+// Gestione negozi, configurazione colori, negozio predefinito e percorso reparti (v. 1.92)
 import { state } from "./state.js";
 import { HEX_CHROMATIC_ROWS, HEX_GRAY_ROWS, ICONS, TRASH_OFFICE } from "./data.js";
-import { $, autoTextColor, esc, norm, normHex6, now, storeChipHtml, storeHasColors, uuid } from "./calculations.js";
+import { $, autoTextColor, esc, filterBySearch, norm, normHex6, now, storeChipHtml, storeHasColors, uuid } from "./calculations.js";
 import { allCategoriesSorted, allStoresSorted, getAll, getOne, putOne, setDefaultStore, settings, txDone } from "./storage.js";
-import { bindSwipeDelete, closeModal, confirmDialog, customDropdown, forceUppercaseInput, goBack, modal, releaseModalKeyboard, selectAllOnFocus, setPage, showToast, showUndoToast, swipeWrap, updateHeader, wireCustomDropdown } from "./ui.js";
+import { attachSearchClear, bindSwipeDelete, closeModal, confirmDialog, customDropdown, forceUppercaseInput, goBack, modal, releaseModalKeyboard, resetGlobalInputUndoBaseline, selectAllOnFocus, setPage, showToast, showUndoToast, swipeWrap, updateHeader, wireCustomDropdown } from "./ui.js";
 import { openNewCategoryWindow } from "./categories.js";
 import { countArchivedReceiptsForStore, deleteStaleTombstonesInTx, findOrphanStoreMatch, prepareFrozenReceiptsForStoreDelete, promptArchiveRelink, unifyOrphanStoreIdsInTx } from "./archive.js";
 import { renderCatalog } from "./catalog.js";
@@ -27,89 +27,119 @@ export async function renderStoresSection(host) {
   const cnt = (id) => routes.filter((r) => r.storeId === id).length;
 
   host.innerHTML = `
-    <div class="section-toolbar">
-      <button type="button" class="btn btn-primary btn-grow" id="newStoreBtn">${ICONS.plusCircle}<span>Nuovo negozio</span></button>
-      <button type="button" class="icon-btn-subtle${ss.length ? "" : " dim"}" id="delAllStoresBtn" ${ss.length ? "" : "disabled"} aria-label="Elimina tutti i negozi" title="Elimina tutti i negozi">${TRASH_OFFICE}</button>
+    <div class="catalog-sticky-bar">
+      <div class="section-toolbar">
+        <button type="button" class="btn btn-primary btn-grow" id="newStoreBtn">${ICONS.plusCircle}<span>Nuovo negozio</span></button>
+        <button type="button" class="icon-btn-subtle${ss.length ? "" : " dim"}" id="delAllStoresBtn" ${ss.length ? "" : "disabled"} aria-label="Elimina negozi filtrati" title="Elimina negozi">${TRASH_OFFICE}</button>
+      </div>
+      <div class="search-wrap">
+        <input type="search" class="search-input" id="storesSearch" maxlength="20" placeholder="Cerca negozio\u2026" aria-label="Cerca negozio" autocomplete="off" autocapitalize="characters">
+      </div>
     </div>
-    <div class="list-stack" id="storesListContainer">
-      ${ss.length ? ss.map((x) => {
-        const n = cnt(x.id);
-        const isDef = x.id === stg.defaultStoreId;
-        const metaTxt = `${n} ${n === 1 ? "reparto nel percorso" : "reparti nel percorso"}${isDef ? " \u00B7 Predefinito" : ""}`;
-        return swipeWrap(`
-          <div class="list-row store-card-row${isDef ? " is-default" : ""}" data-delete-store="${x.id}">
-            <button type="button" class="row-button" data-open-store="${x.id}">
-              <div class="row-main-line">${storeChipHtml(x, { defaultBold: true })}</div>
-              <div class="row-meta-line">${esc(metaTxt)}</div>
-            </button>
-            <button type="button" class="store-star-btn${isDef ? " is-active" : ""}" data-set-default="${x.id}" aria-label="${isDef ? "Negozio predefinito attivo" : `Imposta ${esc(x.name)} come predefinito`}" title="${isDef ? "Predefinito" : "Imposta come predefinito"}">
-              ${isDef ? ICONS.starFilled : ICONS.star}
-            </button>
-          </div>
-        `, "swipe-compact");
-      }).join("") : `
-        <div class="empty">
-          <strong>Nessun negozio configurato.</strong><br>
-          Crea i tuoi punti vendita per personalizzarne colori e percorso tra i reparti.
-        </div>
-      `}
-    </div>
+    <div class="list-stack" id="storesListContainer"></div>
   `;
+
+  const container = $("#storesListContainer");
+  const searchInp = $("#storesSearch");
+  const delAllBtn = $("#delAllStoresBtn");
+  forceUppercaseInput(searchInp);
+
+  const filteredStores = () => filterBySearch(ss, state.storesSearchQuery, (s) => s.name);
+
+  const paint = () => {
+    if (searchInp.value.length > 20) searchInp.value = searchInp.value.slice(0, 20);
+    state.storesSearchQuery = searchInp.value;
+    const filtered = filteredStores();
+    if (delAllBtn) {
+      delAllBtn.disabled = !filtered.length;
+      delAllBtn.classList.toggle("dim", !filtered.length);
+    }
+    container.innerHTML = filtered.length ? filtered.map((x) => {
+      const n = cnt(x.id);
+      const isDef = x.id === stg.defaultStoreId;
+      const metaTxt = `${n} ${n === 1 ? "reparto" : "reparti"}${isDef ? " \u00B7 Predefinito" : ""}`;
+      return swipeWrap(`
+        <div class="list-row store-card-row${isDef ? " is-default" : ""}" data-delete-store="${x.id}">
+          <button type="button" class="row-button" data-open-store="${x.id}">
+            <div class="row-main-line">${storeChipHtml(x, { defaultBold: true })}</div>
+            <div class="row-meta-line tnum">${esc(metaTxt)}</div>
+          </button>
+          <button type="button" class="store-star-btn${isDef ? " is-active" : ""}" data-set-default="${x.id}" aria-label="${isDef ? "Negozio predefinito attivo" : `Imposta ${esc(x.name)} come predefinito`}" title="${isDef ? "Predefinito" : "Imposta come predefinito"}">
+            ${isDef ? ICONS.starFilled : ICONS.star}
+          </button>
+        </div>
+      `, "swipe-compact");
+    }).join("") : `
+      <div class="empty">
+        ${ss.length ? "Nessun negozio trovato." : "<strong>Nessun negozio configurato.</strong><br>Crea i tuoi punti vendita per personalizzarne colori e percorso tra i reparti."}
+      </div>
+    `;
+
+    container.querySelectorAll("[data-open-store]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.manageStoreId = btn.dataset.openStore;
+        setPage("storeDetail");
+      });
+    });
+
+    container.querySelectorAll("[data-set-default]").forEach((btn) => {
+      btn.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        const id = btn.dataset.setDefault;
+        const cur = await settings();
+        await setDefaultStore(cur.defaultStoreId === id ? null : id);
+        await renderStoresSection(host);
+      });
+    });
+
+    bindSwipeDelete(container, "[data-delete-store]", async (row) => {
+      const storeId = row.dataset.deleteStore;
+      const [stObj, archivedCount] = await Promise.all([
+        getOne("stores", storeId),
+        countArchivedReceiptsForStore(storeId)
+      ]);
+      if (!stObj) return false;
+      const archNote = archivedCount > 0
+        ? `<br>Presente in <strong>${archivedCount} ${archivedCount === 1 ? "spesa archiviata" : "spese archiviate"}</strong>, che rester${archivedCount === 1 ? "\xE0" : "anno"} conservat${archivedCount === 1 ? "a" : "e"}.`
+        : "";
+      const yes = await confirmDialog(
+        "Elimina negozio",
+        `Il negozio \u201C${esc(stObj.name)}\u201D verr\xE0 rimosso definitivamente.<br>Reparti ed articoli resteranno disponibili nel catalogo.${archNote}`,
+        "Elimina",
+        { cancelFirst: true }
+      );
+      if (!yes) return false;
+      await performDeleteStores([stObj]);
+      await renderCatalog();
+      showToast("Negozio eliminato");
+    });
+  };
+
+  searchInp.value = String(state.storesSearchQuery || "").toLocaleUpperCase("it").slice(0, 20);
+  searchInp.addEventListener("input", paint);
+  attachSearchClear(searchInp, paint);
+  paint();
 
   $("#newStoreBtn")?.addEventListener("click", () => openStoreForm());
 
-  const container = $("#storesListContainer");
-  container?.querySelectorAll("[data-open-store]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      state.manageStoreId = btn.dataset.openStore;
-      setPage("storeDetail");
-    });
-  });
-
-  container?.querySelectorAll("[data-set-default]").forEach((btn) => {
-    btn.addEventListener("click", async (e) => {
-      e.stopPropagation();
-      const id = btn.dataset.setDefault;
-      const cur = await settings();
-      await setDefaultStore(cur.defaultStoreId === id ? null : id);
-      await renderStoresSection(host);
-    });
-  });
-
-  bindSwipeDelete(container, "[data-delete-store]", async (row) => {
-    const storeId = row.dataset.deleteStore;
-    const [stObj, archivedCount] = await Promise.all([
-      getOne("stores", storeId),
-      countArchivedReceiptsForStore(storeId)
-    ]);
-    if (!stObj) return false;
-    const archNote = archivedCount > 0
-      ? `<br>Presente in <strong>${archivedCount} ${archivedCount === 1 ? "spesa archiviata" : "spese archiviate"}</strong>, che rester${archivedCount === 1 ? "\xE0" : "anno"} conservat${archivedCount === 1 ? "a" : "e"}.`
-      : "";
+  delAllBtn?.addEventListener("click", async () => {
+    const targets = filteredStores();
+    if (!targets.length) return;
+    const isFiltered = !!String(state.storesSearchQuery || "").trim();
+    const dlgTitle = isFiltered
+      ? `Elimina ${targets.length} ${targets.length === 1 ? "negozio filtrato" : "negozi filtrati"}`
+      : "Elimina tutti i negozi";
     const yes = await confirmDialog(
-      "Elimina negozio",
-      `Il negozio \u201C${esc(stObj.name)}\u201D verr\xE0 rimosso definitivamente.<br>Reparti ed articoli resteranno disponibili nel catalogo.${archNote}`,
-      "Elimina",
-      { cancelFirst: true }
-    );
-    if (!yes) return false;
-    await performDeleteStores([stObj]);
-    await renderCatalog();
-    showToast("Negozio eliminato");
-  });
-
-  $("#delAllStoresBtn")?.addEventListener("click", async () => {
-    if (!ss.length) return;
-    const yes = await confirmDialog(
-      "Elimina tutti i negozi",
-      "Tutti i negozi verranno rimossi definitivamente.<br>Reparti, articoli e spese archiviate resteranno conservati.",
-      "Elimina tutti",
+      dlgTitle,
+      "I negozi selezionati verranno rimossi definitivamente.<br>Reparti, articoli e spese archiviate resteranno conservati.",
+      isFiltered ? "Elimina" : "Elimina tutti",
       { cancelFirst: true }
     );
     if (!yes) return;
-    await performDeleteStores(ss);
+    await performDeleteStores(targets);
+    state.storesSearchQuery = "";
     await renderCatalog();
-    showToast("Negozi eliminati");
+    showToast(targets.length === 1 ? "Negozio eliminato" : "Negozi eliminati");
   });
 }
 
@@ -231,43 +261,40 @@ export function openStoreForm() {
     return { store, relinked };
   };
 
+  const submitStore = async () => {
+    const name = await check();
+    if (!name) return;
+    const { store, relinked } = await create(name);
+    closeModal(false);
+    state.manageStoreId = store.id;
+    setPage("storeDetail");
+    showToast(relinked ? "Negozio aggiunto e ricollegato allo storico" : "Negozio aggiunto");
+  };
+
   modal(
     "Nuovo negozio",
-    `<div class="field">
+    `<div class="field" style="margin-bottom:0">
       <div class="label-row">
         <label for="storeName">Nome <span class="label-hint">(max 20 caratteri)</span></label>
         <span class="field-status" id="storeNameStatus" aria-live="polite"></span>
       </div>
-      <input id="storeName" type="text" maxlength="20" enterkeyhint="done" placeholder="Es. ESSELUNGA MILANO" autocomplete="off" autocapitalize="characters">
-      <p class="field-tip">Se usi pi\xF9 punti vendita della stessa catena, aggiungi la localit\xE0 per distinguerli.</p>
+      <input id="storeName" type="text" maxlength="20" enterkeyhint="done" autocomplete="off" autocapitalize="characters">
     </div>`,
     [
       { label: "Annulla", class: "btn-plain", action: () => closeModal(false) },
-      {
-        label: "Configura percorso",
-        class: "btn-primary",
-        action: async () => {
-          const name = await check();
-          if (!name) return;
-          const { store, relinked } = await create(name);
-          closeModal(false);
-          state.manageStoreId = store.id;
-          setPage("storeDetail");
-          showToast(relinked ? "Negozio aggiunto e ricollegato allo storico" : "Negozio aggiunto");
-        }
-      }
+      { label: "Configura percorso", class: "btn-primary", action: submitStore }
     ],
-    { sheet: true, closeButton: true, backdropClose: false }
+    { alignTop: true, blueHeader: true, closeButton: true, backdropClose: false }
   );
 
   const inp = $("#storeName");
   forceUppercaseInput(inp);
+  if (inp) inp.dataset.undoInitial = "";
   inp?.addEventListener("input", () => setStatus(""));
   inp?.addEventListener("keydown", (e) => {
     if (e.key === "Enter" || e.keyCode === 13) {
       e.preventDefault();
-      inp.blur();
-      releaseModalKeyboard();
+      submitStore();
     }
   });
   setTimeout(() => inp?.focus(), 60);
@@ -493,7 +520,7 @@ function openStoreColorModal(s, previewText, onSaved) {
         onSaved?.();
       }
     }
-  ], { sheet: true, stickyFooter: true, closeButton: true, backdropClose: true });
+  ], { sheet: true, blueHeader: true, stickyFooter: true, closeButton: true, backdropClose: false });
 
   const sampleEl = $("#cpPreviewSample"), metaEl = $("#cpPreviewMeta");
   const bgDot = $("#cpTabBgDot"), textDot = $("#cpTabTextDot");
@@ -589,7 +616,7 @@ export async function openCopyRoute(storeId, onDone) {
           const allRoutes = await getAll("storeCategoryRoutes");
           const chosen = allRoutes.filter((r) => r.storeId === source).sort((a, b) => a.position - b.position);
           if (allRoutes.some((r) => r.storeId === storeId)) {
-            const yes = await confirmDialog("Sostituisci percorso", "La configurazione attuale verr\xE0 sostituita. Continuare?", "Continua", { overlay: true, cancelFirst: true, confirmClass: "btn-primary" });
+            const yes = await confirmDialog("Sostituisci percorso", "La configurazione attuale verr\xE0 sostituita. Continuare?", "Continua", { overlay: true, cancelFirst: true, confirmClass: "btn-primary", blueHeader: true });
             if (!yes) return;
           }
           const prevRoutes = allRoutes.filter((r) => r.storeId === storeId).map((r) => ({ ...r }));
@@ -610,7 +637,7 @@ export async function openCopyRoute(storeId, onDone) {
         }
       }
     ],
-    { sheet: true, closeButton: true, backdropClose: true }
+    { alignTop: true, allowOverflow: true, blueHeader: true, closeButton: true, backdropClose: false }
   );
   wireCustomDropdown("copyRouteStore");
 }
@@ -644,11 +671,11 @@ export async function renderStoreDetail(storeId) {
     <div class="subpage-layout">
       <section class="card form-card">
         <div class="field">
-          <label for="storeNameInput">Nome negozio <span class="label-hint">(max 20)</span></label>
-          <div class="store-name-row">
-            <input id="storeNameInput" type="text" maxlength="20" enterkeyhint="done" value="${esc(s.name)}" autocomplete="off" autocapitalize="characters">
-            <button type="button" class="btn btn-secondary btn-icon-label" id="storeColorBtn" aria-label="Colori negozio">${ICONS.palette}<span>Colori</span></button>
+          <div class="label-row">
+            <label for="storeNameInput">Nome <span class="label-hint">(max 20)</span></label>
+            <button type="button" class="btn btn-secondary btn-small btn-icon-label" id="storeColorBtn" aria-label="Colori negozio">${ICONS.palette}<span>Colori</span></button>
           </div>
+          <input id="storeNameInput" class="store-name-full-input" type="text" maxlength="20" enterkeyhint="done" value="${esc(s.name)}" autocomplete="off" autocapitalize="characters">
         </div>
         <label class="switch-row">
           <div>
@@ -665,6 +692,8 @@ export async function renderStoreDetail(storeId) {
 
   const nameIn = $("#storeNameInput");
   forceUppercaseInput(nameIn);
+  selectAllOnFocus(nameIn);
+  nameIn.dataset.undoInitial = s.name;
 
   const syncNamePreview = () => {
     const hasColors = storeHasColors(s);
@@ -701,12 +730,14 @@ export async function renderStoreDetail(storeId) {
     if (err) {
       showToast(err);
       nameIn.value = s.name;
+      resetGlobalInputUndoBaseline(nameIn, s.name);
       return;
     }
     s.name = name;
     s.nameNormalized = norm(name);
     s.updatedAt = now();
     await putOne("stores", s);
+    resetGlobalInputUndoBaseline(nameIn, s.name);
     updateHeader(s.name, "Configurazione negozio");
     showToast("Nome aggiornato");
   };
@@ -714,7 +745,7 @@ export async function renderStoreDetail(storeId) {
   nameIn.addEventListener("blur", saveStoreName);
   nameIn.addEventListener("keydown", async (e) => {
     if (e.key === "Enter" || e.keyCode === 13) { e.preventDefault(); await saveStoreName(); nameIn.blur(); }
-    else if (e.key === "Escape") { e.preventDefault(); nameIn.value = s.name; nameIn.blur(); }
+    else if (e.key === "Escape") { e.preventDefault(); nameIn.value = s.name; resetGlobalInputUndoBaseline(nameIn, s.name); nameIn.blur(); }
   });
 
   $("#storeColorBtn")?.addEventListener("click", () => {

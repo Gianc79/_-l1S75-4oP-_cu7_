@@ -1,8 +1,8 @@
 // Picker unificato riutilizzabile per selezionare o creare articoli (Lista, Sostituzione, Reparto)
 import { ICONS } from "./data.js";
-import { $, buildPriceLookup, displayUnit, esc, filterBySearch, moneyPerUnit, productDisplayParts, productInStore, productSearchText, storeChipHtml, storeHasColors } from "./calculations.js";
+import { $, buildPriceLookup, displayUnit, esc, filterBySearch, fitSingleLineTitles, moneyPerUnit, productDisplayParts, productInStore, productSearchText, storeChipHtml, storeHasColors } from "./calculations.js";
 import { allCategoriesSorted, allProductsSorted, allStoresSorted, getAll } from "./storage.js";
-import { attachSearchClear, closeModal, modal, singleFilterHtml, wireSingleFilter } from "./ui.js";
+import { attachSearchClear, closeModal, modal, singleFilterHtml, updateSingleFilterUI, wireSingleFilter } from "./ui.js";
 
 export async function openProductPickerModal(opts = {}) {
   const {
@@ -43,7 +43,7 @@ export async function openProductPickerModal(opts = {}) {
     .concat(cats.map((c) => ({ id: c.id, label: c.name })));
 
   const filtersHtml = (showStoreFilter || showCategoryFilter)
-    ? `<div class="picker-filters${showStoreFilter && showCategoryFilter ? " is-two" : ""}">
+    ? `<div class="picker-filters">
         ${showStoreFilter ? singleFilterHtml({ id: "pickerStoreFilter", allLabel: "Tutti i negozi", options: storeOpts, selectedValue: selectedStore, searchUppercase: true }) : ""}
         ${showCategoryFilter ? singleFilterHtml({ id: "pickerCatFilter", allLabel: "Tutti i reparti", options: catOpts, selectedValue: selectedCat, searchUppercase: true }) : ""}
       </div>`
@@ -61,10 +61,11 @@ export async function openProductPickerModal(opts = {}) {
   </div>`;
 
   modal(title, body, [], {
-    sheet: true,
+    alignTop: true,
+    blueHeader: true,
     stickyFooter: true,
     closeButton: true,
-    backdropClose: true,
+    backdropClose: false,
     onClose
   });
 
@@ -105,20 +106,21 @@ export async function openProductPickerModal(opts = {}) {
       const pr = selectedStore !== "all" && selectedStore !== "__none__"
         ? priceLookup.get(`${p.id}|${selectedStore}`)
         : null;
-      const metaParts = [];
-      if (dp.brand) metaParts.push(esc(dp.brand));
-      metaParts.push(cat ? esc(cat.name) : '<span class="it">Senza reparto</span>');
-      if (pr) metaParts.push(`<strong class="tnum">${esc(moneyPerUnit(pr.amountMinor, p))}</strong>`);
-      return `<button type="button" class="picker-row${inList ? " is-in-list" : ""}" data-pick-id="${p.id}"${inList ? " disabled" : ""}>
+      const unitCls = dp.isSfuso ? "picker-unit sfuso-unit-orange" : "picker-unit";
+      return `<button type="button" class="picker-row prod-card-row${inList ? " is-in-list" : ""}" data-pick-id="${p.id}"${inList ? " disabled" : ""}>
         <div class="picker-row-main">
-          <div class="picker-row-title">${dp.titleHtml}</div>
-          <div class="picker-row-meta">${metaParts.join(' <span class="meta-sep">\u00B7</span> ')}</div>
+          <div class="picker-row-title prod-row-title-1line">${dp.titleHtml}</div>
+          <div class="picker-row-brand brand-bold-blue">${dp.brand ? esc(dp.brand) : "&nbsp;"}</div>
+          <div class="picker-row-cat">${cat ? esc(cat.name) : '<span class="it">Senza reparto</span>'}</div>
         </div>
         <div class="picker-row-right">
-          ${inList ? '<span class="picker-in-list-tag">In lista</span>' : `<span class="picker-unit">${esc(displayUnit(p))}</span>`}
+          ${inList ? '<span class="picker-in-list-tag">In lista</span>' : `<span class="${unitCls}">${esc(displayUnit(p))}</span>`}
+          ${pr ? `<span class="picker-price tnum">${esc(moneyPerUnit(pr.amountMinor, p))}</span>` : ""}
         </div>
       </button>`;
     }).join("");
+
+    fitSingleLineTitles(listEl);
 
     listEl.querySelectorAll("[data-pick-id]").forEach((btn) => {
       btn.addEventListener("click", async () => {
@@ -138,6 +140,7 @@ export async function openProductPickerModal(opts = {}) {
       searchUppercase: true,
       onSelect: (val) => {
         selectedStore = val || "all";
+        updateSingleFilterUI("pickerStoreFilter", { allLabel: "Tutti i negozi", options: storeOpts, selectedValue: selectedStore });
         paint();
       }
     });
@@ -147,6 +150,7 @@ export async function openProductPickerModal(opts = {}) {
       searchUppercase: true,
       onSelect: (val) => {
         selectedCat = val || "all";
+        updateSingleFilterUI("pickerCatFilter", { allLabel: "Tutti i reparti", options: catOpts, selectedValue: selectedCat });
         paint();
       }
     });

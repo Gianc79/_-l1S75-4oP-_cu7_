@@ -1,9 +1,9 @@
-// Gestione reparti (categorie) e dettaglio a piena pagina con picker unificato (v. 1.91)
+// Gestione reparti (categorie) e dettaglio a piena pagina con picker unificato (v. 1.92)
 import { state } from "./state.js";
 import { ICONS, TRASH_OFFICE } from "./data.js";
-import { $, displayUnit, esc, filterBySearch, norm, now, productDisplayParts, productSearchText, uuid } from "./calculations.js";
+import { $, displayUnit, esc, filterBySearch, fitSingleLineTitles, norm, now, productDisplayParts, productSearchText, uuid } from "./calculations.js";
 import { allCategoriesSorted, allProductsSorted, categoryMap, getAll, getOne, putOne, txDone } from "./storage.js";
-import { attachSearchClear, bindSwipeDelete, closeModal, confirmDialog, forceUppercaseInput, goBack, modal, releaseModalKeyboard, setPage, showToast, showUndoToast, swipeWrap, updateHeader } from "./ui.js";
+import { attachSearchClear, bindSwipeDelete, closeModal, confirmDialog, forceUppercaseInput, goBack, modal, releaseModalKeyboard, resetGlobalInputUndoBaseline, selectAllOnFocus, setPage, showToast, showUndoToast, swipeWrap, updateHeader } from "./ui.js";
 import { openProductForm } from "./products.js";
 import { openProductPickerModal } from "./picker.js";
 import { countArchivedReceiptsForCategory, deleteStaleTombstonesInTx, findOrphanCategoryMatch, prepareFrozenReceiptsForCategoryDelete, promptArchiveRelink, unifyOrphanCategoryIdsInTx } from "./archive.js";
@@ -24,12 +24,14 @@ export async function renderCategoriesSection(host) {
   for (const pr of products) if (pr.categoryId) counts[pr.categoryId] = (counts[pr.categoryId] || 0) + 1;
 
   host.innerHTML = `
-    <div class="section-toolbar">
-      <button type="button" class="btn btn-primary btn-grow" id="newCategoryBtn">${ICONS.plusCircle}<span>Nuovo reparto</span></button>
-      <button type="button" class="icon-btn-subtle${cats.length ? "" : " dim"}" id="delAllCatsBtn" ${cats.length ? "" : "disabled"} aria-label="Elimina tutti i reparti" title="Elimina tutti i reparti">${TRASH_OFFICE}</button>
-    </div>
-    <div class="search-wrap" style="margin-bottom:10px">
-      <input type="search" class="search-input" id="catsSearch" maxlength="25" placeholder="Cerca reparto\u2026" aria-label="Cerca reparto" autocomplete="off" autocapitalize="characters">
+    <div class="catalog-sticky-bar">
+      <div class="section-toolbar">
+        <button type="button" class="btn btn-primary btn-grow" id="newCategoryBtn">${ICONS.plusCircle}<span>Nuovo reparto</span></button>
+        <button type="button" class="icon-btn-subtle${cats.length ? "" : " dim"}" id="delAllCatsBtn" ${cats.length ? "" : "disabled"} aria-label="Elimina reparti filtrati" title="Elimina reparti">${TRASH_OFFICE}</button>
+      </div>
+      <div class="search-wrap">
+        <input type="search" class="search-input" id="catsSearch" maxlength="25" placeholder="Cerca reparto\u2026" aria-label="Cerca reparto" autocomplete="off" autocapitalize="characters">
+      </div>
     </div>
     <div class="list-stack" id="categoriesList"></div>
   `;
@@ -49,10 +51,10 @@ export async function renderCategoriesSection(host) {
     list.innerHTML = filtered.length ? filtered.map((c) => {
       const n = counts[c.id] || 0;
       return swipeWrap(`
-        <div class="list-row" data-cat-delete="${c.id}">
+        <div class="list-row cat-card-row" data-cat-delete="${c.id}">
           <button type="button" class="row-button" data-cat-open="${c.id}">
             <div class="row-main-line">${esc(c.name)}</div>
-            <div class="row-meta-line tnum">${n === 1 ? "1 articolo abbinato" : `${n} articoli abbinati`}</div>
+            <div class="row-meta-line tnum">${n === 1 ? "1 articolo" : `${n} articoli`}</div>
           </button>
           <span class="row-chevron">${ICONS.chevronRight}</span>
         </div>
@@ -163,47 +165,55 @@ export function openNewCategoryWindow(onCreated) {
     const el = $("#catNameStatus");
     if (!el) return;
     el.textContent = msg;
-    el.className = "field-status" + (type === "info" ? " is-info" : type === "error" ? " is-error" : "");
+    el.className = "field-status" + (type === "success" ? " is-success" : type === "info" ? " is-info" : type === "error" ? " is-error" : "");
   };
   const add = async () => {
-    const name = (input()?.value || "").trim().toLocaleUpperCase("it");
+    const inpEl = input();
+    const name = (inpEl?.value || "").trim().toLocaleUpperCase("it");
     if (!name) {
-      showToast("Inserisci il nome del reparto.");
-      input()?.focus();
+      setStatus("Inserisci il nome.", "error");
+      inpEl?.focus();
       return;
     }
     if (name.length > 25) {
       setStatus("Massimo 25 caratteri.", "error");
+      inpEl?.focus();
       return;
     }
     if ((await getAll("categories")).some((x) => x.nameNormalized === norm(name))) {
       setStatus("Reparto gi\xE0 presente.", "error");
+      inpEl?.focus();
       return;
     }
     const { category, relinked } = await createCategoryRecord(name);
-    closeModal(false);
-    showToast(relinked ? "Reparto aggiunto e ricollegato allo storico" : "Reparto aggiunto");
     await onCreated?.(category);
+    if (inpEl && inpEl.isConnected) {
+      inpEl.value = "";
+      resetGlobalInputUndoBaseline(inpEl, "");
+      setStatus(relinked ? "Reparto ricollegato." : "Reparto creato.", "success");
+      inpEl.focus();
+    }
   };
 
   modal(
     "Nuovo reparto",
-    `<div class="field">
+    `<div class="field" style="margin-bottom:0">
       <div class="label-row">
         <label for="categoryName">Nome reparto <span class="label-hint">(max 25)</span></label>
         <span class="field-status" id="catNameStatus" aria-live="polite"></span>
       </div>
-      <input id="categoryName" type="text" maxlength="25" enterkeyhint="done" placeholder="Es. ORTOFRUTTA" autocomplete="off" autocapitalize="characters">
+      <input id="categoryName" type="text" maxlength="25" enterkeyhint="done" placeholder="Es. FRUTTA" autocomplete="off" autocapitalize="characters">
     </div>`,
     [
-      { label: "Annulla", class: "btn-plain", action: () => closeModal(false) },
+      { label: "Chiudi", class: "btn-plain", action: () => closeModal(false) },
       { label: "Crea reparto", class: "btn-primary", action: add }
     ],
-    { sheet: true, closeButton: true, backdropClose: false }
+    { alignTop: true, blueHeader: true, closeButton: true, backdropClose: false }
   );
 
   const inp = input();
   forceUppercaseInput(inp);
+  if (inp) inp.dataset.undoInitial = "";
   inp?.addEventListener("input", () => setStatus(""));
   inp?.addEventListener("keydown", (e) => {
     if (e.key === "Enter" || e.keyCode === 13) { e.preventDefault(); add(); }
@@ -227,17 +237,19 @@ export async function renderCategoryDetail(id) {
       <section class="card form-card">
         <div class="field" style="margin-bottom:0">
           <label for="categoryName">Nome reparto <span class="label-hint">(max 25)</span></label>
-          <input id="categoryName" type="text" maxlength="25" enterkeyhint="done" value="${esc(c.name)}" placeholder="Es. SALUMI" autocomplete="off" autocapitalize="characters">
+          <input id="categoryName" type="text" maxlength="25" enterkeyhint="done" value="${esc(c.name)}" placeholder="Es. FRUTTA" autocomplete="off" autocapitalize="characters">
         </div>
       </section>
 
-      <section class="card form-card">
-        <div class="section-head">
-          <h2 class="section-title">Articoli abbinati <span class="muted tnum" id="catMembersCount">(${all.length})</span></h2>
-          <button type="button" class="btn btn-primary btn-small" id="catAddProduct">${ICONS.plus}<span>Abbina</span></button>
-        </div>
-        <div class="search-wrap" style="margin-bottom:10px">
-          <input id="catMembersSearch" type="search" class="search-input" maxlength="25" placeholder="Cerca in questo reparto\u2026" autocomplete="off">
+      <section class="card form-card cat-members-card">
+        <div class="cat-detail-sticky-head">
+          <div class="blue-band-head">
+            <h2 class="section-title">Articoli abbinati <span class="tnum" id="catMembersCount">(${all.length})</span></h2>
+            <button type="button" class="btn btn-primary btn-small" id="catAddProduct">${ICONS.plus}<span>Abbina</span></button>
+          </div>
+          <div class="search-wrap cat-detail-search-wrap">
+            <input id="catMembersSearch" type="search" class="search-input" maxlength="25" placeholder="Cerca in questo reparto\u2026" autocomplete="off">
+          </div>
         </div>
         <div class="list-stack" id="catMembers"></div>
       </section>
@@ -246,6 +258,8 @@ export async function renderCategoryDetail(id) {
 
   const input = $("#categoryName");
   forceUppercaseInput(input);
+  selectAllOnFocus(input);
+  input.dataset.undoInitial = c.name;
   const saveName = async () => {
     const name = input.value.trim().toLocaleUpperCase("it");
     input.value = name;
@@ -260,19 +274,21 @@ export async function renderCategoryDetail(id) {
     if (err) {
       showToast(err);
       input.value = c.name;
+      resetGlobalInputUndoBaseline(input, c.name);
       return;
     }
     c.name = name;
     c.nameNormalized = norm(name);
     c.updatedAt = now();
     await putOne("categories", c);
+    resetGlobalInputUndoBaseline(input, c.name);
     updateHeader(c.name, "Dettagli reparto");
     showToast("Nome aggiornato");
   };
   input.addEventListener("blur", saveName);
   input.addEventListener("keydown", async (e) => {
     if (e.key === "Enter" || e.keyCode === 13) { e.preventDefault(); await saveName(); input.blur(); releaseModalKeyboard(); }
-    else if (e.key === "Escape") { e.preventDefault(); input.value = c.name; input.blur(); }
+    else if (e.key === "Escape") { e.preventDefault(); input.value = c.name; resetGlobalInputUndoBaseline(input, c.name); input.blur(); }
   });
 
   const list = $("#catMembers"), ms = $("#catMembersSearch");
@@ -283,16 +299,21 @@ export async function renderCategoryDetail(id) {
     const f = filterBySearch(all, ms.value, productSearchText);
     list.innerHTML = f.length ? f.map((p) => {
       const dp = productDisplayParts(p);
+      const unitSpan = `<span class="prod-unit-tag${dp.isSfuso ? " sfuso-unit-orange" : ""}">${esc(displayUnit(p))}</span>`;
+      const brandSpan = dp.brand ? `<span class="brand-bold-blue">${esc(dp.brand)}</span>` : "";
+      const row2 = [brandSpan, unitSpan].filter(Boolean).join(' <span class="meta-sep">\u00B7</span> ');
       return swipeWrap(`
-        <div class="list-row" data-cat-rm="${p.id}">
+        <div class="list-row prod-card-row" data-cat-rm="${p.id}">
           <button type="button" class="row-button" data-cat-open="${p.id}">
-            <div class="row-main-line">${dp.titleHtml}</div>
-            <div class="row-meta-line">${[dp.brand ? esc(dp.brand) : "", esc(displayUnit(p))].filter(Boolean).join(' <span class="meta-sep">\u00B7</span> ')}</div>
+            <div class="row-main-line prod-row-title-1line">${dp.titleHtml}</div>
+            <div class="row-meta-line prod-row-meta-2">${row2}</div>
           </button>
           <span class="row-chevron">${ICONS.chevronRight}</span>
         </div>
       `, "swipe-compact", { deleteLabel: "Dissocia" });
     }).join("") : `<div class="empty-inline">${all.length ? "Nessun articolo trovato." : "Nessun articolo ancora abbinato a questo reparto."}</div>`;
+
+    fitSingleLineTitles(list);
 
     list.querySelectorAll("[data-cat-open]").forEach((b) => {
       b.addEventListener("click", () => openProductForm(b.dataset.catOpen, "categoryDetail", id));
@@ -321,14 +342,14 @@ export async function renderCategoryDetail(id) {
       showStoreFilter: false,
       showCategoryFilter: true,
       excludeProductIds: new Set(all.map((p) => p.id)),
-      createNewLabel: "Crea nuovo articolo in questo reparto",
+      createNewLabel: "Crea nuovo articolo",
       onSelect: async (pr) => {
         if (pr.categoryId && pr.categoryId !== id && cmap[pr.categoryId]) {
           const yes = await confirmDialog(
             "Cambio reparto",
             `L'articolo \xE8 gi\xE0 in <strong>${esc(cmap[pr.categoryId].name)}</strong>. Spostarlo in <strong>${esc(c.name)}</strong>?`,
             "Sposta",
-            { cancelFirst: true, confirmClass: "btn-primary" }
+            { cancelFirst: true, confirmClass: "btn-primary", blueHeader: true }
           );
           if (!yes) return;
         }
