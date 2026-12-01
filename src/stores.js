@@ -17,9 +17,9 @@ export async function renderStores() {
   }
 }
 
-export async function renderStoresSection(host) {
+export async function renderStoresSection(host, preloaded = null) {
   const [ss, routes, stg] = await Promise.all([
-    allStoresSorted(),
+    preloaded ? Promise.resolve(preloaded.storesList) : allStoresSorted(),
     getAll("storeCategoryRoutes"),
     settings()
   ]);
@@ -303,7 +303,7 @@ export function openStoreForm() {
 // Drag & Drop riordinamento reparti compatibile con scroll di pagina (full-page storeDetail)
 export function bindCategoryDrag(list, onReorder) {
   list.querySelectorAll("[data-route]").forEach((row) => {
-    let timer = null, drag = null, placeholder = null, pointerId = null, activeTouchBlock = false;
+    let timer = null, drag = null, placeholder = null, pointerId = null, activeTouchBlock = false, startedOnHandle = false;
     let startX = 0, startY = 0, currentY = 0, autoFrame = null, dragLeft = 0, grabY = 0;
 
     const stopAuto = () => {
@@ -404,9 +404,14 @@ export function bindCategoryDrag(list, onReorder) {
       currentY = e.clientY;
       if (!drag) {
         const dx = e.clientX - startX, dy = e.clientY - startY;
-        if (e.pointerType === "mouse" && Math.abs(dy) > 4 && Math.abs(dy) >= Math.abs(dx)) {
+        const absX = Math.abs(dx), absY = Math.abs(dy);
+        if (dx > 4 && dx >= absY) {
+          clearTimeout(timer); timer = null; detachWindowListeners();
+          return;
+        }
+        if ((startedOnHandle && absY > 5 && absY > absX * 1.3) || (e.pointerType === "mouse" && absY > 8 && absY > absX * 1.6)) {
           clearTimeout(timer); timer = null; beginDrag();
-        } else if (Math.abs(dx) > 10 || Math.abs(dy) > 10) {
+        } else if (absX > 6 || absY > 10) {
           clearTimeout(timer); timer = null; detachWindowListeners();
         }
         return;
@@ -451,7 +456,7 @@ export function bindCategoryDrag(list, onReorder) {
     row.addEventListener("pointerdown", (e) => {
       if (e.pointerType === "mouse" && e.button !== 0) return;
       if (row.dataset.swiping === "1" || row.dataset.swipeDeleting === "1") return;
-      const isHandle = !!e.target.closest("[data-drag-handle]");
+      startedOnHandle = !!e.target.closest("[data-drag-handle]");
       startX = e.clientX;
       startY = currentY = e.clientY;
       pointerId = e.pointerId;
@@ -459,7 +464,7 @@ export function bindCategoryDrag(list, onReorder) {
       window.addEventListener("pointermove", onWinMove, { passive: false });
       window.addEventListener("pointerup", onWinUp, { passive: false });
       window.addEventListener("pointercancel", onWinCancel);
-      timer = setTimeout(() => { timer = null; beginDrag(); }, isHandle ? 40 : (e.pointerType === "mouse" ? 110 : 160));
+      timer = setTimeout(() => { timer = null; beginDrag(); }, startedOnHandle ? 180 : 400);
     });
   });
 }
@@ -669,11 +674,11 @@ export async function renderStoreDetail(storeId) {
 
   $("#appMain").innerHTML = `
     <div class="subpage-layout">
-      <section class="card form-card">
+      <section class="card form-card blue-card">
         <div class="field">
           <div class="label-row">
             <label for="storeNameInput">Nome <span class="label-hint">(max 20)</span></label>
-            <button type="button" class="btn btn-secondary btn-small btn-icon-label" id="storeColorBtn" aria-label="Colori negozio">${ICONS.palette}<span>Colori</span></button>
+            <button type="button" class="btn btn-secondary btn-small btn-icon-label btn-rainbow" id="storeColorBtn" aria-label="Colori negozio">${ICONS.palette}<span>Colori</span></button>
           </div>
           <input id="storeNameInput" class="store-name-full-input" type="text" maxlength="20" enterkeyhint="done" value="${esc(s.name)}" autocomplete="off" autocapitalize="characters">
         </div>
@@ -764,11 +769,11 @@ export async function renderStoreDetail(storeId) {
     if (!content) return;
 
     content.innerHTML = `
-      <section class="card form-card">
+      <section class="card form-card blue-card">
         <div class="section-head">
           <div>
             <h2 class="section-title">Percorso di spesa <span class="muted tnum">(${used.length})</span></h2>
-            <p class="muted small" style="margin:2px 0 0">Trascina i reparti per ordinarli · Scorri a destra per rimuovere</p>
+            <p class="muted small" style="margin:2px 0 0">Trascina i reparti per ordinarli<br>Scorri a destra per rimuoverli</p>
           </div>
           <div class="row-actions-inline">
             <button type="button" class="icon-btn-subtle" id="copyRouteBtn" aria-label="Copia percorso da altro negozio" title="Copia percorso">${ICONS.copy}</button>
@@ -786,7 +791,7 @@ export async function renderStoreDetail(storeId) {
         </div>
       </section>
 
-      <section class="card form-card">
+      <section class="card form-card blue-card">
         <div class="section-head">
           <h2 class="section-title">Reparti disponibili <span class="muted tnum">(${other.length})</span></h2>
           ${other.length ? `<button type="button" class="btn-link" id="addAllStoreCategories">Aggiungi tutti</button>` : ""}
@@ -866,7 +871,7 @@ export async function renderStoreDetail(storeId) {
           await persist();
           paintRoute();
         });
-      });
+      }, { allowDragHandleSwipe: true });
       bindCategoryDrag(usedList, async (next) => {
         order = next.filter((id) => cats.some((c) => c.id === id));
         await persist();

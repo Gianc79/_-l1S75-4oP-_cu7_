@@ -1,11 +1,10 @@
-// Archivio spese (Scontrini + Statistiche), dettaglio scontrino a piena pagina, aggiunte/detrazioni cassa e wizard archiviazione (v. 1.91)
+// Archivio spese (Scontrini), dettaglio scontrino a piena pagina, aggiunte/detrazioni cassa e wizard archiviazione (v. 1.93)
 import { state } from "./state.js";
 import { ICONS, PENCIL_SVG, SVG_FILTER_CLEAR, TRASH_OFFICE } from "./data.js";
 import { $, assignUnit, buildPriceLookup, computeListItemPricing, esc, eurosFromInput, extractProductFields, fmtQtyUnit, formatProductNetParts, formatTitleWithNetHtml, isConfezionePackaging, isPiecePackUnit, money, moneyPerUnit, norm, now, parsePackPieces, parseQty, productDisplayParts, searchNorm, storeChipHtml, storeHasColors, uuid } from "./calculations.js";
 import { activeItems, delOne, getAll, getOne, putOne, txDone } from "./storage.js";
-import { attachSearchClear, bindSwipeDelete, closeModal, confirmDialog, goBack, modal, selectAllOnFocus, setPage, showToast, showUndoToast, singleFilterHtml, swipeWrap, updateHeader, wireSingleFilter } from "./ui.js";
+import { attachSearchClear, bindSwipeDelete, closeModal, confirmDialog, goBack, modal, selectAllOnFocus, setPage, showToast, showUndoToast, singleFilterHtml, swipeWrap, updateHeader, updateSingleFilterUI, wireSingleFilter } from "./ui.js";
 import { currentSavedListId } from "./history.js";
-import { renderStatsSection } from "./stats.js";
 
 const ADJUSTMENT_PRESETS = {
   add: ["Sacchetti BIO", "Borse spesa", "Cauzioni", "Contributo premi", "Arrotondamento", "Consegna"],
@@ -686,37 +685,8 @@ export async function renderArchive() {
     getAll("stores")
   ]);
 
-  const tab = state.archiveTab === "stats" ? "stats" : "receipts";
-  state.archiveTab = tab;
-
-  $("#appMain").innerHTML = `
-    <div class="hub-page">
-      <div class="seg-control" role="tablist" aria-label="Sezioni archivio">
-        <button type="button" role="tab" class="seg-btn${tab === "receipts" ? " active" : ""}" aria-selected="${tab === "receipts"}" data-arch-tab="receipts">
-          <span>Scontrini</span><span class="seg-count tnum">${receiptsRaw.length}</span>
-        </button>
-        <button type="button" role="tab" class="seg-btn${tab === "stats" ? " active" : ""}" aria-selected="${tab === "stats"}" data-arch-tab="stats">
-          <span>Statistiche</span>
-        </button>
-      </div>
-      <div id="archiveTabBody"></div>
-    </div>
-  `;
-
-  document.querySelectorAll("[data-arch-tab]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const next = btn.dataset.archTab;
-      if (next === state.archiveTab) return;
-      state.archiveTab = next;
-      renderArchive();
-    });
-  });
-
+  $("#appMain").innerHTML = `<div class="hub-page"><div id="archiveTabBody"></div></div>`;
   const host = $("#archiveTabBody");
-  if (tab === "stats") {
-    await renderStatsSection(host);
-    return;
-  }
 
   // ---- Tab Scontrini ----
   const pMap = Object.fromEntries(products.map((p) => [p.id, p]));
@@ -941,6 +911,7 @@ export async function renderArchive() {
     searchUppercase: true,
     onSelect: (val) => {
       af.storeFilter = val || "all";
+      updateSingleFilterUI("archStoreFilter", { allLabel: "Tutti i negozi", options: storeFilterOptions, selectedValue: af.storeFilter });
       paint();
     }
   });
@@ -962,8 +933,24 @@ export async function renderArchive() {
   resetBtn?.addEventListener("click", () => {
     af.storeFilter = "all";
     af.searchQuery = "";
-    af.dateFilter = { mode: "all", month: "", from: "", to: "", day: "" };
-    renderArchive();
+    df.mode = "all";
+    df.month = "";
+    df.from = "";
+    df.to = "";
+    df.day = "";
+    if (searchInp) {
+      searchInp.value = "";
+      const clearBtn = searchInp.parentElement?.querySelector(".search-clear");
+      if (clearBtn) clearBtn.hidden = true;
+    }
+    updateSingleFilterUI("archStoreFilter", { allLabel: "Tutti i negozi", options: storeFilterOptions, selectedValue: "all" });
+    const dateBtn = $("#archDateBtn");
+    if (dateBtn) {
+      dateBtn.classList.remove("has-filter");
+      const txt = dateBtn.querySelector(".filter-summary-txt");
+      if (txt) txt.innerHTML = `${ICONS.calendar} <span>${esc(getDateLabel())}</span>`;
+    }
+    paint();
   });
 
   paint();

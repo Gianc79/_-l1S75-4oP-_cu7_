@@ -3,7 +3,7 @@ import { state } from "./state.js";
 import { ICONS, SVG_FILTER_CLEAR, SWIPE_REPLACE_SVG } from "./data.js";
 import { $, buildPriceLookup, computeListItemPricing, displayUnit, esc, eurosFromInput, fitSingleLineTitles, fitStoreChipLabels, fmtQtyUnit, money, moneyPerUnit, moneyPlain, now, parseQty, productDisplayParts, qtyValid, quantityStepValue, storeChipHtml, storeHasColors, uuid } from "./calculations.js";
 import { activeItems, activeList, allCategoriesSorted, allStoresSorted, delOne, getAll, getOne, putOne, replaceItems, settings, snapshotItems, txDone } from "./storage.js";
-import { bindSwipeDelete, closeModal, confirmDialog, customDropdown, modal, resetGlobalInputUndoBaseline, selectAllOnFocus, setPage, showToast, showUndoToast, singleFilterHtml, swipeWrap, updateHeader, wireCustomDropdown, wireSingleFilter } from "./ui.js";
+import { bindSwipeDelete, closeModal, confirmDialog, customDropdown, modal, resetGlobalInputUndoBaseline, selectAllOnFocus, setPage, showToast, showUndoToast, singleFilterHtml, swipeWrap, updateHeader, updateSingleFilterUI, wireCustomDropdown, wireSingleFilter } from "./ui.js";
 import { currentSavedListId, isSavedListModified, openSavedListsWindow, setCurrentSavedList } from "./history.js";
 import { openArchiveCurrentListModal } from "./archive.js";
 import { commitProductPayload, openProductForm } from "./products.js";
@@ -125,9 +125,14 @@ function updateFooterUI(items, priceLookup) {
   const purchasedEl = $("#purchasedTotal");
   const totalEl = $("#totalValue");
   const missingEl = $("#missingPrices");
+  const progBg = $("#listProgressBg");
+  const progBar = $("#listProgressBar");
+  const pct = items.length > 0 ? Math.round((checkedCount / items.length) * 100) : 0;
   if (counterEl) counterEl.textContent = `${checkedCount}/${items.length}`;
   if (purchasedEl) purchasedEl.textContent = moneyPlain(purchasedMinor);
   if (totalEl) totalEl.textContent = money(expectedMinor);
+  if (progBg) progBg.style.width = `${pct}%`;
+  if (progBar) progBar.style.width = `${pct}%`;
   if (missingEl) {
     missingEl.textContent = missingCount > 0 ? `${missingCount} N/D` : "";
     missingEl.classList.toggle("hidden", missingCount === 0);
@@ -192,37 +197,12 @@ export async function renderList() {
     state.selectedCategory = "all";
   }
 
-  let visibleItems = state.selectedStore === "all"
-    ? allValidItems
-    : allValidItems.filter((it) => {
-      const sk = it.storeId && sMap[it.storeId] ? it.storeId : "__none__";
-      return sk === state.selectedStore;
-    });
-  if (state.selectedCategory !== "all") {
-    visibleItems = visibleItems.filter((it) => {
-      const p = pMap[it.productId];
-      const ck = p?.categoryId && cMap[p.categoryId] ? p.categoryId : "__none__";
-      return ck === state.selectedCategory;
-    });
-  }
-
-  updateFooterUI(visibleItems, priceLookup);
-
+  const routePosMap = new Map();
+  for (const r of routes) routePosMap.set(`${r.storeId}|${r.categoryId}`, r.position);
   const routePosition = (sid, catId) => {
     if (!sid || !catId) return 99999;
-    return routes.find((r) => r.storeId === sid && r.categoryId === catId)?.position ?? 99999;
+    return routePosMap.get(`${sid}|${catId}`) ?? 99999;
   };
-
-  // Raggruppa per negozio
-  const groupKeys = [];
-  if (state.selectedStore === "all") {
-    for (const st of listStores) {
-      if (visibleItems.some((it) => it.storeId === st.id)) groupKeys.push(st.id);
-    }
-    if (hasNoStore && visibleItems.some((it) => !it.storeId || !sMap[it.storeId])) groupKeys.push("__none__");
-  } else if (visibleItems.length) {
-    groupKeys.push(state.selectedStore);
-  }
 
   const listTitleHtml = curSavedList
     ? `${esc(curSavedList.name)}${isMod ? ' <span class="home-mod-dot" title="Lista modificata rispetto al salvataggio"></span>' : ""}`
@@ -244,129 +224,6 @@ export async function renderList() {
     </div>
   ` : "";
 
-  const groupsHtml = visibleItems.length ? groupKeys.map((gk) => {
-    const storeObj = gk === "__none__" ? null : sMap[gk];
-    const gItems = visibleItems.filter((it) => {
-      const sk = it.storeId && sMap[it.storeId] ? it.storeId : "__none__";
-      return sk === gk;
-    }).sort((a, b) => {
-      const pa = pMap[a.productId], pb = pMap[b.productId];
-      if (gk !== "__none__") {
-        const d = routePosition(gk, pa.categoryId) - routePosition(gk, pb.categoryId);
-        if (d) return d;
-      }
-      const ca = cMap[pa.categoryId]?.name || "";
-      const cb = cMap[pb.categoryId]?.name || "";
-      return ca.localeCompare(cb, "it", { sensitivity: "base" }) ||
-        (pa.name || "").localeCompare(pb.name || "", "it", { sensitivity: "base" });
-    });
-
-    let gTotalMinor = 0;
-    let gChecked = 0;
-    for (const it of gItems) {
-      gTotalMinor += computeListItemPricing(it, priceLookup).lineTotalMinor;
-      if (it.checked) gChecked++;
-    }
-
-    // Sottogruppi per reparto nell'ordine del percorso
-    const deptOrder = [];
-    const byDept = new Map();
-    for (const it of gItems) {
-      const p = pMap[it.productId];
-      const cat = p.categoryId ? cMap[p.categoryId] : null;
-      const dk = cat ? cat.id : "__none__";
-      if (!byDept.has(dk)) {
-        deptOrder.push({ key: dk, name: cat ? cat.name : "Senza reparto", isNone: !cat });
-        byDept.set(dk, []);
-      }
-      byDept.get(dk).push(it);
-    }
-
-    const deptsHtml = deptOrder.map((dept) => {
-      const rowsHtml = byDept.get(dept.key).map((it) => {
-        const p = pMap[it.productId];
-        const dp = productDisplayParts(p);
-        const du = displayUnit(p);
-        const pricing = computeListItemPricing(it, priceLookup);
-        const unitSpan = `<span class="${dp.isSfuso ? "sfuso-unit-orange" : ""}">${esc(du)}</span>`;
-        const qtyHtml = `<span class="tnum">${esc(fmtQtyUnit(it.quantity, p.unit))} ${unitSpan}</span>`;
-
-        let priceMetaHtml = "";
-        if (pricing.priceMissing) {
-          priceMetaHtml = `<span class="is-nd-txt">N/D \u20AC/${unitSpan}</span>`;
-        } else if (pricing.effectiveUnitPriceMinor === 0) {
-          priceMetaHtml = '<span class="promo-price-badge">Gratis</span>';
-        } else if (pricing.isPromo) {
-          const listStr = pricing.listUnitPriceMinor !== null && pricing.listUnitPriceMinor !== pricing.effectiveUnitPriceMinor
-            ? `<span class="old-price-strike tnum">${esc(moneyPerUnit(pricing.listUnitPriceMinor, du))}</span> `
-            : "";
-          priceMetaHtml = `${listStr}<span class="promo-price-badge tnum">${esc(moneyPerUnit(pricing.effectiveUnitPriceMinor, du))}</span>`;
-        } else {
-          priceMetaHtml = `<span class="tnum">${esc(moneyPerUnit(pricing.effectiveUnitPriceMinor, du))}</span>`;
-        }
-
-        const savingsMinor = pricing.isPromo && pricing.listLineTotalMinor !== null && pricing.listLineTotalMinor > pricing.lineTotalMinor
-          ? pricing.listLineTotalMinor - pricing.lineTotalMinor
-          : 0;
-        const totalHtml = pricing.priceMissing
-          ? '<span class="is-nd-txt">N/D</span>'
-          : `<span class="tnum${pricing.isPromo ? " is-promo-txt" : ""}">${money(pricing.lineTotalMinor)}</span>${savingsMinor > 0 ? `<span class="shop-row-save tnum">-${moneyPlain(savingsMinor)} \u20AC</span>` : ""}`;
-
-        return swipeWrap(`
-          <div class="shop-row${it.checked ? " is-checked" : ""}" data-list-item="${it.id}">
-            <label class="shop-check-hit" aria-label="Segna ${esc(dp.title)} nel carrello">
-              <input type="checkbox" class="shop-check-input" data-toggle-check="${it.id}"${it.checked ? " checked" : ""}>
-              <span class="shop-check-box">${ICONS.check}</span>
-            </label>
-            <button type="button" class="shop-row-body" data-edit-item="${it.id}">
-              <div class="shop-row-main">
-                <div class="shop-row-title prod-row-title-1line">${dp.titleHtml}</div>
-                <div class="shop-row-brand brand-bold-blue">${dp.brand ? esc(dp.brand) : "&nbsp;"}</div>
-                <div class="shop-row-meta">
-                  ${qtyHtml}
-                  <span class="meta-sep">\u00B7</span>
-                  ${priceMetaHtml}
-                </div>
-              </div>
-              <div class="shop-row-total">${totalHtml}</div>
-            </button>
-          </div>
-        `, "swipe-compact", { leftAction: { label: "Sostituisci", icon: SWIPE_REPLACE_SVG } });
-      }).join("");
-
-      return `
-        <div class="dept-group">
-          <div class="dept-head${dept.isNone ? " it" : ""}">${esc(dept.name)}</div>
-          <div class="dept-rows">${rowsHtml}</div>
-        </div>
-      `;
-    }).join("");
-
-    return `
-      <section class="store-group">
-        <div class="store-group-head">
-          <div class="store-group-name">
-            ${storeObj ? storeChipHtml(storeObj, { defaultBold: true }) : '<span class="it">Senza negozio</span>'}
-            <span class="store-group-count tnum">${gChecked}/${gItems.length}</span>
-          </div>
-          <strong class="store-group-total tnum">${money(gTotalMinor)}</strong>
-        </div>
-        ${deptsHtml}
-      </section>
-    `;
-  }).join("") : (allValidItems.length ? `
-    <div class="empty list-empty">
-      <strong>Nessun articolo corrisponde ai filtri attivi.</strong><br>
-      Usa il pulsante di azzeramento filtri qui sopra per rivedere tutta la lista.
-    </div>
-  ` : `
-    <div class="empty list-empty">
-      <strong>La lista della spesa \xE8 vuota.</strong><br>
-      Tocca <strong>+ Aggiungi</strong> qui sotto per inserire articoli dal catalogo oppure carica una lista salvata.
-      ${savedLists.length ? `<div style="margin-top:14px"><button type="button" class="btn btn-secondary" id="emptyLoadSavedBtn">${ICONS.folder}<span>Carica lista salvata</span></button></div>` : ""}
-    </div>
-  `);
-
   $("#appMain").innerHTML = `
     <div class="list-page">
       <div class="list-top-bar">
@@ -381,13 +238,204 @@ export async function renderList() {
         </div>
       </div>
       ${listFiltersHtml}
-      <div class="list-groups" id="shoppingListGroups">${groupsHtml}</div>
+      <div class="list-groups" id="shoppingListGroups"></div>
     </div>
   `;
 
+  const groupsEl = $("#shoppingListGroups");
+  const resetBtn = $("#resetListFiltersBtn");
+
+  const paintList = () => {
+    let visibleItems = state.selectedStore === "all"
+      ? allValidItems
+      : allValidItems.filter((it) => {
+        const sk = it.storeId && sMap[it.storeId] ? it.storeId : "__none__";
+        return sk === state.selectedStore;
+      });
+    if (state.selectedCategory !== "all") {
+      visibleItems = visibleItems.filter((it) => {
+        const p = pMap[it.productId];
+        const ck = p?.categoryId && cMap[p.categoryId] ? p.categoryId : "__none__";
+        return ck === state.selectedCategory;
+      });
+    }
+
+    const activeFilter = state.selectedStore !== "all" || state.selectedCategory !== "all";
+    if (resetBtn) {
+      resetBtn.disabled = !activeFilter;
+      resetBtn.classList.toggle("dim", !activeFilter);
+    }
+
+    updateFooterUI(visibleItems, priceLookup);
+
+    const groupKeys = [];
+    if (state.selectedStore === "all") {
+      for (const st of listStores) {
+        if (visibleItems.some((it) => it.storeId === st.id)) groupKeys.push(st.id);
+      }
+      if (hasNoStore && visibleItems.some((it) => !it.storeId || !sMap[it.storeId])) groupKeys.push("__none__");
+    } else if (visibleItems.length) {
+      groupKeys.push(state.selectedStore);
+    }
+
+    const groupsHtml = visibleItems.length ? groupKeys.map((gk) => {
+      const storeObj = gk === "__none__" ? null : sMap[gk];
+      const gItems = visibleItems.filter((it) => {
+        const sk = it.storeId && sMap[it.storeId] ? it.storeId : "__none__";
+        return sk === gk;
+      }).sort((a, b) => {
+        const pa = pMap[a.productId], pb = pMap[b.productId];
+        if (gk !== "__none__") {
+          const d = routePosition(gk, pa.categoryId) - routePosition(gk, pb.categoryId);
+          if (d) return d;
+        }
+        const ca = cMap[pa.categoryId]?.name || "";
+        const cb = cMap[pb.categoryId]?.name || "";
+        return ca.localeCompare(cb, "it", { sensitivity: "base" }) ||
+          (pa.name || "").localeCompare(pb.name || "", "it", { sensitivity: "base" });
+      });
+
+      let gTotalMinor = 0;
+      for (const it of gItems) {
+        gTotalMinor += computeListItemPricing(it, priceLookup).lineTotalMinor;
+      }
+
+      const rowsHtml = gItems.map((it) => {
+        const p = pMap[it.productId];
+        const dp = productDisplayParts(p);
+        const du = displayUnit(p);
+        const cat = p.categoryId ? cMap[p.categoryId] : null;
+        const pricing = computeListItemPricing(it, priceLookup);
+        const qtyStr = `${fmtQtyUnit(it.quantity, p.unit)} ${du}`;
+
+        let unitPriceHtml = "";
+        if (pricing.priceMissing) {
+          unitPriceHtml = `<span class="is-nd-txt">N/D \u20AC/${esc(du)}</span>`;
+        } else if (pricing.effectiveUnitPriceMinor === 0) {
+          unitPriceHtml = '<span class="promo-price-badge">Gratis</span>';
+        } else if (pricing.isPromo) {
+          unitPriceHtml = `<span class="promo-price-badge tnum">${esc(moneyPerUnit(pricing.effectiveUnitPriceMinor, du))}</span>`;
+        } else {
+          unitPriceHtml = `<span class="tnum">${esc(moneyPerUnit(pricing.effectiveUnitPriceMinor, du))}</span>`;
+        }
+
+        const totalHtml = pricing.priceMissing
+          ? '<span class="is-nd-txt">N/D</span>'
+          : `<span class="tnum${pricing.isPromo ? " is-promo-txt" : ""}">${money(pricing.lineTotalMinor)}</span>`;
+
+        return swipeWrap(`
+          <div class="shop-row${it.checked ? " is-checked" : ""}" data-list-item="${it.id}">
+            <label class="shop-check-hit" aria-label="Segna ${esc(dp.title)} nel carrello">
+              <input type="checkbox" class="shop-check-input" data-toggle-check="${it.id}"${it.checked ? " checked" : ""}>
+              <span class="shop-check-box">${ICONS.check}</span>
+            </label>
+            <button type="button" class="shop-row-body" data-edit-item="${it.id}">
+              <div class="shop-row-main">
+                <div class="shop-row-title prod-row-title-1line">${dp.titleHtml}</div>
+                <div class="shop-row-brand brand-bold-blue">${dp.brand ? esc(dp.brand) : "&nbsp;"}</div>
+                <div class="shop-row-dept${cat ? "" : " it"}">${cat ? esc(cat.name) : "Senza reparto"}</div>
+              </div>
+              <div class="shop-row-right">
+                <div class="shop-row-qty tnum">${esc(qtyStr)}</div>
+                <div class="shop-row-unitprice">${unitPriceHtml}</div>
+                <div class="shop-row-total">${totalHtml}</div>
+              </div>
+            </button>
+          </div>
+        `, "swipe-compact", { leftAction: { label: "Sostituisci", icon: SWIPE_REPLACE_SVG } });
+      }).join("");
+
+      return `
+        <section class="store-group">
+          <div class="store-group-head">
+            <div class="store-group-name">
+              ${storeObj ? storeChipHtml(storeObj, { defaultBold: true }) : '<span class="it">Senza negozio</span>'}
+            </div>
+            <div class="store-group-summary tnum">${gItems.length} ${gItems.length === 1 ? "articolo" : "articoli"} \u00B7 <strong>${money(gTotalMinor)}</strong></div>
+          </div>
+          <div class="store-group-rows">${rowsHtml}</div>
+        </section>
+      `;
+    }).join("") : (allValidItems.length ? `
+      <div class="empty list-empty">
+        <strong>Nessun articolo corrisponde ai filtri attivi.</strong><br>
+        Usa il pulsante di azzeramento filtri qui sopra per rivedere tutta la lista.
+      </div>
+    ` : `
+      <div class="empty list-empty">
+        <strong>La lista della spesa \xE8 vuota.</strong><br>
+        Tocca <strong>+ Aggiungi</strong> qui sotto per inserire articoli dal catalogo oppure carica una lista salvata.
+        ${savedLists.length ? `<div style="margin-top:14px"><button type="button" class="btn btn-secondary" id="emptyLoadSavedBtn">${ICONS.folder}<span>Carica lista salvata</span></button></div>` : ""}
+      </div>
+    `);
+
+    groupsEl.innerHTML = groupsHtml;
+    $("#emptyLoadSavedBtn")?.addEventListener("click", () => openSavedListsWindow("load"));
+
+    const itemById = new Map(visibleItems.map((it) => [it.id, it]));
+
+    // Checkboxes in corsia (toggle istantaneo senza full re-render)
+    groupsEl.querySelectorAll("[data-toggle-check]").forEach((cb) => {
+      cb.addEventListener("change", async () => {
+        const id = cb.dataset.toggleCheck;
+        const it = itemById.get(id);
+        if (!it) return;
+        const wasAllChecked = visibleItems.length > 0 && visibleItems.every((x) => x.checked);
+        it.checked = cb.checked;
+        it.updatedAt = now();
+        await putOne("shoppingListItems", it);
+
+        const row = cb.closest(".shop-row");
+        row?.classList.toggle("is-checked", it.checked);
+
+        updateFooterUI(visibleItems, priceLookup);
+
+        const nowAllChecked = visibleItems.length > 0 && visibleItems.every((x) => x.checked);
+        if (!wasAllChecked && nowAllChecked) {
+          const storeLabel = state.selectedStore !== "all" && state.selectedStore !== "__none__"
+            ? (sMap[state.selectedStore]?.name || "")
+            : "";
+          let totMinor = 0;
+          for (const vi of visibleItems) totMinor += computeListItemPricing(vi, priceLookup).lineTotalMinor;
+          showCheckoutCelebration(storeLabel, { count: visibleItems.length, totalMinor: totMinor });
+        }
+      });
+    });
+
+    // Tap sulla riga -> Sheet "In corsia"
+    groupsEl.querySelectorAll("[data-edit-item]").forEach((btn) => {
+      btn.addEventListener("click", () => openItemEditor(btn.dataset.editItem));
+    });
+
+    // Swipe destra = rimuovi con Annulla; Swipe sinistra = sostituisci articolo
+    bindSwipeDelete(
+      groupsEl,
+      "[data-list-item]",
+      async (row) => {
+        const id = row.dataset.listItem;
+        const removed = itemById.get(id);
+        if (!removed) return false;
+        await delOne("shoppingListItems", id);
+        await renderList();
+        showUndoToast("Articolo rimosso dalla lista", async () => {
+          await putOne("shoppingListItems", removed);
+          if (state.page === "list") await renderList();
+        });
+      },
+      {
+        onSwipeLeft: (row) => {
+          const id = row.dataset.listItem;
+          if (id) openReplaceItemPicker(id);
+        }
+      }
+    );
+
+    fitSingleLineTitles($("#appMain"));
+    fitStoreChipLabels(groupsEl);
+  };
+
   // Event wiring
   $("#listSavedBtn")?.addEventListener("click", () => openSavedListsWindow("load"));
-  $("#emptyLoadSavedBtn")?.addEventListener("click", () => openSavedListsWindow("load"));
   $("#listArchiveBtn")?.addEventListener("click", () => openArchiveCurrentListModal({ returnPage: "list" }));
   $("#listMenuBtn")?.addEventListener("click", () => openListMenu());
 
@@ -396,93 +444,28 @@ export async function renderList() {
       searchUppercase: true,
       onSelect: (val) => {
         persistStoreFilter(val || "all");
-        renderList();
+        updateSingleFilterUI("listStoreFilter", { allLabel: "Tutti i negozi", options: listStoreOpts, selectedValue: state.selectedStore });
+        paintList();
       }
     });
     wireSingleFilter("listCatFilter", {
       searchUppercase: true,
       onSelect: (val) => {
         persistCategoryFilter(val || "all");
-        renderList();
+        updateSingleFilterUI("listCatFilter", { allLabel: "Tutti i reparti", options: listCatOpts, selectedValue: state.selectedCategory });
+        paintList();
       }
     });
-    $("#resetListFiltersBtn")?.addEventListener("click", () => {
+    resetBtn?.addEventListener("click", () => {
       persistStoreFilter("all");
       persistCategoryFilter("all");
-      renderList();
+      updateSingleFilterUI("listStoreFilter", { allLabel: "Tutti i negozi", options: listStoreOpts, selectedValue: "all" });
+      updateSingleFilterUI("listCatFilter", { allLabel: "Tutti i reparti", options: listCatOpts, selectedValue: "all" });
+      paintList();
     });
   }
 
-  const groupsEl = $("#shoppingListGroups");
-  const itemById = new Map(visibleItems.map((it) => [it.id, it]));
-
-  // Checkboxes in corsia (toggle istantaneo senza full re-render)
-  groupsEl?.querySelectorAll("[data-toggle-check]").forEach((cb) => {
-    cb.addEventListener("change", async () => {
-      const id = cb.dataset.toggleCheck;
-      const it = itemById.get(id);
-      if (!it) return;
-      const wasAllChecked = visibleItems.length > 0 && visibleItems.every((x) => x.checked);
-      it.checked = cb.checked;
-      it.updatedAt = now();
-      await putOne("shoppingListItems", it);
-
-      const row = cb.closest(".shop-row");
-      row?.classList.toggle("is-checked", it.checked);
-
-      // Aggiorna contatore gruppo negozio
-      const storeSec = cb.closest(".store-group");
-      if (storeSec) {
-        const allInSec = storeSec.querySelectorAll(".shop-check-input");
-        const chkInSec = storeSec.querySelectorAll(".shop-check-input:checked");
-        const cntEl = storeSec.querySelector(".store-group-count");
-        if (cntEl) cntEl.textContent = `${chkInSec.length}/${allInSec.length}`;
-      }
-
-      updateFooterUI(visibleItems, priceLookup);
-
-      const nowAllChecked = visibleItems.length > 0 && visibleItems.every((x) => x.checked);
-      if (!wasAllChecked && nowAllChecked) {
-        const storeLabel = state.selectedStore !== "all" && state.selectedStore !== "__none__"
-          ? (sMap[state.selectedStore]?.name || "")
-          : "";
-        let totMinor = 0;
-        for (const vi of visibleItems) totMinor += computeListItemPricing(vi, priceLookup).lineTotalMinor;
-        showCheckoutCelebration(storeLabel, { count: visibleItems.length, totalMinor: totMinor });
-      }
-    });
-  });
-
-  // Tap sulla riga -> Sheet "In corsia"
-  groupsEl?.querySelectorAll("[data-edit-item]").forEach((btn) => {
-    btn.addEventListener("click", () => openItemEditor(btn.dataset.editItem));
-  });
-
-  // Swipe destra = rimuovi con Annulla; Swipe sinistra = sostituisci articolo
-  bindSwipeDelete(
-    groupsEl,
-    "[data-list-item]",
-    async (row) => {
-      const id = row.dataset.listItem;
-      const removed = itemById.get(id);
-      if (!removed) return false;
-      await delOne("shoppingListItems", id);
-      await renderList();
-      showUndoToast("Articolo rimosso dalla lista", async () => {
-        await putOne("shoppingListItems", removed);
-        if (state.page === "list") await renderList();
-      });
-    },
-    {
-      onSwipeLeft: (row) => {
-        const id = row.dataset.listItem;
-        if (id) openReplaceItemPicker(id);
-      }
-    }
-  );
-
-  fitSingleLineTitles($("#appMain"));
-  fitStoreChipLabels(groupsEl);
+  paintList();
 
   if (state.restoreListScroll) {
     state.restoreListScroll = false;
@@ -1041,12 +1024,26 @@ async function openUnifiedItemSheet({ mode, product, item, storesList, priceLook
     recalcSubtotal();
   });
 
-  clearPromoBtn?.addEventListener("click", () => {
-    if (freeCb.checked) return;
-    promoPrInp.value = "";
-    recalcSubtotal();
-    promoPrInp.focus();
-  });
+  if (clearPromoBtn) {
+    let lastClrPromo = 0;
+    const doClearPromo = (e) => {
+      if (e.cancelable) e.preventDefault();
+      e.stopPropagation();
+      if (freeCb.checked) return;
+      const t = Date.now();
+      if (t - lastClrPromo < 220) return;
+      lastClrPromo = t;
+      promoPrInp.value = "";
+      recalcSubtotal();
+      if (document.activeElement !== promoPrInp) {
+        try { promoPrInp.focus({ preventScroll: true }); } catch (_) {}
+      }
+    };
+    clearPromoBtn.addEventListener("touchstart", (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+    clearPromoBtn.addEventListener("mousedown", (e) => e.preventDefault());
+    clearPromoBtn.addEventListener("pointerdown", doClearPromo);
+    clearPromoBtn.addEventListener("click", doClearPromo);
+  }
 
   qtyInp.addEventListener("input", recalcSubtotal);
   listPrInp.addEventListener("input", recalcSubtotal);

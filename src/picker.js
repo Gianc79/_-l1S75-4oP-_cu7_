@@ -29,6 +29,12 @@ export async function openProductPickerModal(opts = {}) {
 
   const cMap = Object.fromEntries(cats.map((c) => [c.id, c]));
   const priceLookup = buildPriceLookup(prices);
+  const storeSetByProduct = new Map();
+  for (const a of assoc) {
+    let set = storeSetByProduct.get(a.productId);
+    if (!set) { set = new Set(); storeSetByProduct.set(a.productId, set); }
+    set.add(a.storeId);
+  }
 
   let selectedStore = initialStoreId || "all";
   let selectedCat = initialCategoryId || "all";
@@ -77,7 +83,9 @@ export async function openProductPickerModal(opts = {}) {
   const getFiltered = () => {
     let list = products.filter((p) => !excludeProductIds.has(p.id));
     if (showStoreFilter && selectedStore !== "all") {
-      list = list.filter((p) => productInStore(p, assoc, selectedStore === "__none__" ? "__none__" : selectedStore));
+      list = selectedStore === "__none__"
+        ? list.filter((p) => !storeSetByProduct.has(p.id))
+        : list.filter((p) => storeSetByProduct.get(p.id)?.has(selectedStore));
     }
     if (showCategoryFilter && selectedCat !== "all") {
       if (selectedCat === "__none__") list = list.filter((p) => !p.categoryId || !cMap[p.categoryId]);

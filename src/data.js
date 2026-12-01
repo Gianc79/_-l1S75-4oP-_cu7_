@@ -1,8 +1,8 @@
-// Costanti statiche, unità di misura, palette colori, icone SVG uniformi e guida v. 1.92
+// Costanti statiche, unità di misura, palette colori, icone SVG uniformi e guida v. 1.93
 
 export const CART_CELEBRATION_DATA_URI = "./CarrelloSpesa.webp";
 export const APP_NAME = "SpesaSuMisura";
-export const APP_VERSION = "1.92";
+export const APP_VERSION = "1.93";
 export const MAX_SAVED_LISTS = 10;
 export const DB_NAME = "spesaSuMisuraDB";
 export const DB_VERSION = 3;
@@ -28,7 +28,7 @@ export const PROD_BRAND_MAX = 20;
 export const PROD_WEIGHT_UNITS = ["kg", "g"];
 export const PROD_VOLUME_UNITS = ["lt", "cl", "ml"];
 export const PROD_LENGTH_UNITS = ["m", "cm"];
-export const PROD_CONFEZIONE_UNITS = ["kg", "g", "lt", "cl", "ml", "m", "cm", "pz"];
+export const PROD_CONFEZIONE_UNITS = ["kg", "g", "m", "cm", "lt", "cl", "ml", "pz"];
 export const PROD_SFUSO_UNITS = ["kg", "lt", "m", "pz"];
 export const DEFAULT_SETTINGS = { id: "main", defaultStoreId: null, currency: "EUR" };
 
@@ -47,7 +47,7 @@ export const ICONS = {
   star: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 3 14.9 8.9 21.4 9.8 16.7 14.4 17.8 20.8 12 17.8 6.2 20.8 7.3 14.4 2.6 9.8 9.1 8.9 12 3"/></svg>',
   starFilled: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><polygon points="12 3 14.9 8.9 21.4 9.8 16.7 14.4 17.8 20.8 12 17.8 6.2 20.8 7.3 14.4 2.6 9.8 9.1 8.9 12 3"/></svg>',
   palette: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 0 0 0 18c1.1 0 1.8-.7 1.8-1.6 0-.5-.2-.9-.4-1.2-.2-.3-.4-.7-.4-1.1 0-.9.7-1.6 1.6-1.6H16.5A4.5 4.5 0 0 0 21 11c0-4.4-4-8-9-8z"/><circle cx="7.5" cy="11" r="1.2" fill="currentColor" stroke="none"/><circle cx="10.2" cy="7.5" r="1.2" fill="currentColor" stroke="none"/><circle cx="14.5" cy="7.5" r="1.2" fill="currentColor" stroke="none"/><circle cx="17.2" cy="11" r="1.2" fill="currentColor" stroke="none"/></svg>',
-  copy: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
+  copy: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 17H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2"/><rect x="8" y="7" width="12" height="14" rx="2" fill="currentColor" fill-opacity="0.12"/><path d="M11 11.5h6M11 14.5h6M11 17.5h4"/></svg>',
   grip: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><circle cx="9" cy="6" r="1.5"/><circle cx="15" cy="6" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="18" r="1.5"/><circle cx="15" cy="18" r="1.5"/></svg>',
   chevronRight: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>',
   chevronDown: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>',
@@ -109,21 +109,8 @@ export const GUIDE_HTML = `<div class="guide-text">
     <p class="guide-lead">Il gestionale per la tua spesa quotidiana, pensato per l'uso rapido con una mano tra le corsie del supermercato.</p>
   </div>
   <div class="guide-section">
-    <h3>1. HOME <span class="guide-h-sub">(Il tuo cruscotto)</span></h3>
-    <p>Appena apri l'app vedi lo stato della spesa in corso, le azioni rapide per iniziare e il riepilogo delle spese del mese. Se sei al primo utilizzo, la checklist guidata ti accompagna passo passo.</p>
-  </div>
-  <div class="guide-section">
-    <h3>2. CATALOGO <span class="guide-h-sub">(Articoli, Negozi, Reparti)</span></h3>
-    <p>Tutta la tua anagrafica è riunita in un unico hub con tre schede:</p>
-    <ul class="guide-bullets">
-      <li><strong>Negozi:</strong> crea i punti vendita, personalizzane i colori, scegli il predefinito e ordina i reparti trascinandoli secondo il tuo percorso reale.</li>
-      <li><strong>Reparti:</strong> crea le categorie che usi davvero e abbina gli articoli.</li>
-      <li><strong>Articoli:</strong> compila nome, marca, reparto, imballo (Confezione o Sfuso), contenuto netto, numero di pezzi e prezzi unitari per ogni negozio.</li>
-    </ul>
-  </div>
-  <div class="guide-section">
-    <h3>3. LISTA <span class="guide-h-sub">(In corsia senza sorprese)</span></h3>
-    <p>Gli articoli sono raggruppati per negozio e ordinati secondo il percorso reparti. Durante la spesa:</p>
+    <h3>1. LISTA <span class="guide-h-sub">(In corsia senza sorprese)</span></h3>
+    <p>Appena apri l'app sei subito nella tua lista della spesa, con gli articoli raggruppati per negozio e ordinati secondo il percorso reparti. Durante la spesa:</p>
     <ul class="guide-bullets">
       <li><strong>Spunta a sinistra</strong> per mettere subito l'articolo nel carrello.</li>
       <li><strong>Tocca una riga</strong> per aggiornare quantità reale, prezzo di listino (aggiorna automaticamente il catalogo) o prezzo scontato/offerta gratuita, oppure per <strong>modificare l'anagrafica</strong> o <strong>sostituire</strong> l'articolo al volo.</li>
@@ -132,8 +119,21 @@ export const GUIDE_HTML = `<div class="guide-text">
     </ul>
   </div>
   <div class="guide-section">
-    <h3>4. ARCHIVIO &amp; STATISTICHE</h3>
-    <p>Terminata la spesa, premi <strong>Archivia</strong> per congelare i prezzi reali in uno scontrino (con supporto per sacchetti, buoni e detrazioni cassa). Nella scheda <strong>Statistiche</strong> puoi analizzare spese per negozio, per reparto e consultare lo <strong>storico prezzi</strong> di ogni articolo.</p>
+    <h3>2. CATALOGO <span class="guide-h-sub">(Reparti, Negozi, Articoli)</span></h3>
+    <p>Tutta la tua anagrafica è riunita in un unico hub con tre schede:</p>
+    <ul class="guide-bullets">
+      <li><strong>Reparti:</strong> crea le categorie che usi davvero e abbina gli articoli.</li>
+      <li><strong>Negozi:</strong> crea i punti vendita, personalizzane i colori, scegli il predefinito e ordina i reparti trascinandoli secondo il tuo percorso reale.</li>
+      <li><strong>Articoli:</strong> compila nome, marca, reparto, imballo (Confezione o Sfuso), contenuto netto, numero di pezzi e prezzi unitari per ogni negozio.</li>
+    </ul>
+  </div>
+  <div class="guide-section">
+    <h3>3. ARCHIVIO <span class="guide-h-sub">(Scontrini salvati)</span></h3>
+    <p>Terminata la spesa, premi <strong>Archivia</strong> per congelare i prezzi reali in uno scontrino storico immutabile, con supporto per sacchetti, buoni e detrazioni cassa.</p>
+  </div>
+  <div class="guide-section">
+    <h3>4. STATS <span class="guide-h-sub">(Analisi e storico prezzi)</span></h3>
+    <p>Analizza la spesa per periodo, negozio e reparto e consulta la <strong>Query storico prezzi</strong> per confrontare l'andamento del prezzo di ogni articolo tra i vari negozi.</p>
   </div>
   <div class="guide-section">
     <h3>BACKUP DEI DATI</h3>

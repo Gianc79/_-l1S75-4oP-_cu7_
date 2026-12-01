@@ -47,35 +47,73 @@ export function storeChipHtml(s, opts = {}) {
 
 export function fitStoreChipLabels(root = document) {
   if (!root) return;
-  const targets = root.querySelectorAll(".product-editor .store-price-row .store-chip, .product-editor .store-price-row .store-chip-plain, .assign-store-field .store-chip, .assign-store-field .dd-opt-name");
-  targets.forEach((el) => {
-    if (!el.offsetParent && getComputedStyle(el).display === "none") return;
-    el.style.fontSize = "";
-    const baseSize = parseFloat(getComputedStyle(el).fontSize) || 14;
-    let fs = baseSize;
-    el.style.fontSize = fs + "px";
-    while ((el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1) && fs > 10.5) {
-      fs -= 0.5;
-      el.style.fontSize = fs + "px";
+  const targets = [...root.querySelectorAll(".product-editor .store-price-row .store-chip, .product-editor .store-price-row .store-chip-plain, .assign-store-field .store-chip, .assign-store-field .dd-opt-name")];
+  if (!targets.length) return;
+  for (const el of targets) if (el.style.fontSize) el.style.fontSize = "";
+  const needsFit = [];
+  for (const el of targets) {
+    const cw = el.clientWidth;
+    const ch = el.clientHeight;
+    if (!cw || !ch) continue;
+    const sw = el.scrollWidth;
+    const sh = el.scrollHeight;
+    if (sw > cw + 1 || sh > ch + 1) {
+      const baseSize = parseFloat(getComputedStyle(el).fontSize) || 14;
+      const ratio = Math.min(cw / Math.max(1, sw), ch / Math.max(1, sh));
+      const est = Math.max(10.5, Math.floor(baseSize * ratio * 2) / 2);
+      needsFit.push({ el, fs: est });
     }
-  });
+  }
+  for (const item of needsFit) item.el.style.fontSize = item.fs + "px";
+  for (let pass = 0; pass < 3 && needsFit.length; pass++) {
+    let stillOverflow = false;
+    for (const item of needsFit) {
+      if (item.fs > 10.5 && (item.el.scrollHeight > item.el.clientHeight + 1 || item.el.scrollWidth > item.el.clientWidth + 1)) {
+        item.fs = Math.max(10.5, item.fs - 0.5);
+        stillOverflow = true;
+      }
+    }
+    if (!stillOverflow) break;
+    for (const item of needsFit) item.el.style.fontSize = item.fs + "px";
+  }
 }
 
 export function fitSingleLineTitles(root = document) {
   if (!root) return;
-  const targets = root.querySelectorAll(".prod-row-title-1line, .list-page-title");
-  targets.forEach((el) => {
-    if (!el.offsetParent && getComputedStyle(el).display === "none") return;
-    el.style.fontSize = "";
-    const isListTitle = el.classList.contains("list-page-title");
-    const minSize = isListTitle ? 12.5 : 10.5;
-    let fs = parseFloat(getComputedStyle(el).fontSize) || (isListTitle ? 19 : 14);
-    el.style.fontSize = fs + "px";
-    while (el.scrollWidth > el.clientWidth + 1 && fs > minSize) {
-      fs -= 0.5;
-      el.style.fontSize = fs + "px";
+  const targets = [...root.querySelectorAll(".prod-row-title-1line, .list-page-title")];
+  if (!targets.length) return;
+  // Pass 1: reset only modified font sizes
+  for (const el of targets) {
+    if (el.style.fontSize) el.style.fontSize = "";
+  }
+  // Pass 2: batch read widths; skip elements that already fit (fast path)
+  const overflowItems = [];
+  for (const el of targets) {
+    const cw = el.clientWidth;
+    if (!cw) continue;
+    const sw = el.scrollWidth;
+    if (sw > cw + 1) {
+      const isListTitle = el.classList.contains("list-page-title");
+      const minSize = isListTitle ? 12.5 : 10.5;
+      const baseFs = parseFloat(getComputedStyle(el).fontSize) || (isListTitle ? 18 : 14);
+      const est = Math.max(minSize, Math.min(baseFs, Math.floor((baseFs * (cw / sw)) * 2) / 2));
+      overflowItems.push({ el, fs: est, minSize });
     }
-  });
+  }
+  if (!overflowItems.length) return;
+  // Pass 3: batch write estimated sizes, then at most 2 refinement passes
+  for (const item of overflowItems) item.el.style.fontSize = item.fs + "px";
+  for (let pass = 0; pass < 2; pass++) {
+    let anyChanged = false;
+    for (const item of overflowItems) {
+      if (item.fs > item.minSize && item.el.scrollWidth > item.el.clientWidth + 1) {
+        item.fs = Math.max(item.minSize, item.fs - 0.5);
+        anyChanged = true;
+      }
+    }
+    if (!anyChanged) break;
+    for (const item of overflowItems) item.el.style.fontSize = item.fs + "px";
+  }
 }
 
 export const uuid = () => crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2);

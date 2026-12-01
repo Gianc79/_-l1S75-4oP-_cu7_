@@ -4,13 +4,16 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="screen-orientation" content="portrait">
-<meta name="theme-color" content="#174f86">
+<meta name="theme-color" content="#174372">
 <meta name="description" content="SpesaSuMisura — Il gestionale per la tua spesa quotidiana: percorsi personalizzati per negozio, catalogo prezzi, lista in corsia, archivio spese e statistiche.">
-<meta property="og:title" content="SpesaSuMisura v. 1.92 — La tua spesa, come la vuoi tu">
+<meta property="og:title" content="SpesaSuMisura v. 1.93 — La tua spesa, come la vuoi tu">
 <meta property="og:description" content="Pianifica la spesa, monitora il budget in corsia, archivia gli scontrini e consulta le statistiche.">
-<title>SpesaSuMisura v. 1.92 — La tua spesa, come la vuoi tu</title>
+<title>SpesaSuMisura v. 1.93 — La tua spesa, come la vuoi tu</title>
 <link rel="manifest" href="./manifest.webmanifest" />
 <link rel="apple-touch-icon" href="./icon-192.png" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500;1,600;1,700&display=swap" />
 <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
@@ -21,7 +24,7 @@
     </button>
     <div class="brand-box">
       <div class="header-title-wrap">
-        <div class="brand" id="brandTitle">SpesaSuMisura <span class="brand-ver">v. 1.92</span></div>
+        <div class="brand" id="brandTitle"><span class="brand-name">SpesaSuMisura</span> <span class="brand-ver">v. 1.93</span></div>
         <div class="tagline" id="headerTagline">La tua spesa, come la vuoi tu.</div>
       </div>
     </div>
@@ -36,12 +39,15 @@
 <main id="appMain"></main>
 
 <div id="listFooter" class="sticky-list-footer hidden">
+  <div class="footer-progress-bg" id="listProgressBg" aria-hidden="true"></div>
+  <div class="footer-progress-bar" id="listProgressBar" aria-hidden="true"></div>
   <div class="footer-inner">
     <div class="footer-counter">
       <svg class="counter-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="20" r="1.4" fill="currentColor" stroke="none"/><circle cx="17.5" cy="20" r="1.4" fill="currentColor" stroke="none"/><path d="M2.5 4h2.8l2.2 10.6a1.4 1.4 0 0 0 1.4 1.1h8.8a1.4 1.4 0 0 0 1.35-1.05L20.8 8H6.3"/></svg>
       <span class="counter" id="listCounter">0/0</span>
     </div>
     <div class="footer-total-col">
+      <span class="footer-total-label">TOTALE</span>
       <div class="total-value"><span id="purchasedTotal" class="total-progress">0,00</span><span class="total-progress-sep">/</span><span id="totalValue">0,00 €</span></div>
       <div id="missingPrices" class="total-missing hidden"></div>
     </div>
@@ -54,11 +60,7 @@
 </button>
 
 <nav class="bottom-nav" id="bottomNav" aria-label="Navigazione principale">
-  <button type="button" class="nav-btn active" data-page="home">
-    <span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4.5v-6h3v6H18a1 1 0 0 0 1-1V9.5"/></svg></span>
-    <span>Home</span>
-  </button>
-  <button type="button" class="nav-btn" data-page="list">
+  <button type="button" class="nav-btn active" data-page="list">
     <span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="m7.5 9 1.5 1.5L11.5 8M13.5 9h3.5M7.5 15l1.5 1.5L11.5 14M13.5 15h3.5"/></svg></span>
     <span>Lista</span>
   </button>
@@ -69,6 +71,10 @@
   <button type="button" class="nav-btn" data-page="archive">
     <span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-2-1.4-2 1.4-2-1.4-2 1.4-2-1.4L6 21V3Z"/><path d="M9 8.5h6M9 12.5h6M9 16.5h3.5"/></svg></span>
     <span>Archivio</span>
+  </button>
+  <button type="button" class="nav-btn" data-page="stats">
+    <span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16"/><rect x="6" y="12" width="3" height="8" rx="0.8"/><rect x="10.5" y="7" width="3" height="13" rx="0.8"/><rect x="15" y="4" width="3" height="16" rx="0.8"/></svg></span>
+    <span>Stats</span>
   </button>
 </nav>
 

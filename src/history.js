@@ -480,7 +480,7 @@ export async function importBackup(file) {
     localStorage.setItem("spesaSuMisura.selectedStore", "all");
     localStorage.setItem("spesaSuMisura.selectedStores", JSON.stringify(state.selectedStores));
     localStorage.setItem("spesaSuMisura.selectedCategory", "all");
-    state.page = "home";
+    state.page = "list";
     state.listScrollY = 0;
     state.restoreListScroll = false;
     window.scrollTo({ top: 0, behavior: "auto" });

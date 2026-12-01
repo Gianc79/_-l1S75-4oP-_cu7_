@@ -79,6 +79,9 @@ export function swipeWrap(rowHtml, extraClass = "", opts = {}) {
 export function bindSwipeDelete(root, rowSelector, onDelete, opts = {}) {
   if (!root) return;
   const onSwipeLeft = typeof opts.onSwipeLeft === "function" ? opts.onSwipeLeft : null;
+  const skipSelector = opts.allowDragHandleSwipe
+    ? 'input[type="checkbox"], .row-edit-inline, .store-star-btn'
+    : 'input[type="checkbox"], [data-drag-handle], .row-edit-inline, .store-star-btn';
   root.querySelectorAll(rowSelector).forEach((row) => {
     const wrap = row.closest(".swipe-wrap");
     if (!wrap) return;
@@ -89,7 +92,7 @@ export function bindSwipeDelete(root, rowSelector, onDelete, opts = {}) {
     const bgLeftIcon = bgLeft ? bgLeft.querySelector(".swipe-bg-icon") : null;
     row.addEventListener("pointerdown", (e) => {
       if (e.pointerType === "mouse" && e.button !== 0) return;
-      if (e.target.closest('input[type="checkbox"], [data-drag-handle], .row-edit-inline, .store-star-btn')) return;
+      if (e.target.closest(skipSelector)) return;
       if (row.dataset.swipeDeleting === "1" || row.dataset.dragging === "1") return;
       const pid = e.pointerId;
       const startX = e.clientX, startY = e.clientY;
@@ -722,16 +725,37 @@ export function attachSearchClear(inp, cb) {
   b.type = "button";
   b.className = "search-clear";
   b.setAttribute("aria-label", "Cancella testo");
+  b.tabIndex = -1;
   b.textContent = "\u00D7";
   box.appendChild(b);
   const upd = () => { b.hidden = !inp.value; };
   upd();
   inp.addEventListener("input", upd);
-  b.addEventListener("click", () => {
+  let lastClearTs = 0;
+  const doClear = () => {
+    const nowTs = Date.now();
+    if (nowTs - lastClearTs < 220) return;
+    lastClearTs = nowTs;
+    if (!inp.value) { upd(); return; }
     inp.value = "";
     upd();
     cb();
-    inp.focus();
+    if (document.activeElement !== inp) {
+      try { inp.focus({ preventScroll: true }); } catch (_) { try { inp.focus(); } catch (__) {} }
+    }
+  };
+  b.addEventListener("touchstart", (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+  b.addEventListener("mousedown", (e) => { e.preventDefault(); });
+  b.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (e.cancelable) e.preventDefault();
+    e.stopPropagation();
+    doClear();
+  });
+  b.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    doClear();
   });
 }
 
@@ -774,7 +798,7 @@ export function setPage(p, opts = {}) {
   render();
 }
 
-export function goBack(fallbackPage = "home") {
+export function goBack(fallbackPage = "list") {
   if ($("#modalRoot .modal-backdrop:not(.modal-closing) .modal")) {
     closeModal();
     return;
@@ -808,7 +832,11 @@ export function openCatalogTab(tab = "categories") {
 }
 
 export function openArchiveTab(tab = "receipts") {
-  state.archiveTab = tab;
+  if (tab === "stats") {
+    setPage("stats", { clearStack: true });
+    return;
+  }
+  state.archiveTab = "receipts";
   setPage("archive", { clearStack: true });
 }
 
@@ -825,7 +853,7 @@ export function updateHeader(title = null, subtitle = null) {
       tagEl.classList.toggle("hidden", !subtitle);
     }
   } else {
-    if (brandEl) brandEl.innerHTML = `SpesaSuMisura <span class="brand-ver">v. ${APP_VERSION}</span>`;
+    if (brandEl) brandEl.innerHTML = `<span class="brand-name">SpesaSuMisura</span> <span class="brand-ver">v. ${APP_VERSION}</span>`;
     if (tagEl) {
       tagEl.textContent = "La tua spesa, come la vuoi tu.";
       tagEl.classList.remove("hidden");
@@ -861,8 +889,8 @@ export function updateScrollTopButton(ev) {
   } else {
     btn.style.zIndex = "18";
     btn.style.bottom = state.page === "list"
-      ? "calc(182px + env(safe-area-inset-bottom))"
-      : "calc(82px + env(safe-area-inset-bottom))";
+      ? "calc(206px + env(safe-area-inset-bottom))"
+      : "calc(88px + env(safe-area-inset-bottom))";
     eligible = window.scrollY > 280;
   }
   clearTimeout(state.topBtnTimer);
@@ -964,18 +992,32 @@ export function wireSingleFilter(id, { onSelect, searchMaxLength = null, searchU
   const maxLen = Number.isInteger(searchMaxLength) && searchMaxLength > 0 ? searchMaxLength : 0;
   if (ds && maxLen) ds.maxLength = maxLen;
   if (ds && searchUppercase) forceUppercaseInput(ds);
+  let searchDirty = !!(ds && ds.value);
   const applySearch = () => {
     if (!ds) return;
     if (maxLen && ds.value.length > maxLen) ds.value = ds.value.slice(0, maxLen);
     if (dcl) dcl.hidden = !ds.value;
     const q = searchNorm(ds.value);
+    searchDirty = !!q;
     const rows = [...menu.querySelectorAll("[data-filter-label]")];
     const vis = applyDropdownSearch(menu, rows, ds.value, (row) => row.dataset.filterLabel, { insertBefore: emptyMsg });
     if (emptyMsg) emptyMsg.hidden = !q || vis > 0;
   };
   if (dcl) {
+    let lastClr = 0;
+    const clearFilterSearch = (e) => {
+      if (e.cancelable) e.preventDefault();
+      e.stopPropagation();
+      const t = Date.now();
+      if (t - lastClr < 220) return;
+      lastClr = t;
+      ds.value = "";
+      applySearch();
+    };
+    dcl.addEventListener("touchstart", (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
     dcl.addEventListener("mousedown", (e) => e.preventDefault());
-    dcl.addEventListener("click", (e) => { e.stopPropagation(); ds.value = ""; applySearch(); });
+    dcl.addEventListener("pointerdown", clearFilterSearch);
+    dcl.addEventListener("click", clearFilterSearch);
   }
   ds?.addEventListener("input", applySearch);
   trigger.addEventListener("click", (e) => {
@@ -984,7 +1026,7 @@ export function wireSingleFilter(id, { onSelect, searchMaxLength = null, searchU
     document.querySelectorAll(".custom-dropdown-menu, .store-filter-menu").forEach((m) => { if (m !== menu) m.hidden = true; });
     document.querySelectorAll(".custom-dropdown-trigger, .store-filter-trigger").forEach((t) => { if (t !== trigger) t.setAttribute("aria-expanded", "false"); });
     if (willOpen) {
-      if (ds) { ds.value = ""; applySearch(); }
+      if (ds && (ds.value || searchDirty)) { ds.value = ""; applySearch(); }
       const r = trigger.getBoundingClientRect();
       const below = window.innerHeight - r.bottom - 16;
       menu.style.maxHeight = Math.max(180, Math.min(360, Math.floor(below))) + "px";
@@ -1036,11 +1078,24 @@ export function wireCustomDropdown(id) {
       });
       if (emptyMsg) emptyMsg.hidden = !q || vis > 0;
     };
+    let lastClr = 0;
+    const clearDd = (e) => {
+      if (e.cancelable) e.preventDefault();
+      e.stopPropagation();
+      const t = Date.now();
+      if (t - lastClr < 220) return;
+      lastClr = t;
+      ds0.value = "";
+      runSearch();
+      try { ds0.focus({ preventScroll: true }); } catch (_) {}
+    };
+    dcl.addEventListener("touchstart", (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
     dcl.addEventListener("mousedown", (e) => e.preventDefault());
-    dcl.addEventListener("click", (e) => { e.stopPropagation(); ds0.value = ""; runSearch(); ds0.focus(); });
+    dcl.addEventListener("pointerdown", clearDd);
+    dcl.addEventListener("click", clearDd);
     ds0.addEventListener("input", runSearch);
     tr.addEventListener("click", () => {
-      setTimeout(() => { if (!mn.hidden) { ds0.value = ""; runSearch(); } }, 40);
+      if (!mn.hidden && ds0.value) { ds0.value = ""; runSearch(); }
     });
   }
   const trigger = $(`#${id}Trigger`), menu = $(`#${id}Menu`), field = $(`#${id}`);
@@ -1175,17 +1230,30 @@ export function initGlobalInputUndo() {
     }
   };
 
+  let lastUndoTs = 0;
   const triggerUndo = () => {
+    const nowTs = Date.now();
+    if (nowTs - lastUndoTs < 180) return;
+    lastUndoTs = nowTs;
     const inp = activeInput, orig = initialValue;
     if (!inp || !inp.isConnected) { hideUndoBtn(); return; }
     inp.value = orig;
     inp.classList.remove("has-undo-x", "has-undo-x-left");
     btn.hidden = true;
     inp.dispatchEvent(new Event("input", { bubbles: true }));
-    try { inp.focus(); } catch (_) {}
+    if (document.activeElement !== inp) {
+      try { inp.focus({ preventScroll: true }); } catch (_) { try { inp.focus(); } catch (__) {} }
+    }
   };
 
-  btn.addEventListener("pointerdown", (e) => { if (e.cancelable) e.preventDefault(); e.stopPropagation(); triggerUndo(); });
+  btn.addEventListener("touchstart", (e) => { if (e.cancelable) e.preventDefault(); e.stopPropagation(); }, { passive: false });
+  btn.addEventListener("mousedown", (e) => { e.preventDefault(); e.stopPropagation(); });
+  btn.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (e.cancelable) e.preventDefault();
+    e.stopPropagation();
+    triggerUndo();
+  });
   btn.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); });
 
   document.addEventListener("focusin", (e) => {

@@ -63,11 +63,11 @@ export async function init() {
     state.selectedCategory = "all";
   }
 
-  // Atterraggio sempre su Home all'apertura
-  state.page = "home";
+  // Atterraggio diretto su Lista all'apertura
+  state.page = "list";
   state.pageStack = [];
 
-  // Bottom nav (4 tab: home, list, catalog, archive)
+  // Bottom nav (4 tab: list, catalog, archive, stats)
   document.querySelectorAll(".nav-btn").forEach((b) => b.addEventListener("click", () => {
     setPage(b.dataset.page, { clearStack: true });
   }));
@@ -225,7 +225,7 @@ export async function init() {
   handleAppBack();
 
   const bt = $("#brandTitle");
-  if (bt) bt.innerHTML = `SpesaSuMisura <span class="brand-ver">v. ${APP_VERSION}</span>`;
+  if (bt) bt.innerHTML = `<span class="brand-name">SpesaSuMisura</span> <span class="brand-ver">v. ${APP_VERSION}</span>`;
 
   try {
     await render();

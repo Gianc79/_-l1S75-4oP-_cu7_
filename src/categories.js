@@ -18,8 +18,10 @@ export async function renderCategories() {
   }
 }
 
-export async function renderCategoriesSection(host) {
-  const [cats, products] = await Promise.all([allCategoriesSorted(), getAll("products")]);
+export async function renderCategoriesSection(host, preloaded = null) {
+  const [cats, products] = preloaded
+    ? [preloaded.cats, preloaded.products]
+    : await Promise.all([allCategoriesSorted(), getAll("products")]);
   const counts = {};
   for (const pr of products) if (pr.categoryId) counts[pr.categoryId] = (counts[pr.categoryId] || 0) + 1;
 
@@ -234,7 +236,7 @@ export async function renderCategoryDetail(id) {
 
   $("#appMain").innerHTML = `
     <div class="subpage-layout">
-      <section class="card form-card">
+      <section class="card form-card blue-card">
         <div class="field" style="margin-bottom:0">
           <label for="categoryName">Nome reparto <span class="label-hint">(max 25)</span></label>
           <input id="categoryName" type="text" maxlength="25" enterkeyhint="done" value="${esc(c.name)}" placeholder="Es. FRUTTA" autocomplete="off" autocapitalize="characters">
@@ -243,7 +245,7 @@ export async function renderCategoryDetail(id) {
 
       <section class="card form-card cat-members-card">
         <div class="cat-detail-sticky-head">
-          <div class="blue-band-head">
+          <div class="cat-detail-head-row">
             <h2 class="section-title">Articoli abbinati <span class="tnum" id="catMembersCount">(${all.length})</span></h2>
             <button type="button" class="btn btn-primary btn-small" id="catAddProduct">${ICONS.plus}<span>Abbina</span></button>
           </div>

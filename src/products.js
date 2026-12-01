@@ -18,19 +18,33 @@ export async function renderProducts() {
   }
 }
 
-export async function renderProductsSection(host) {
+export async function renderProductsSection(host, preloaded = null, isStillActive = () => true) {
   const [products, cats, storesList, assoc, prices, stg, listItems] = await Promise.all([
-    allProductsSorted(),
-    allCategoriesSorted(),
-    allStoresSorted(),
+    preloaded ? Promise.resolve(preloaded.products) : allProductsSorted(),
+    preloaded ? Promise.resolve(preloaded.cats) : allCategoriesSorted(),
+    preloaded ? Promise.resolve(preloaded.storesList) : allStoresSorted(),
     getAll("productStores"),
     getAll("productPrices"),
     settings(),
     activeItems()
   ]);
 
+  if (!isStillActive() || !host.isConnected) return;
+
   const cMap = Object.fromEntries(cats.map((c) => [c.id, c]));
   const priceLookup = buildPriceLookup(prices);
+  const storeSetByProduct = new Map();
+  for (const a of assoc) {
+    let set = storeSetByProduct.get(a.productId);
+    if (!set) { set = new Set(); storeSetByProduct.set(a.productId, set); }
+    set.add(a.storeId);
+  }
+  const listItemsByProduct = new Map();
+  for (const it of listItems) {
+    let arr = listItemsByProduct.get(it.productId);
+    if (!arr) { arr = []; listItemsByProduct.set(it.productId, arr); }
+    arr.push(it);
+  }
 
   if (state.productsView.store !== "all" && state.productsView.store !== "__none__" && !storesList.some((s) => s.id === state.productsView.store)) {
     state.productsView.store = "all";
@@ -69,14 +83,40 @@ export async function renderProductsSection(host) {
   const resetBtn = $("#resetProdFiltersBtn");
   const delAllBtn = $("#delAllProdsBtn");
 
+  // Event delegation per apertura articolo
+  listEl.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-prod-open]");
+    if (!btn) return;
+    openProductForm(btn.dataset.prodOpen, "catalog");
+  });
+
+  const handleSwipeDeleteProd = async (row) => {
+    const pid = row.dataset.prodDelete;
+    const p = products.find((x) => x.id === pid);
+    if (!p) return false;
+    const archivedCount = await countArchivedReceiptsForProduct(pid);
+    const archMsg = archivedCount > 0
+      ? `<br>Presente in <strong>${archivedCount} ${archivedCount === 1 ? "spesa archiviata" : "spese archiviate"}</strong> (i dati storici resteranno congelati).`
+      : "";
+    const yes = await confirmDialog("Elimina articolo", `Eliminare definitivamente <strong>${esc(productDisplayParts(p).title)}</strong>?${archMsg}`, "Elimina", { cancelFirst: true });
+    if (!yes) return false;
+    await performDeleteProducts([p]);
+    await renderCatalog();
+    showToast("Articolo eliminato");
+  };
+
   const getFiltered = () => {
     let list = products;
-    if (state.productsView.store !== "all") {
-      list = list.filter((p) => productInStore(p, assoc, state.productsView.store));
+    const stFilter = state.productsView.store;
+    if (stFilter !== "all") {
+      list = stFilter === "__none__"
+        ? list.filter((p) => !storeSetByProduct.has(p.id))
+        : list.filter((p) => storeSetByProduct.get(p.id)?.has(stFilter));
     }
-    if (state.productsView.cat !== "all") {
-      if (state.productsView.cat === "__none__") list = list.filter((p) => !p.categoryId || !cMap[p.categoryId]);
-      else list = list.filter((p) => p.categoryId === state.productsView.cat);
+    const catFilter = state.productsView.cat;
+    if (catFilter !== "all") {
+      if (catFilter === "__none__") list = list.filter((p) => !p.categoryId || !cMap[p.categoryId]);
+      else list = list.filter((p) => p.categoryId === catFilter);
     }
     if ((state.productsView.q || "").trim()) {
       list = filterBySearch(list, state.productsView.q, productSearchText);
@@ -84,7 +124,56 @@ export async function renderProductsSection(host) {
     return list;
   };
 
+  const renderCardHtml = (p, effectiveStoreId) => {
+    const dp = productDisplayParts(p);
+    const cat = p.categoryId ? cMap[p.categoryId] : null;
+    const du = displayUnit(p);
+    const pr = effectiveStoreId ? priceLookup.get(`${p.id}|${effectiveStoreId}`) : null;
+    const listPriceText = pr ? moneyPerUnit(pr.amountMinor, p) : `N/D \u20AC/${du}`;
+
+    const prodItems = listItemsByProduct.get(p.id) || [];
+    let promoUnitMinor = null;
+    if (prodItems.length) {
+      const matchingItems = effectiveStoreId
+        ? prodItems.filter((it) => it.storeId === effectiveStoreId)
+        : prodItems;
+      const checkItems = matchingItems.length ? matchingItems : prodItems;
+      for (const it of checkItems) {
+        const pricing = computeListItemPricing(it, priceLookup);
+        if (pricing.isPromo && pricing.effectiveUnitPriceMinor !== null) {
+          promoUnitMinor = pricing.effectiveUnitPriceMinor;
+          break;
+        }
+      }
+    }
+
+    return swipeWrap(`
+      <div class="list-row prod-card-row" data-prod-delete="${p.id}">
+        <button type="button" class="row-button prod-card-btn" data-prod-open="${p.id}">
+          <div class="row-main-line prod-row-title-1line">${dp.titleHtml}</div>
+          <div class="prod-card-body-row">
+            <div class="prod-row-brand brand-bold-blue">${dp.brand ? esc(dp.brand) : "&nbsp;"}</div>
+            <div class="prod-right-unit${dp.isSfuso ? " sfuso-unit-orange" : ""}">${esc(du)}</div>
+          </div>
+          <div class="prod-card-body-row">
+            <div class="prod-row-cat">${cat ? esc(cat.name) : '<span class="it">Senza reparto</span>'}</div>
+            <div class="prod-right-price-wrap">
+              ${promoUnitMinor !== null ? `<span class="promo-price-badge tnum">${esc(moneyPerUnit(promoUnitMinor, p))}</span>` : ""}
+              <span class="prod-right-price tnum${pr ? "" : " is-nd"}${promoUnitMinor !== null ? " is-struck" : ""}">${esc(listPriceText)}</span>
+            </div>
+          </div>
+        </button>
+      </div>
+    `, "swipe-compact");
+  };
+
+  let paintGen = 0;
+  let chunkRaf = 0;
+
   const paint = () => {
+    const gen = ++paintGen;
+    if (chunkRaf) { cancelAnimationFrame(chunkRaf); chunkRaf = 0; }
+
     const hasFilter = state.productsView.store !== "all" || state.productsView.cat !== "all" || !!(state.productsView.q || "").trim();
     if (resetBtn) {
       resetBtn.disabled = !hasFilter;
@@ -105,63 +194,42 @@ export async function renderProductsSection(host) {
       ? null
       : (filterStoreId !== "all" ? filterStoreId : (stg.defaultStoreId || null));
 
-    listEl.innerHTML = filtered.map((p) => {
-      const dp = productDisplayParts(p);
-      const cat = p.categoryId ? cMap[p.categoryId] : null;
-      const du = displayUnit(p);
-      const pr = effectiveStoreId ? priceLookup.get(`${p.id}|${effectiveStoreId}`) : null;
-      const listPriceText = pr ? moneyPerUnit(pr.amountMinor, p) : `N/D \u20AC/${du}`;
+    const FIRST_BATCH = 48;
+    const CHUNK_SIZE = 72;
 
-      // Cerca eventuale prezzo scontato nella lista attiva per questo articolo/negozio
-      const matchingItems = listItems.filter((it) => it.productId === p.id && (!effectiveStoreId || it.storeId === effectiveStoreId));
-      const fallbackItems = matchingItems.length ? matchingItems : listItems.filter((it) => it.productId === p.id);
-      let promoUnitMinor = null;
-      for (const it of fallbackItems) {
-        const pricing = computeListItemPricing(it, priceLookup);
-        if (pricing.isPromo && pricing.effectiveUnitPriceMinor !== null) {
-          promoUnitMinor = pricing.effectiveUnitPriceMinor;
-          break;
-        }
-      }
+    if (filtered.length <= FIRST_BATCH) {
+      listEl.innerHTML = filtered.map((p) => renderCardHtml(p, effectiveStoreId)).join("");
+      fitSingleLineTitles(listEl);
+      bindSwipeDelete(listEl, "[data-prod-delete]", handleSwipeDeleteProd);
+      return;
+    }
 
-      return swipeWrap(`
-        <div class="list-row prod-card-row" data-prod-delete="${p.id}">
-          <button type="button" class="row-button prod-card-btn" data-prod-open="${p.id}">
-            <div class="prod-card-left">
-              <div class="row-main-line prod-row-title-1line">${dp.titleHtml}</div>
-              <div class="prod-row-brand brand-bold-blue">${dp.brand ? esc(dp.brand) : "&nbsp;"}</div>
-              <div class="prod-row-cat">${cat ? esc(cat.name) : '<span class="it">Senza reparto</span>'}</div>
-            </div>
-            <div class="prod-card-right">
-              <div class="prod-right-unit${dp.isSfuso ? " sfuso-unit-orange" : ""}">${esc(du)}</div>
-              <div class="prod-right-price tnum${pr ? "" : " is-nd"}">${esc(listPriceText)}</div>
-              <div class="prod-right-promo">${promoUnitMinor !== null ? `<span class="promo-price-badge tnum">${esc(moneyPerUnit(promoUnitMinor, p))}</span>` : "&nbsp;"}</div>
-            </div>
-          </button>
-        </div>
-      `, "swipe-compact");
-    }).join("");
-
+    listEl.innerHTML = filtered.slice(0, FIRST_BATCH).map((p) => renderCardHtml(p, effectiveStoreId)).join("");
     fitSingleLineTitles(listEl);
+    bindSwipeDelete(listEl, "[data-prod-delete]", handleSwipeDeleteProd);
 
-    listEl.querySelectorAll("[data-prod-open]").forEach((btn) => {
-      btn.addEventListener("click", () => openProductForm(btn.dataset.prodOpen, "catalog"));
-    });
-
-    bindSwipeDelete(listEl, "[data-prod-delete]", async (row) => {
-      const pid = row.dataset.prodDelete;
-      const p = products.find((x) => x.id === pid);
-      if (!p) return false;
-      const archivedCount = await countArchivedReceiptsForProduct(pid);
-      const archMsg = archivedCount > 0
-        ? `<br>Presente in <strong>${archivedCount} ${archivedCount === 1 ? "spesa archiviata" : "spese archiviate"}</strong> (i dati storici resteranno congelati).`
-        : "";
-      const yes = await confirmDialog("Elimina articolo", `Eliminare definitivamente <strong>${esc(productDisplayParts(p).title)}</strong>?${archMsg}`, "Elimina", { cancelFirst: true });
-      if (!yes) return false;
-      await performDeleteProducts([p]);
-      await renderCatalog();
-      showToast("Articolo eliminato");
-    });
+    let offset = FIRST_BATCH;
+    const appendChunk = () => {
+      chunkRaf = 0;
+      if (gen !== paintGen || !isStillActive() || !listEl.isConnected) return;
+      const slice = filtered.slice(offset, offset + CHUNK_SIZE);
+      if (!slice.length) return;
+      const temp = document.createElement("div");
+      temp.innerHTML = slice.map((p) => renderCardHtml(p, effectiveStoreId)).join("");
+      const addedNodes = [...temp.children];
+      const frag = document.createDocumentFragment();
+      for (const n of addedNodes) frag.appendChild(n);
+      listEl.appendChild(frag);
+      for (const n of addedNodes) {
+        fitSingleLineTitles(n);
+        bindSwipeDelete(n, "[data-prod-delete]", handleSwipeDeleteProd);
+      }
+      offset += CHUNK_SIZE;
+      if (offset < filtered.length) {
+        chunkRaf = requestAnimationFrame(appendChunk);
+      }
+    };
+    chunkRaf = requestAnimationFrame(appendChunk);
   };
 
   wireSingleFilter("prodStoreFilter", {
@@ -187,6 +255,8 @@ export async function renderProductsSection(host) {
   resetBtn?.addEventListener("click", () => {
     state.productsView = { q: "", cat: "all", store: "all" };
     searchInp.value = "";
+    const clr = searchInp.parentElement?.querySelector(".search-clear");
+    if (clr) clr.hidden = true;
     updateSingleFilterUI("prodStoreFilter", { allLabel: "Tutti i negozi", options: storeOpts, selectedValue: "all" });
     updateSingleFilterUI("prodCatFilter", { allLabel: "Tutti i reparti", options: catOpts, selectedValue: "all" });
     paint();
@@ -356,7 +426,7 @@ export async function renderProductForm() {
     <div class="subpage-layout product-editor" id="productForm">
       <div class="desc-preview-bar" id="prodDescPreview"></div>
 
-      <section class="card form-card">
+      <section class="card form-card blue-card">
         <h2 class="section-title">Identit\xE0 articolo</h2>
         <div class="field">
           <div class="label-row">
@@ -380,12 +450,12 @@ export async function renderProductForm() {
         </div>
       </section>
 
-      <section class="card form-card">
+      <section class="card form-card blue-card">
         <h2 class="section-title">Imballo e contenuto</h2>
         <input type="hidden" id="prodPackaging" value="${esc(initialPackaging)}">
         <input type="hidden" id="prodPackUnit" value="${esc(initialPackUnit)}">
 
-        <div class="seg-control compact-seg" id="prodPackagingSeg" role="tablist">
+        <div class="seg-control compact-seg pack-seg-control" id="prodPackagingSeg" role="tablist">
           <button type="button" role="tab" class="seg-btn${initialPackaging === "confezione" ? " active" : ""}" data-pack-val="confezione" aria-selected="${initialPackaging === "confezione"}">Confezione</button>
           <button type="button" role="tab" class="seg-btn${initialPackaging === "sfuso" ? " active" : ""}" data-pack-val="sfuso" aria-selected="${initialPackaging === "sfuso"}">Sfuso</button>
         </div>
@@ -400,11 +470,14 @@ export async function renderProductForm() {
           <div class="pack-inputs-2col">
             <div class="field" style="margin-bottom:0">
               <label for="prodPackQty">Contenuto netto <span class="req-star" id="reqPackQty">*</span></label>
-              <input id="prodPackQty" type="text" inputmode="${isPiecePackUnit(initialPackUnit) ? "numeric" : "decimal"}" placeholder="${esc(packQtyPlaceholderFor(initialPackUnit))}" value="${esc(initialPackaging === "confezione" ? initFields.packQtyStr : "")}" autocomplete="off">
+              <div class="input-suffix-wrap">
+                <input id="prodPackQty" type="text" enterkeyhint="done" inputmode="${isPiecePackUnit(initialPackUnit) ? "numeric" : "decimal"}" placeholder="${esc(packQtyPlaceholderFor(initialPackUnit))}" value="${esc(initialPackaging === "confezione" ? initFields.packQtyStr : "")}" autocomplete="off">
+                <span class="input-unit-suffix" id="prodPackQtyUnitSuffix">${esc(initialPackUnit)}</span>
+              </div>
             </div>
             <div class="field${isPiecePackUnit(initialPackUnit) ? " hidden" : ""}" id="packPiecesField" style="margin-bottom:0">
-              <label for="prodPackPieces">N. pezzi <span class="label-hint">(fac.)</span></label>
-              <input id="prodPackPieces" type="number" inputmode="numeric" min="0" max="1000" placeholder="Es. 6" value="${esc(initFields.packPiecesStr || "")}" autocomplete="off">
+              <label for="prodPackPieces">Nr. pezzi/Confez.</label>
+              <input id="prodPackPieces" type="number" enterkeyhint="done" inputmode="numeric" min="0" max="1000" placeholder="facoltativo" value="${esc(initFields.packPiecesStr || "")}" autocomplete="off">
             </div>
           </div>
         </div>
@@ -412,14 +485,14 @@ export async function renderProductForm() {
         <div id="packSfusoBox" class="${initialPackaging === "sfuso" ? "" : "hidden"}" style="margin-top:12px">
           <div class="field" style="margin-bottom:0">
             <label>Unit\xE0 di vendita sfuso</label>
-            <div class="chip-row" id="prodSfusoUnitRow">
-              ${PROD_SFUSO_UNITS.map((u) => `<button type="button" class="filter-chip${initialPackUnit === u ? " active" : ""}" data-sfuso-unit="${u}">${u}</button>`).join("")}
+            <div class="unit-btn-grid" id="prodSfusoUnitRow">
+              ${PROD_SFUSO_UNITS.map((u) => `<button type="button" class="filter-chip unit-btn sfuso-unit-btn${initialPackUnit === u ? " active" : ""}" data-sfuso-unit="${u}">${u}</button>`).join("")}
             </div>
           </div>
         </div>
       </section>
 
-      <section class="card form-card" id="productStoreFields">
+      <section class="card form-card blue-card" id="productStoreFields">
         <div class="section-head" style="margin-bottom:4px">
           <h2 class="section-title">Negozi e prezzi unitari</h2>
         </div>
@@ -434,9 +507,9 @@ export async function renderProductForm() {
                 <span class="store-price-name">${storeChipHtml(s, { defaultBold: true })}</span>
               </label>
               <div class="store-price-input-wrap${checked ? "" : " hidden"}" id="priceField-${s.id}">
-                <span class="store-price-lbl">Prezzo listino</span>
+                <span class="store-price-lbl">Prezzo Listino</span>
                 <div class="store-price-input-group">
-                  <input type="text" inputmode="decimal" class="price-input tnum" id="price-${s.id}" placeholder="0,00" value="${esc(prVal)}" autocomplete="off">
+                  <input type="text" inputmode="decimal" enterkeyhint="done" class="price-input tnum" id="price-${s.id}" placeholder="0,00" value="${esc(prVal)}" autocomplete="off">
                   <span class="store-price-unit${initialPackaging === "sfuso" ? " sfuso-unit-orange" : ""}">\u20AC/${esc(displayUnit(initialSalesUnit, initialPackaging))}</span>
                 </div>
               </div>
@@ -446,7 +519,7 @@ export async function renderProductForm() {
       </section>
 
       ${showAddToListCard ? `
-        <section class="card form-card" id="addNewProdListBox">
+        <section class="card form-card blue-card" id="addNewProdListBox">
           <label class="switch-row" style="padding:0">
             <div>
               <strong>Aggiungi subito alla lista</strong>
@@ -459,18 +532,20 @@ export async function renderProductForm() {
               <label>Negozio per la lista</label>
               ${customDropdown("addNewProdStore", defaultAddStoreId, addStoreOptions, false, false, false)}
             </div>
-            <div class="field">
-              <label for="addNewProdQty">Quantit\xE0 (<span class="new-prod-qty-unit">${esc(displayUnit(initialSalesUnit, initialPackaging))}</span>)</label>
-              <div class="qty-stepper">
+            <div class="field inline-field-row">
+              <label for="addNewProdQty" class="inline-field-lbl">Quantit\xE0 (<span class="new-prod-qty-unit${initialPackaging === "sfuso" ? " sfuso-unit-orange" : ""}">${esc(displayUnit(initialSalesUnit, initialPackaging))}</span>)</label>
+              <div class="qty-stepper inline-qty-stepper">
                 <button type="button" class="step-btn" id="addNewProdQtyMinus" aria-label="Diminuisci">\u2212</button>
-                <input type="text" inputmode="decimal" class="tnum" id="addNewProdQty" value="${esc(fmtQtyUnit(1, initialSalesUnit))}" autocomplete="off">
+                <input type="text" inputmode="decimal" enterkeyhint="done" class="tnum" id="addNewProdQty" value="${esc(fmtQtyUnit(1, initialSalesUnit))}" autocomplete="off">
                 <button type="button" class="step-btn" id="addNewProdQtyPlus" aria-label="Aumenta">+</button>
               </div>
             </div>
             <div class="field" style="margin-bottom:0">
-              <label for="addNewProdDiscount">Prezzo scontato unitario <span class="label-hint">(facoltativo)</span></label>
-              <input type="text" inputmode="decimal" class="tnum" id="addNewProdDiscount" placeholder="0,00" autocomplete="off">
-              <label class="check-line" style="margin-top:8px">
+              <div class="inline-field-row">
+                <label for="addNewProdDiscount" class="inline-field-lbl">Prezzo Unit.<br>SCONTATO (\u20AC/<span class="new-prod-qty-unit${initialPackaging === "sfuso" ? " sfuso-unit-orange" : ""}">${esc(displayUnit(initialSalesUnit, initialPackaging))}</span>)</label>
+                <input type="text" inputmode="decimal" enterkeyhint="done" class="tnum inline-discount-input" id="addNewProdDiscount" placeholder="0,00" autocomplete="off">
+              </div>
+              <label class="check-line free-offer-check">
                 <input type="checkbox" id="addNewProdFreeOffer">
                 <span>Offerta gratuita (0,00 \u20AC)</span>
               </label>
@@ -610,6 +685,8 @@ export async function renderProductForm() {
       el.textContent = du;
       el.classList.toggle("sfuso-unit-orange", isSf);
     });
+    const qtySuffix = $("#prodPackQtyUnitSuffix");
+    if (qtySuffix) qtySuffix.textContent = pu;
     if (storesDescEl) storesDescEl.textContent = storesDescFor(pack, pu);
     const addQ = $("#addNewProdQty");
     if (addQ) {
@@ -753,6 +830,21 @@ export async function renderProductForm() {
       const c = eurosFromInput(inp.value);
       if (c !== null && !Number.isNaN(c)) inp.value = fmtPrice(c);
     });
+    inp.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.keyCode === 13) {
+        e.preventDefault();
+        inp.blur();
+        releaseModalKeyboard();
+      }
+    });
+  });
+
+  // Tap fuori dalle caselle di testo -> conferma/blur immediato su mobile
+  $("#productForm")?.addEventListener("pointerdown", (e) => {
+    const active = document.activeElement;
+    if (active && active.matches("input, textarea") && !e.target.closest("input, textarea, .input-undo-x, .input-clear-btn, .search-clear")) {
+      active.blur();
+    }
   });
 
   // Optional add-to-list wiring
@@ -777,6 +869,26 @@ export async function renderProductForm() {
       const next = quantityStepValue(Number.isFinite(cur) && cur > 0 ? cur : 1, su, 1);
       addQtyInp.value = fmtQtyUnit(next, su);
     });
+    addQtyInp.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.keyCode === 13) {
+        e.preventDefault();
+        addQtyInp.blur();
+        releaseModalKeyboard();
+      }
+    });
+    const commitDiscountInput = () => {
+      const c = eurosFromInput(addDiscInp.value);
+      if (c !== null && !Number.isNaN(c)) addDiscInp.value = fmtPrice(c);
+    };
+    addDiscInp.addEventListener("blur", commitDiscountInput);
+    addDiscInp.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.keyCode === 13) {
+        e.preventDefault();
+        commitDiscountInput();
+        addDiscInp.blur();
+        releaseModalKeyboard();
+      }
+    });
     addFreeCb.addEventListener("change", () => {
       addDiscInp.disabled = addFreeCb.checked;
       if (addFreeCb.checked) addDiscInp.value = "";
@@ -788,7 +900,7 @@ export async function renderProductForm() {
       await returnFn({ saved: false });
       return;
     }
-    goBack(returnPage === "home" ? "home" : (returnPage === "list" ? "list" : "catalog"));
+    goBack(returnPage === "list" ? "list" : "catalog");
   };
 
   $("#prodCancelBtn")?.addEventListener("click", cancelAction);
@@ -1089,9 +1201,6 @@ async function saveProductForm({ productId, returnPage, returnCategoryId, return
       setPage("list", { clearStack: true });
       showToast(msg);
     }
-  } else if (returnPage === "home") {
-    setPage("home", { clearStack: true });
-    showToast(msg);
   } else {
     state.catalogTab = "products";
     setPage("catalog", { clearStack: true });

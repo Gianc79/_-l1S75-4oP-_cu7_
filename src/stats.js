@@ -1,9 +1,9 @@
-// Cruscotto base Statistiche e Query storico prezzi (Archivio -> Statistiche)
+// Cruscotto Statistiche e Query storico prezzi (schermata Stats)
 import { state } from "./state.js";
 import { ICONS } from "./data.js";
 import { $, displayUnit, esc, filterBySearch, money, moneyPerUnit, norm, searchNorm, storeChipHtml, storeHasColors } from "./calculations.js";
 import { getAll } from "./storage.js";
-import { attachSearchClear, singleFilterHtml, wireSingleFilter } from "./ui.js";
+import { attachSearchClear, singleFilterHtml, updateHeader, wireSingleFilter } from "./ui.js";
 import { computeReceiptTotals, fmtIsoDate, openReceiptDetailWindow, receiptIsoDate, resolveReceiptItem, resolveReceiptStore } from "./archive.js";
 
 function periodBounds(period) {
@@ -21,6 +21,12 @@ function periodBounds(period) {
     return { from: `${y}-01-01`, label: `Anno ${y}` };
   }
   return { from: "", label: "Tutto lo storico" };
+}
+
+export async function renderStats() {
+  updateHeader();
+  $("#appMain").innerHTML = `<div class="hub-page" id="statsPageHost"></div>`;
+  await renderStatsSection($("#statsPageHost"));
 }
 
 export async function renderStatsSection(host) {

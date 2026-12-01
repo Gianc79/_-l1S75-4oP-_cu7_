@@ -18,9 +18,14 @@ export async function renderCatalog() {
   const tab = ["categories", "stores", "products"].includes(state.catalogTab) ? state.catalogTab : "categories";
   state.catalogTab = tab;
 
+  const sortedCats = [...cats].sort((a, b) => a.name.localeCompare(b.name, "it", { sensitivity: "base" }));
+  const sortedStores = [...storesList].sort((a, b) => a.name.localeCompare(b.name, "it", { sensitivity: "base" }));
+  const sortedProds = [...prods].sort((a, b) => a.name.localeCompare(b.name, "it", { sensitivity: "base" }));
+  const preloaded = { products: sortedProds, storesList: sortedStores, cats: sortedCats };
+
   $("#appMain").innerHTML = `
     <div class="hub-page">
-      <div class="seg-control" role="tablist" aria-label="Sezioni del catalogo">
+      <div class="seg-control catalog-seg-control" role="tablist" aria-label="Sezioni del catalogo">
         <button type="button" role="tab" class="seg-btn${tab === "categories" ? " active" : ""}" aria-selected="${tab === "categories"}" data-cat-tab="categories">
           <span>Reparti</span><span class="seg-count tnum">${cats.length}</span>
         </button>
@@ -35,17 +40,30 @@ export async function renderCatalog() {
     </div>
   `;
 
-  document.querySelectorAll("[data-cat-tab]").forEach((btn) => {
+  const host = $("#catalogTabBody");
+  let tabRenderSeq = 0;
+
+  const renderActiveTab = async (targetTab) => {
+    const seq = ++tabRenderSeq;
+    if (targetTab === "products") await renderProductsSection(host, preloaded, () => seq === tabRenderSeq);
+    else if (targetTab === "stores") await renderStoresSection(host, preloaded);
+    else await renderCategoriesSection(host, preloaded);
+  };
+
+  const tabBtns = [...document.querySelectorAll("[data-cat-tab]")];
+  tabBtns.forEach((btn) => {
     btn.addEventListener("click", () => {
       const next = btn.dataset.catTab;
       if (next === state.catalogTab) return;
       state.catalogTab = next;
-      renderCatalog();
+      tabBtns.forEach((b) => {
+        const isAct = b === btn;
+        b.classList.toggle("active", isAct);
+        b.setAttribute("aria-selected", String(isAct));
+      });
+      renderActiveTab(next);
     });
   });
 
-  const host = $("#catalogTabBody");
-  if (tab === "products") await renderProductsSection(host);
-  else if (tab === "stores") await renderStoresSection(host);
-  else await renderCategoriesSection(host);
+  await renderActiveTab(tab);
 }
