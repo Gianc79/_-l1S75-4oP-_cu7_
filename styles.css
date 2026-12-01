@@ -2696,6 +2696,53 @@ input.has-undo-x-left,.name-box input.has-undo-x-left,.name-box.dirty input.has-
 #productChoices .choice-row{padding:6px 11px}
 #productChoices .product-meta{display:block;margin-top:0;font-size:12px;font-weight:400;line-height:1.18;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
+/* v. 1.90 */
+/* Finestra Aggiungi articolo alla lista: prezzo unitario supermercato predefinito a destra sulla 3a riga */
+#productChoices .choice-bottom-row{display:flex;align-items:baseline;justify-content:space-between;gap:8px;width:100%;min-width:0}
+#productChoices .choice-bottom-row .product-meta{flex:1 1 auto;min-width:0}
+#productChoices .choice-unit-price{flex:0 0 auto;margin-left:auto;font-size:12.5px;font-weight:700;line-height:1.18;color:#123e6d;white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}
+#productChoices .choice-unit-price.is-nd{font-size:12px;font-weight:500;font-style:italic;color:var(--muted)}
+/* Finestra Archivio spese: cestino spostato nell'intestazione e subtotale allineato a destra nella fascia "I miei scontrini" */
+.modal.modal-themed:has(.archive-sheet)>.modal-header{gap:8px}
+.archive-header-trash{width:40px;height:40px;flex:0 0 40px;border-radius:11px;align-self:center}
+.archive-header-trash svg{width:21px;height:21px}
+.archive-sticky-stack .archive-sticky-banner{padding:8px 13.5px 8px 13px;gap:8px}
+.archive-sticky-stack .archive-sticky-banner .saved-list-head-left{gap:7px;min-width:0}
+.archive-sticky-stack .archive-sticky-banner .saved-list-title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.archive-banner-subtotal{background:#ffffff;color:#103b66;border:1px solid rgba(255,255,255,.75);padding:3px 9px;border-radius:9px;font-size:15px;font-weight:900;line-height:1.2;box-shadow:0 2px 6px rgba(8,28,54,.18);white-space:nowrap;flex:0 0 auto;margin-left:auto;text-align:right;font-variant-numeric:tabular-nums}
+.archive-row-total,.archive-search-item-row .receipt-item-total{font-variant-numeric:tabular-nums}
+.archive-search-item-row{padding-right:11px}
+@media(max-width:355px){.archive-sticky-stack .archive-sticky-banner{padding:8px 13.5px 8px 11px;gap:6px}.archive-sticky-stack .archive-sticky-banner .saved-list-title{font-size:14px}.archive-banner-subtotal{font-size:14px;padding:3px 9px}}
+
+/* Schermata Lista: icone Inizializza e Svuota spesa a sx del menu 3 puntini, pulsante Aggiungi a piena larghezza e offset intestazioni negozio */
+.toolbar.list-toolbar{flex-direction:column;align-items:stretch;gap:2px;min-height:38px;margin-bottom:4px}
+.list-toolbar .list-toolbar-top{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:38px;width:100%}
+.list-toolbar .list-toolbar-actions{display:flex;align-items:center;gap:2px;flex:0 0 auto;margin-left:auto}
+.list-toolbar .list-quick-actions{gap:7px;margin-left:0}
+.list-toolbar .list-quick-icon{width:38px;height:38px;flex:0 0 38px;border-radius:11px}
+.list-toolbar .list-quick-icon svg{width:24px;height:24px}
+.list-toolbar .list-quick-icon.trash-mini svg{width:21px;height:21px}
+.list-toolbar .kebab-menu-btn{width:38px;height:38px;flex:0 0 38px;margin-left:0;margin-right:-6px}
+.category-heading.store-list-heading{top:calc(var(--header-h,73px) + 54px)}
+@media(max-width:619px){.category-heading.store-list-heading{top:calc(var(--header-h,62px) + 54px)}}
+@media(max-width:430px){
+  .list-toolbar .list-quick-actions{gap:6px}
+  .list-toolbar .list-quick-icon{width:38px;height:38px;flex-basis:38px;border-radius:11px}
+  .list-toolbar .list-quick-icon svg{width:24px;height:24px}
+  .list-toolbar .list-quick-icon.trash-mini svg{width:21px;height:21px}
+}
+@media(max-width:360px){
+  .list-toolbar .list-toolbar-top{gap:6px}
+  .list-toolbar .list-quick-actions{gap:5px}
+  .list-toolbar .list-quick-icon{width:35px;height:35px;flex-basis:35px;border-radius:10px}
+  .list-toolbar .list-quick-icon svg{width:22px;height:22px}
+  .list-toolbar .list-quick-icon.trash-mini svg{width:19px;height:19px}
+  .list-toolbar .kebab-menu-btn{width:35px;height:35px;flex-basis:35px;margin-right:-6px}
+}
+/* Finestra Aggiungi articolo alla lista: prezzo di listino sulla 2a riga e prezzo SCONTATO più recente sulla 3a riga in riquadro giallo */
+#productChoices .choice-bottom-row{align-items:center;min-height:19px}
+#productChoices .choice-promo-price{flex:0 0 auto;margin-left:auto;display:inline-flex;align-items:center;justify-content:center;background:#ffe047;color:#123e6d;border:1px solid #e0b800;border-radius:5px;padding:1px 5px;font-size:11.5px;font-weight:850;line-height:1.15;white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}
+
 
 
 

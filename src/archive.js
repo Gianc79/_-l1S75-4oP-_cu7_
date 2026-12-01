@@ -1050,11 +1050,10 @@ export async function openArchiveWindow(opts = {}) {
       ${filterBarHtml}
       <div class="saved-list-head list-section-banner archive-sticky-banner">
         <div class="saved-list-head-left">
-          <span class="saved-list-icon archive-section-icon">${RECEIPT_ICON_SVG}</span>
           <span class="saved-list-title" id="archiveSectionTitle">I miei scontrini</span>
           <span class="title-count-badge" id="archiveCountBadge">${receipts.length}</span>
         </div>
-        <button type="button" class="header-icon trash-mini" id="delAllArchivedBtn" ${receipts.length ? "" : "disabled"} aria-label="Elimina tutte le spese archiviate" title="Elimina tutte le spese archiviate">${TRASH_OFFICE}</button>
+        <strong class="archive-banner-subtotal" id="archiveSubtotalValue" aria-label="Subtotale">${money(0)}</strong>
       </div>
     </div>
     <div class="saved-list-section archive-list-body">
@@ -1076,11 +1075,16 @@ export async function openArchiveWindow(opts = {}) {
   {
     const hh = $("#modalRoot .modal-header");
     hh.querySelector("h2").insertAdjacentHTML("beforeend", infoBtn);
+    const closeBtn = hh.querySelector("#modalCloseBtn");
+    const trashHtml = `<button type="button" class="header-icon trash-mini archive-header-trash${receipts.length ? "" : " dim"}" id="delAllArchivedBtn" ${receipts.length ? "" : "disabled"} aria-label="Elimina tutte le spese archiviate" title="Elimina tutte le spese archiviate">${TRASH_OFFICE}</button>`;
+    if (closeBtn) closeBtn.insertAdjacentHTML("beforebegin", trashHtml);
+    else hh.insertAdjacentHTML("beforeend", trashHtml);
     hh.insertAdjacentHTML("afterend", `<div class="info-pop" hidden>Clicca su una spesa archiviata per vederne i dettagli.<br>Scorri verso destra per eliminarla.<br>Puoi anche filtrare l'elenco per nome Spesa, Reparto, Marca o Articolo.</div>`);
   }
 
   const container = $("#archivedReceiptsContainer");
   const countBadge = $("#archiveCountBadge");
+  const subtotalEl = $("#archiveSubtotalValue");
   const searchInp = $("#archiveSearchInput");
   const searchCombo = $("#archiveSearchCombo");
   const searchScopeBtn = $("#archiveSearchScopeBtn");
@@ -1187,6 +1191,10 @@ export async function openArchiveWindow(opts = {}) {
 
     if (matchedItems) {
       if (countBadge) countBadge.textContent = String(matchedItems.length);
+      const matchedSubtotalMinor = matchedItems.reduce((sum, { item: it }) => (
+        sum + (it.priceMissing || !Number.isFinite(it.lineTotalMinor) ? 0 : it.lineTotalMinor)
+      ), 0);
+      if (subtotalEl) subtotalEl.textContent = money(matchedSubtotalMinor);
       if (!matchedItems.length) {
         const emptyMsg = searchField === "category"
           ? "Nessun articolo di questo reparto trovato nell'archivio spese."
@@ -1220,6 +1228,8 @@ export async function openArchiveWindow(opts = {}) {
     }
 
     if (countBadge) countBadge.textContent = String(visibleReceipts.length);
+    const receiptsSubtotalMinor = visibleReceipts.reduce((sum, r) => sum + computeReceiptTotals(r).finalTotalMinor, 0);
+    if (subtotalEl) subtotalEl.textContent = money(receiptsSubtotalMinor);
 
     if (!visibleReceipts.length) {
       const emptyReceiptMsg = !receipts.length

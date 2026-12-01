@@ -3,7 +3,7 @@ import { state } from "./state.js";
 import { SVG_CIRCLED_PLUS, TRASH_OFFICE, infoBtn } from "./data.js";
 import { $, displayUnit, esc, filterBySearch, norm, now, productDisplayParts, productSearchText, uuid } from "./calculations.js";
 import { allCategoriesSorted, allProductsSorted, categoryMap, getAll, getOne, putOne, txDone } from "./storage.js";
-import { attachSearchClear, bindSwipeDelete, closeModal, confirmDialog, forceUppercaseInput, infoPop, modal, releaseModalKeyboard, showToast, showUndoToast, swipeWrap, updateNav } from "./ui.js";
+import { attachSearchClear, bindSwipeDelete, closeModal, confirmDialog, forceUppercaseInput, infoPop, modal, releaseModalKeyboard, showToast, showUndoToast, swipeWrap, syncGlobalInputUndo, updateNav } from "./ui.js";
 import { openProductForm } from "./products.js";
 import { countArchivedReceiptsForCategory, deleteStaleTombstonesInTx, findOrphanCategoryMatch, prepareFrozenReceiptsForCategoryDelete, promptArchiveRelink, unifyOrphanCategoryIdsInTx } from "./archive.js";
 
@@ -149,6 +149,7 @@ export function openNewCategoryWindow(onClose, opts = {}) {
     if (!el) return;
     el.textContent = msg;
     el.className = "field-status" + (type === "info" ? " is-info" : type === "error" ? " is-error" : "");
+    syncGlobalInputUndo();
   };
   const add = async () => {
     const name = input().value.trim().toLocaleUpperCase("it");
@@ -161,11 +162,13 @@ export function openNewCategoryWindow(onClose, opts = {}) {
     if (name.length > 25) {
       setStatus("Massimo 25 caratteri.", "error");
       input().focus();
+      syncGlobalInputUndo();
       return;
     }
     if ((await getAll("categories")).some((x) => x.nameNormalized === norm(name))) {
       setStatus("Reparto gi\xE0 presente.", "error");
       input().focus();
+      syncGlobalInputUndo();
       return;
     }
     const { relinked } = await createCategoryRecord(name);
@@ -173,7 +176,7 @@ export function openNewCategoryWindow(onClose, opts = {}) {
     input().focus();
     setStatus(relinked ? "Reparto aggiunto e ricollegato allo storico." : "Nuovo reparto aggiunto.", "info");
   };
-  modal("Nuovo reparto", '<div class="field" style="margin-bottom:28px"><div class="label-row"><label for="categoryName">Nome <span class="label-hint">(max 25 caratteri)</span></label><span class="field-status" id="catNameStatus" aria-live="polite"></span></div><input id="categoryName" type="text" maxlength="25" enterkeyhint="done" placeholder="Es. SALUMI" autocomplete="off" autocapitalize="characters"></div>', [
+  modal("Nuovo reparto", '<div class="field" style="margin-bottom:28px"><div class="label-row"><label for="categoryName">Nome <span class="label-hint">(max 25 caratteri)</span></label><span class="field-status" id="catNameStatus" aria-live="polite"></span></div><input id="categoryName" type="text" maxlength="25" enterkeyhint="done" placeholder="Es. SALUMI" autocomplete="off" autocapitalize="characters" data-undo-initial=""></div>', [
     { label: "Chiudi", class: "btn-plain", action: () => {
       if (keepModalOnClose) {
         state.currentModal = null;

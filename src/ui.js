@@ -1664,6 +1664,10 @@ export function deleteIconSvg() {
 }
 
 let globalInputUndoBound = false;
+let globalInputUndoSync = null;
+export function syncGlobalInputUndo() {
+  if (typeof globalInputUndoSync === "function") globalInputUndoSync();
+}
 export function initGlobalInputUndo() {
   if (globalInputUndoBound || typeof document === "undefined") return;
   globalInputUndoBound = true;
@@ -1681,6 +1685,27 @@ export function initGlobalInputUndo() {
   let activeInput = null;
   let initialValue = "";
   let rafId = 0;
+  let layoutObs = null;
+
+  const stopLayoutObs = () => {
+    if (layoutObs) {
+      layoutObs.disconnect();
+      layoutObs = null;
+    }
+  };
+
+  const observeActiveLayout = (el) => {
+    stopLayoutObs();
+    if (!el || typeof ResizeObserver !== "function") return;
+    layoutObs = new ResizeObserver(() => {
+      schedulePosition();
+    });
+    layoutObs.observe(el);
+    const fieldEl = el.closest(".field");
+    if (fieldEl) layoutObs.observe(fieldEl);
+    const modalEl = el.closest(".modal");
+    if (modalEl) layoutObs.observe(modalEl);
+  };
 
   const isUndoEligible = (el) => {
     if (!el || el.tagName !== "INPUT") return false;
@@ -1702,6 +1727,7 @@ export function initGlobalInputUndo() {
       cancelAnimationFrame(rafId);
       rafId = 0;
     }
+    stopLayoutObs();
     if (activeInput) activeInput.classList.remove("has-undo-x", "has-undo-x-left");
     activeInput = null;
     initialValue = "";
@@ -1779,7 +1805,7 @@ export function initGlobalInputUndo() {
   };
 
   const schedulePosition = () => {
-    if (!activeInput || btn.hidden && activeInput.value === initialValue) return;
+    if (!activeInput || (btn.hidden && activeInput.value === initialValue)) return;
     if (rafId) return;
     rafId = requestAnimationFrame(positionUndoBtn);
   };
@@ -1796,6 +1822,11 @@ export function initGlobalInputUndo() {
       btn.classList.remove("is-left");
       btn.hidden = true;
     }
+  };
+
+  globalInputUndoSync = () => {
+    syncUndoBtn();
+    schedulePosition();
   };
 
   const triggerUndo = () => {
@@ -1834,8 +1865,14 @@ export function initGlobalInputUndo() {
     if (activeInput && activeInput !== el) hideUndoBtn();
     if (!isUndoEligible(el)) return;
     activeInput = el;
-    initialValue = el.value;
-    btn.hidden = true;
+    initialValue = el.dataset.undoInitial !== undefined ? el.dataset.undoInitial : el.value;
+    observeActiveLayout(el);
+    if (el.value !== initialValue) {
+      positionUndoBtn();
+      schedulePosition();
+    } else {
+      btn.hidden = true;
+    }
   });
 
   document.addEventListener("input", (e) => {
@@ -1848,6 +1885,8 @@ export function initGlobalInputUndo() {
     hideUndoBtn();
   });
 
+  document.addEventListener("animationend", schedulePosition, true);
+  document.addEventListener("transitionend", schedulePosition, true);
   document.addEventListener("scroll", schedulePosition, { capture: true, passive: true });
   window.addEventListener("resize", schedulePosition, { passive: true });
   if (window.visualViewport) {

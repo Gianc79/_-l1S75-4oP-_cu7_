@@ -691,8 +691,8 @@ export async function renderList() {
   const canEmptyList = visible.length > 0;
   const resetListIconSvg = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5" fill="#2f6db5" stroke="#173f73" stroke-width="1"/><path d="M7.2 7.2v3.9h3.9" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M8.1 14.3a5.2 5.2 0 1 0 1.3-5.7l-2.2 2.2" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   const emptyListLabel = savedLists.length ? "Nessuna lista caricata" : "Nessuna lista salvata";
-  let html = `<div class="toolbar list-toolbar"><div class="list-title-stack"><div class="title-row"><h1>La mia Lista</h1>${infoBtn}</div><div class="list-inuse-wrap"><div class="list-inuse-left"><span class="list-inuse-badge${_cl ? "" : " is-empty"}">${_cl ? esc(_cl.name) : emptyListLabel}</span>${_cl && isListModified ? '<span class="list-modified-badge" title="Modifiche non ancora salvate" aria-label="Modifiche non ancora salvate"><span class="list-modified-dot" aria-hidden="true"></span>modificata</span>' : ""}</div></div></div><button type="button" class="kebab-menu-btn" id="clearListBtn" aria-label="Menu della lista" title="Menu della lista"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5.5" r="2.1" fill="currentColor"/><circle cx="12" cy="12" r="2.1" fill="currentColor"/><circle cx="12" cy="18.5" r="2.1" fill="currentColor"/></svg></button></div>
-  ${infoPop("Componi la tua lista aggiungendo articoli.<br>Gli articoli verranno ordinati per negozio e secondo il relativo percorso di spesa.<br>Scorri a destra un articolo in lista per eliminarlo.")}<div class="sticky-action-wrap list-sticky-btn-wrap list-primary-action-row"><button class="btn btn-primary btn-block" id="addItemBtn">${SVG_CIRCLED_PLUS}<span>Aggiungi articolo alla lista</span></button><div class="list-quick-actions"><button type="button" class="header-icon list-quick-icon${canResetList ? "" : " dim"}" id="resetListQuickBtn" ${canResetList ? "" : "disabled"} aria-label="Inizializza spesa" title="Inizializza spesa">${resetListIconSvg}</button><button type="button" class="header-icon list-quick-icon trash-mini${canEmptyList ? "" : " dim"}" id="emptyListQuickBtn" ${canEmptyList ? "" : "disabled"} aria-label="Svuota Lista spesa" title="Svuota Lista spesa">${TRASH_OFFICE}</button></div></div>
+  let html = `<div class="toolbar list-toolbar"><div class="list-toolbar-top"><div class="title-row"><h1>La mia Lista</h1>${infoBtn}</div><div class="list-toolbar-actions"><div class="list-quick-actions"><button type="button" class="header-icon list-quick-icon${canResetList ? "" : " dim"}" id="resetListQuickBtn" ${canResetList ? "" : "disabled"} aria-label="Inizializza spesa" title="Inizializza spesa">${resetListIconSvg}</button><button type="button" class="header-icon list-quick-icon trash-mini${canEmptyList ? "" : " dim"}" id="emptyListQuickBtn" ${canEmptyList ? "" : "disabled"} aria-label="Svuota Lista spesa" title="Svuota Lista spesa">${TRASH_OFFICE}</button></div><button type="button" class="kebab-menu-btn" id="clearListBtn" aria-label="Menu della lista" title="Menu della lista"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5.5" r="2.1" fill="currentColor"/><circle cx="12" cy="12" r="2.1" fill="currentColor"/><circle cx="12" cy="18.5" r="2.1" fill="currentColor"/></svg></button></div></div><div class="list-inuse-wrap"><div class="list-inuse-left"><span class="list-inuse-badge${_cl ? "" : " is-empty"}">${_cl ? esc(_cl.name) : emptyListLabel}</span>${_cl && isListModified ? '<span class="list-modified-badge" title="Modifiche non ancora salvate" aria-label="Modifiche non ancora salvate"><span class="list-modified-dot" aria-hidden="true"></span>modificata</span>' : ""}</div></div></div>
+  ${infoPop("Componi la tua lista aggiungendo articoli.<br>Gli articoli verranno ordinati per negozio e secondo il relativo percorso di spesa.<br>Scorri a destra un articolo in lista per eliminarlo.")}<div class="sticky-action-wrap list-sticky-btn-wrap"><button class="btn btn-primary btn-block" id="addItemBtn">${SVG_CIRCLED_PLUS}<span>Aggiungi articolo alla lista</span></button></div>
   <div class="prod-filters-box prod-filters-split list-filters-box"><div class="prod-filters-head"><button type="button" class="filter-clear${listFilterActive ? "" : " dim"}" id="resetListFilters" ${listFilterActive ? "" : "disabled"} aria-label="Azzera tutti i filtri" title="Azzera tutti i filtri">${SVG_FILTER_CLEAR}</button></div><div class="prod-filters-grid">${singleFilterHtml({ id: "listStoreFilter", allLabel: "Tutti i negozi", options: storeOpts, selectedValue: storeVal, allDisabled: allStoresDisabled, searchMaxLength: 20, searchUppercase: true })}${singleFilterHtml({ id: "listCatFilter", allLabel: "Tutti i reparti", options: catOpts, selectedValue: catVal, allDisabled: allCatsDisabled, searchMaxLength: 25, searchUppercase: true })}</div></div>`;
   if (!visible.length) html += `<div class="empty" style="margin-top:14px">${items.length ? "Nessun articolo per questo filtro." : "La lista \xE8 vuota.<br>Inizia aggiungendo un articolo."}</div>`;
   else {
@@ -844,7 +844,41 @@ export async function checkCelebration() {
 }
 
 export async function openAddItem() {
-  const products = await allProductsSorted(), catList = await allCategoriesSorted(), stores2 = await allStoresSorted(), assoc = await getAll("productStores");
+  const [products, catList, stores2, assoc, st, prices, receipts] = await Promise.all([
+    allProductsSorted(),
+    allCategoriesSorted(),
+    allStoresSorted(),
+    getAll("productStores"),
+    settings(),
+    getAll("productPrices"),
+    getAll("archivedReceipts")
+  ]);
+  const defaultStoreId = st?.defaultStoreId && stores2.some((s) => s.id === st.defaultStoreId) ? st.defaultStoreId : null;
+  const priceByProdStore = new Map();
+  for (const pr of prices) {
+    if (pr.storeId && pr.amountMinor !== null && pr.amountMinor !== undefined) {
+      priceByProdStore.set(`${pr.productId}|${pr.storeId}`, pr.amountMinor);
+    }
+  }
+  const latestPromoByProdStore = new Map();
+  const sortedReceipts = [...receipts].sort((a, b) => {
+    const da = String(a.purchaseDate || (a.archivedAt || "").slice(0, 10));
+    const db = String(b.purchaseDate || (b.archivedAt || "").slice(0, 10));
+    if (da !== db) return db.localeCompare(da);
+    return String(b.archivedAt || "").localeCompare(String(a.archivedAt || ""));
+  });
+  for (const r of sortedReceipts) {
+    const rItems = Array.isArray(r?.items) ? r.items : [];
+    for (const it of rItems) {
+      if (!it || !it.productId || it.priceMissing || !it.isPromo) continue;
+      const eff = it.effectiveUnitPriceMinor;
+      if (!Number.isFinite(eff) || eff < 0) continue;
+      if (it.listUnitPriceMinor !== null && it.listUnitPriceMinor !== undefined && eff >= it.listUnitPriceMinor) continue;
+      const stKey = (it.storeId || r.storeId) || "__none__";
+      const k = `${it.productId}|${stKey}`;
+      if (!latestPromoByProdStore.has(k)) latestPromoByProdStore.set(k, eff);
+    }
+  }
   const catsById = Object.fromEntries(catList.map((c) => [c.id, c]));
   const prodStoreMap = new Map();
   for (const a of assoc) {
@@ -915,17 +949,42 @@ export async function openAddItem() {
     const scoped = products.filter((p) => matchesStore(p, asv.store) && matchesCat(p, asv.cat));
     const filtered = filterBySearch(scoped, inp.value, productSearchText);
     const items = await activeItems(), itemByProduct = new Map(items.map((i) => [i.productId, i]));
+    const targetStoreKey = asv.store === "all" ? defaultStoreId : asv.store;
     choices.innerHTML = filtered.length ? filtered.map((p) => {
       const existing = itemByProduct.get(p.id);
       const dp = productDisplayParts(p);
+      const unitLabel = displayUnit(p);
       const brandRow = dp.brand ? `<span class="row-brand">${esc(dp.brand)}</span>` : '<span class="row-brand is-empty" aria-hidden="true">&nbsp;</span>';
       const hasCat = !!(p.categoryId && catsById[p.categoryId]);
       const catLabel = hasCat ? catsById[p.categoryId].name : "Senza reparto";
-      const catRow = `<span class="product-meta${hasCat ? "" : " it"}">${esc(catLabel)}</span>`;
-      if (existing) {
-        return swipeWrap(`<div class="choice-row already-in-list" data-remove-added-product="${existing.id}"><div class="choice-main"><span class="item-top-row"><strong class="row-name fit-name">${dp.titleHtml}</strong><span class="row-qty">${esc(displayUnit(p))}</span></span>${brandRow}${catRow}</div></div>`, "swipe-choice");
+      const listPriceKey = targetStoreKey && targetStoreKey !== "__none__" ? `${p.id}|${targetStoreKey}` : null;
+      const hasListPrice = !!(listPriceKey && priceByProdStore.has(listPriceKey));
+      const listPriceMinor = hasListPrice ? priceByProdStore.get(listPriceKey) : null;
+      const unitPriceText = hasListPrice ? moneyPerUnit(listPriceMinor, p) : `N/D \u20AC/${unitLabel}`;
+      let promoPriceMinor = null;
+      if (targetStoreKey) {
+        if (existing && (existing.storeId || "__none__") === targetStoreKey) {
+          const hasManualUnit = existing.manualUnitPriceMinor !== undefined && existing.manualUnitPriceMinor !== null;
+          const hasManualAmount = existing.manualAmountMinor !== undefined && existing.manualAmountMinor !== null && existing.quantity > 0;
+          if (hasManualUnit || hasManualAmount) {
+            const eff = hasManualUnit ? existing.manualUnitPriceMinor : Math.round(existing.manualAmountMinor / existing.quantity);
+            if (Number.isFinite(eff) && eff >= 0 && (listPriceMinor === null || eff < listPriceMinor)) {
+              promoPriceMinor = eff;
+            }
+          }
+        }
+        if (promoPriceMinor === null) {
+          const promoKey = `${p.id}|${targetStoreKey}`;
+          if (latestPromoByProdStore.has(promoKey)) promoPriceMinor = latestPromoByProdStore.get(promoKey);
+        }
       }
-      return `<button type="button" class="choice-row choice-row-3d" data-add-product="${p.id}" aria-label="Aggiungi ${esc(dp.title)} alla lista"><span class="choice-main"><span class="item-top-row"><strong class="row-name fit-name">${dp.titleHtml}</strong><span class="row-qty">${esc(displayUnit(p))}</span></span>${brandRow}${catRow}</span></button>`;
+      const midRow = `<span class="choice-sub-row">${brandRow}<span class="choice-unit-price${hasListPrice ? "" : " is-nd"}">${esc(unitPriceText)}</span></span>`;
+      const promoPriceHtml = promoPriceMinor !== null ? `<span class="choice-promo-price">${esc(moneyPerUnit(promoPriceMinor, p))}</span>` : "";
+      const bottomRow = `<span class="choice-bottom-row"><span class="product-meta${hasCat ? "" : " it"}">${esc(catLabel)}</span>${promoPriceHtml}</span>`;
+      if (existing) {
+        return swipeWrap(`<div class="choice-row already-in-list" data-remove-added-product="${existing.id}"><div class="choice-main"><span class="item-top-row"><strong class="row-name fit-name">${dp.titleHtml}</strong><span class="row-qty">${esc(unitLabel)}</span></span>${midRow}${bottomRow}</div></div>`, "swipe-choice");
+      }
+      return `<button type="button" class="choice-row choice-row-3d" data-add-product="${p.id}" aria-label="Aggiungi ${esc(dp.title)} alla lista"><span class="choice-main"><span class="item-top-row"><strong class="row-name fit-name">${dp.titleHtml}</strong><span class="row-qty">${esc(unitLabel)}</span></span>${midRow}${bottomRow}</span></button>`;
     }).join("") : '<div class="empty">Nessun articolo trovato.</div>';
     choices.querySelectorAll("[data-add-product]").forEach((b) => b.addEventListener("click", () => addProductToList(b.dataset.addProduct)));
     bindSwipeDelete(choices, "[data-remove-added-product]", async (row) => {
