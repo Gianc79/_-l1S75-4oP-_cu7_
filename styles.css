@@ -1557,6 +1557,11 @@ input.has-fixed-clear {
   gap: 6px;
 }
 
+.store-card-row .row-main-line .store-chip,
+.store-card-row .row-main-line .store-chip-plain {
+  font-weight: 700;
+}
+
 .prod-row-title-1line {
   display: block;
   white-space: nowrap;
@@ -1589,7 +1594,7 @@ input.has-fixed-clear {
   color: var(--text-2);
 }
 
-/* Card Articolo Catalogo: riga 1 full-width, riga 2 Marca + u.m., riga 3 Reparto + Prezzo */
+/* Card Articolo Catalogo: riga 1 Titolo + u.m., riga 2 Marca, riga 3 Reparto + Prezzo */
 .prod-card-btn {
   flex-direction: column;
   align-items: stretch;
@@ -1604,6 +1609,15 @@ input.has-fixed-clear {
   justify-content: space-between;
   gap: 8px;
   width: 100%;
+  min-width: 0;
+}
+
+.prod-card-head-row {
+  align-items: baseline;
+}
+
+.prod-card-head-row .prod-row-title-1line {
+  flex: 1;
   min-width: 0;
 }
 
@@ -1629,14 +1643,19 @@ input.has-fixed-clear {
   line-height: 1.25;
 }
 
-.prod-right-unit {
+.prod-right-unit,
+.prod-right-unit.sfuso-unit-orange {
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 400;
   color: var(--text-2);
   line-height: 1.25;
   flex-shrink: 0;
   text-align: right;
   white-space: nowrap;
+}
+
+.prod-right-unit.sfuso-unit-orange {
+  color: #d96200;
 }
 
 .prod-right-price-wrap {
@@ -1656,7 +1675,7 @@ input.has-fixed-clear {
 }
 
 .prod-right-price.is-nd {
-  color: var(--amber);
+  color: var(--danger);
   font-weight: 600;
 }
 

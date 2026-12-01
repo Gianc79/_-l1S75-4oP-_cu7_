@@ -150,10 +150,12 @@ export async function renderProductsSection(host, preloaded = null, isStillActiv
     return swipeWrap(`
       <div class="list-row prod-card-row" data-prod-delete="${p.id}">
         <button type="button" class="row-button prod-card-btn" data-prod-open="${p.id}">
-          <div class="row-main-line prod-row-title-1line">${dp.titleHtml}</div>
+          <div class="prod-card-body-row prod-card-head-row">
+            <div class="row-main-line prod-row-title-1line">${dp.titleHtml}</div>
+            <div class="prod-right-unit${dp.isSfuso ? " sfuso-unit-orange" : ""}">${esc(du)}</div>
+          </div>
           <div class="prod-card-body-row">
             <div class="prod-row-brand brand-bold-blue">${dp.brand ? esc(dp.brand) : "&nbsp;"}</div>
-            <div class="prod-right-unit${dp.isSfuso ? " sfuso-unit-orange" : ""}">${esc(du)}</div>
           </div>
           <div class="prod-card-body-row">
             <div class="prod-row-cat">${cat ? esc(cat.name) : '<span class="it">Senza reparto</span>'}</div>
