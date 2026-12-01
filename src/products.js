@@ -1,1439 +1,768 @@
-// Gestione catalogo articoli e modulo creazione/modifica prodotto
+// Gestione articoli (catalogo) e scheda anagrafica completa a piena pagina (v. 1.91)
 import { state } from "./state.js";
-import { PROD_BRAND_MAX, PROD_CONFEZIONE_UNITS, PROD_LENGTH_UNITS, PROD_NAME_MAX, PROD_SFUSO_UNITS, PROD_VOLUME_UNITS, PROD_WEIGHT_UNITS, SVG_CIRCLED_PLUS, SVG_CIRCLE_X, SVG_FILTER_CLEAR, TRASH_OFFICE, infoBtn } from "./data.js";
-import { $, composeProductDescription, displayUnit, esc, eurosFromInput, extractProductFields, filterBySearch, fitStoreChipLabels, fmtQtyUnit, formatPackQtyValue, formatProductNetParts, formatTitleWithNetHtml, isLengthPackUnit, isPiecePackUnit, isVolumePackUnit, isWeightPackUnit, norm, now, packQtyPlaceholderFor, packQtyValid, parsePackPieces, parseQty, productDisplayParts, productSearchText, qtyValid, quantityStepValue, salesUnitForPackaging, storeChipHtml, storeHasColors, storesDescFor, uuid } from "./calculations.js";
-import { activeItems, allCategoriesSorted, allProductsSorted, allStoresSorted, categoryMap, getAll, getOne, putOne, settings, storeIdsForProduct, txDone } from "./storage.js";
-import { attachSearchClear, bindSwipeDelete, closeModal, confirmDialog, customDropdown, forceUppercaseInput, infoPop, modal, releaseModalKeyboard, selectAllOnFocus, setDropdownValue, showToast, singleFilterHtml, swipeWrap, tipBtn, updateSingleFilterUI, wireCustomDropdown, wireSingleFilter } from "./ui.js";
-import { actuallyAddItem, openAddItem, openNewListItemEditor, renderList } from "./shoppingList.js";
-import { createCategoryRecord, openCategoryForm, openCategoryProductPicker, renderCategories } from "./categories.js";
+import { ICONS, PROD_BRAND_MAX, PROD_CONFEZIONE_UNITS, PROD_NAME_MAX, PROD_SFUSO_UNITS, SVG_FILTER_CLEAR, TRASH_OFFICE } from "./data.js";
+import { $, buildPriceLookup, composeProductDescription, displayUnit, esc, eurosFromInput, extractProductFields, filterBySearch, fitStoreChipLabels, fmtQtyUnit, formatPackQtyValue, formatProductNetParts, formatTitleWithNetHtml, isLengthPackUnit, isPiecePackUnit, isVolumePackUnit, moneyPerUnit, norm, now, packQtyPlaceholderFor, packQtyValid, parsePackPieces, parseQty, productDisplayParts, productInStore, productSearchText, qtyValid, quantityStepValue, salesUnitForPackaging, storeChipHtml, storeHasColors, storesDescFor, uuid } from "./calculations.js";
+import { activeItems, allCategoriesSorted, allProductsSorted, allStoresSorted, getAll, getOne, settings, txDone } from "./storage.js";
+import { attachSearchClear, bindSwipeDelete, closeModal, confirmDialog, customDropdown, forceUppercaseInput, goBack, modal, releaseModalKeyboard, selectAllOnFocus, setDropdownValue, setPage, showToast, singleFilterHtml, swipeWrap, updateHeader, updateSingleFilterUI, wireCustomDropdown, wireSingleFilter } from "./ui.js";
+import { createCategoryRecord } from "./categories.js";
 import { countArchivedReceiptsForProduct, deleteStaleTombstonesInTx, findOrphanProductMatch, prepareFrozenReceiptsForProductDelete, promptArchiveRelink, unifyOrphanProductIdsInTx } from "./archive.js";
-import { render } from "./router.js";
+import { actuallyAddItem, openNewListItemEditor } from "./shoppingList.js";
+import { renderCatalog } from "./catalog.js";
 
 export async function renderProducts() {
-  const [products, cats, catList, stores2, assoc] = await Promise.all([
+  if (state.page === "catalog" && state.catalogTab === "products") {
+    await renderCatalog();
+  } else {
+    state.catalogTab = "products";
+    setPage("catalog", { clearStack: true });
+  }
+}
+
+export async function renderProductsSection(host) {
+  const [products, cats, storesList, assoc, prices] = await Promise.all([
     allProductsSorted(),
-    categoryMap(),
     allCategoriesSorted(),
     allStoresSorted(),
-    getAll("productStores")
+    getAll("productStores"),
+    getAll("productPrices")
   ]);
-  const prodStoreMap = new Map();
-  for (const a of assoc) {
-    let s = prodStoreMap.get(a.productId);
-    if (!s) {
-      s = new Set();
-      prodStoreMap.set(a.productId, s);
-    }
-    s.add(a.storeId);
+
+  const cMap = Object.fromEntries(cats.map((c) => [c.id, c]));
+  const priceLookup = buildPriceLookup(prices);
+
+  if (state.productsView.store !== "all" && state.productsView.store !== "__none__" && !storesList.some((s) => s.id === state.productsView.store)) {
+    state.productsView.store = "all";
   }
-  const hasInStore = (p, sid) => {
-    if (!sid) return true;
-    const s = prodStoreMap.get(p.id);
-    if (sid === "__none__") return !s || s.size === 0;
-    return !!s && s.has(sid);
-  };
-  const pv = state.productsView;
-  if (typeof pv.store !== "string" || (pv.store !== "all" && pv.store !== "__none__" && !stores2.some((x) => x.id === pv.store))) pv.store = "all";
-  if (typeof pv.cat !== "string" || (pv.cat !== "all" && pv.cat !== "__none__" && !catList.some((c) => c.id === pv.cat))) pv.cat = "all";
-  const matchesStore = (p, sid) => sid === "all" || hasInStore(p, sid);
-  const matchesCat = (p, cid) => cid === "all" || (cid === "__none__" ? !p.categoryId : p.categoryId === cid);
-  const computeOpts = () => {
-    const storeVal = pv.store, catVal = pv.cat;
-    const storeOpts = [{ id: "__none__", label: "Senza negozio", html: '<span style="font-style:italic">Senza negozio</span>' }].concat(stores2.map((x) => ({ id: x.id, label: x.name, html: storeHasColors(x) ? storeChipHtml(x) : "" }))).map((o) => ({
-      ...o,
-      disabled: o.id !== storeVal && !products.some((p) => hasInStore(p, o.id) && matchesCat(p, catVal))
-    }));
-    const catOpts = [{ id: "__none__", label: "Senza reparto", html: '<span style="font-style:italic">Senza reparto</span>' }].concat(catList.map((c) => ({ id: c.id, label: c.name }))).map((o) => ({
-      ...o,
-      disabled: o.id !== catVal && !products.some((p) => matchesStore(p, storeVal) && (o.id === "__none__" ? !p.categoryId : p.categoryId === o.id))
-    }));
-    return { storeOpts, catOpts, showAllStores: storeVal === "all", showAllCats: catVal === "all", allStoresDisabled: storeOpts.every((o) => o.disabled), allCatsDisabled: catOpts.every((o) => o.disabled) };
-  };
-  let curOpts = computeOpts();
-  $("#appMain").innerHTML = `<div class="toolbar"><div class="title-row"><h1>Articoli</h1><span class="title-count-badge" id="productsCount">${products.length}</span>${infoBtn}</div><button type="button" class="header-icon trash-mini" id="delAllProductsBtn" aria-label="Elimina tutti gli articoli" title="Elimina tutti gli articoli">${TRASH_OFFICE}</button></div>${infoPop("Crea e gestisci il database dei tuoi articoli.<br>Per eliminare un singolo articolo, scorri il relativo riquadro verso destra.")}<div class="sticky-action-wrap"><button class="btn btn-primary btn-block" id="newProductBtn">${SVG_CIRCLED_PLUS}<span>Crea un nuovo articolo</span></button></div><div class="prod-filters-box prod-filters-split"><div class="prod-filters-head"><button type="button" class="filter-clear" id="resetProdFilters" aria-label="Azzera tutti i filtri" title="Azzera tutti i filtri">${SVG_FILTER_CLEAR}</button></div><div class="prod-filters-grid">${singleFilterHtml({ id: "prodFilterStore", allLabel: "Tutti i negozi", options: curOpts.storeOpts, selectedValue: pv.store, allDisabled: curOpts.allStoresDisabled, searchMaxLength: 20, searchUppercase: true })}${singleFilterHtml({ id: "prodFilterCat", allLabel: "Tutti i reparti", options: curOpts.catOpts, selectedValue: pv.cat, allDisabled: curOpts.allCatsDisabled, searchMaxLength: 25, searchUppercase: true })}</div></div><div class="products-search-sticky"><div class="search-wrap"><input type="search" class="search-input" id="productsSearch" maxlength="25" placeholder="Cerca articolo o marca..." aria-label="Cerca articolo o marca" autocomplete="off"></div></div><div id="productsList"></div>`;
-  const d = $("#delAllProductsBtn");
-  const scopeOf = () => products.filter((x) => matchesStore(x, pv.store) && matchesCat(x, pv.cat));
-  const filteredOf = () => filterBySearch(scopeOf(), pv.q, productSearchText);
-  const paint = () => {
-    curOpts = computeOpts();
-    pv.q = $("#productsSearch").value;
-    const filtered = filteredOf();
-    const isAnyFilter = !curOpts.showAllCats || !curOpts.showAllStores || !!pv.q.trim();
-    d.disabled = !filtered.length;
-    d.classList.toggle("dim", !filtered.length);
-    const delLbl = isAnyFilter ? "Elimina gli articoli filtrati" : "Elimina tutti gli articoli";
-    d.title = delLbl;
-    d.setAttribute("aria-label", delLbl);
-    updateSingleFilterUI("prodFilterStore", { allLabel: "Tutti i negozi", options: curOpts.storeOpts, selectedValue: pv.store, allDisabled: curOpts.allStoresDisabled });
-    updateSingleFilterUI("prodFilterCat", { allLabel: "Tutti i reparti", options: curOpts.catOpts, selectedValue: pv.cat, allDisabled: curOpts.allCatsDisabled });
-    {
-      const rf = $("#resetProdFilters");
-      const storeFiltered = !curOpts.allStoresDisabled && !curOpts.showAllStores;
-      const catFiltered = !curOpts.allCatsDisabled && !curOpts.showAllCats;
-      const act = !!(storeFiltered || catFiltered || (pv.q && pv.q.trim()));
-      rf.disabled = !act;
-      rf.classList.toggle("dim", !act);
+  if (state.productsView.cat !== "all" && state.productsView.cat !== "__none__" && !cats.some((c) => c.id === state.productsView.cat)) {
+    state.productsView.cat = "all";
+  }
+
+  const storeOpts = [{ id: "__none__", label: "Senza negozio", html: '<span class="it">Senza negozio</span>' }]
+    .concat(storesList.map((s) => ({ id: s.id, label: s.name, html: storeHasColors(s) ? storeChipHtml(s) : "" })));
+  const catOpts = [{ id: "__none__", label: "Senza reparto", html: '<span class="it">Senza reparto</span>' }]
+    .concat(cats.map((c) => ({ id: c.id, label: c.name })));
+
+  host.innerHTML = `
+    <div class="section-toolbar">
+      <button type="button" class="btn btn-primary btn-grow" id="newProductBtn">${ICONS.plusCircle}<span>Nuovo articolo</span></button>
+      <button type="button" class="icon-btn-subtle${products.length ? "" : " dim"}" id="delAllProdsBtn" ${products.length ? "" : "disabled"} aria-label="Elimina articoli filtrati" title="Elimina articoli">${TRASH_OFFICE}</button>
+    </div>
+    <div class="filters-row">
+      ${singleFilterHtml({ id: "prodStoreFilter", allLabel: "Tutti i negozi", options: storeOpts, selectedValue: state.productsView.store, searchUppercase: true })}
+      ${singleFilterHtml({ id: "prodCatFilter", allLabel: "Tutti i reparti", options: catOpts, selectedValue: state.productsView.cat, searchUppercase: true })}
+      <button type="button" class="icon-btn-subtle" id="resetProdFiltersBtn" aria-label="Azzera filtri" title="Azzera filtri">${SVG_FILTER_CLEAR}</button>
+    </div>
+    <div class="search-wrap" style="margin-bottom:10px">
+      <input type="search" id="prodSearch" class="search-input" maxlength="25" placeholder="Cerca articolo o marca\u2026" autocomplete="off" value="${esc(state.productsView.q || "")}">
+    </div>
+    <div class="list-stack" id="productsList"></div>
+  `;
+
+  const listEl = $("#productsList");
+  const searchInp = $("#prodSearch");
+  const resetBtn = $("#resetProdFiltersBtn");
+  const delAllBtn = $("#delAllProdsBtn");
+
+  const getFiltered = () => {
+    let list = products;
+    if (state.productsView.store !== "all") {
+      list = list.filter((p) => productInStore(p, assoc, state.productsView.store));
     }
-    $("#productsCount").textContent = String(filtered.length);
-    $("#productsList").innerHTML = filtered.length ? filtered.map((p) => {
+    if (state.productsView.cat !== "all") {
+      if (state.productsView.cat === "__none__") list = list.filter((p) => !p.categoryId || !cMap[p.categoryId]);
+      else list = list.filter((p) => p.categoryId === state.productsView.cat);
+    }
+    if ((state.productsView.q || "").trim()) {
+      list = filterBySearch(list, state.productsView.q, productSearchText);
+    }
+    return list;
+  };
+
+  const paint = () => {
+    const hasFilter = state.productsView.store !== "all" || state.productsView.cat !== "all" || !!(state.productsView.q || "").trim();
+    if (resetBtn) {
+      resetBtn.disabled = !hasFilter;
+      resetBtn.classList.toggle("dim", !hasFilter);
+    }
+    const filtered = getFiltered();
+    if (delAllBtn) {
+      delAllBtn.disabled = !filtered.length;
+      delAllBtn.classList.toggle("dim", !filtered.length);
+    }
+    if (!filtered.length) {
+      listEl.innerHTML = `<div class="empty">${products.length ? "Nessun articolo corrisponde ai filtri." : "Il catalogo \xE8 vuoto. Crea il primo articolo con il pulsante qui sopra."}</div>`;
+      return;
+    }
+
+    const activeStoreId = state.productsView.store !== "all" && state.productsView.store !== "__none__" ? state.productsView.store : null;
+
+    listEl.innerHTML = filtered.map((p) => {
       const dp = productDisplayParts(p);
-      const brandRow = dp.brand ? `<span class="row-brand">${esc(dp.brand)}</span>` : '<span class="row-brand is-empty" aria-hidden="true">&nbsp;</span>';
-      const catLabel = cats[p.categoryId]?.name || "Senza reparto";
-      const catHtml = p.categoryId && cats[p.categoryId] ? esc(catLabel) : `<span class="it">${esc(catLabel)}</span>`;
-      return swipeWrap(`<div class="list-row compact prod-card-row" data-delete-product="${p.id}"><button type="button" class="row-button" style="text-align:left" data-product="${p.id}"><span class="item-top-row"><span class="row-name">${dp.titleHtml}</span><span class="row-qty">${esc(displayUnit(p))}</span></span>${brandRow}<span class="product-meta">${catHtml}</span></button></div>`, "swipe-compact");
-    }).join("") : '<div class="empty">Nessun articolo. Puoi crearne uno con il pulsante qui sopra.</div>';
-    $("#productsList").querySelectorAll("[data-product]").forEach((b) => b.addEventListener("click", () => openProductForm(b.dataset.product, "products")));
-    bindSwipeDelete($("#productsList"), "[data-delete-product]", async (row) => {
-      const pid = row.dataset.deleteProduct;
-      const [p, archivedCount] = await Promise.all([getOne("products", pid), countArchivedReceiptsForProduct(pid)]);
+      const cat = p.categoryId ? cMap[p.categoryId] : null;
+      const storeCount = assoc.filter((a) => a.productId === p.id).length;
+      const pr = activeStoreId ? priceLookup.get(`${p.id}|${activeStoreId}`) : null;
+      const metaParts = [];
+      if (dp.brand) metaParts.push(esc(dp.brand));
+      metaParts.push(cat ? esc(cat.name) : '<span class="it">Senza reparto</span>');
+      if (activeStoreId) {
+        metaParts.push(pr ? `<strong class="tnum">${esc(moneyPerUnit(pr.amountMinor, p))}</strong>` : '<span class="muted">N/D</span>');
+      } else if (storeCount > 0) {
+        metaParts.push(`<span class="tnum">${storeCount} ${storeCount === 1 ? "negozio" : "negozi"}</span>`);
+      }
+      return swipeWrap(`
+        <div class="list-row" data-prod-delete="${p.id}">
+          <button type="button" class="row-button" data-prod-open="${p.id}">
+            <div class="row-main-line">${dp.titleHtml}</div>
+            <div class="row-meta-line">${metaParts.join(' <span class="meta-sep">\u00B7</span> ')}</div>
+          </button>
+          <span class="row-right-unit">${esc(displayUnit(p))}</span>
+        </div>
+      `, "swipe-compact");
+    }).join("");
+
+    listEl.querySelectorAll("[data-prod-open]").forEach((btn) => {
+      btn.addEventListener("click", () => openProductForm(btn.dataset.prodOpen, "catalog"));
+    });
+
+    bindSwipeDelete(listEl, "[data-prod-delete]", async (row) => {
+      const pid = row.dataset.prodDelete;
+      const p = products.find((x) => x.id === pid);
       if (!p) return false;
-      const dpDel = productDisplayParts(p);
-      const delLabel = [dpDel.title, dpDel.brand].filter(Boolean).join(" ") || p.name;
-      const archNote = archivedCount > 0
-        ? `<br>Presente in <strong>${archivedCount} ${archivedCount === 1 ? "spesa archiviata" : "spese archiviate"}</strong>, che verr${archivedCount === 1 ? "\xE0" : "anno"} comunque conservat${archivedCount === 1 ? "a" : "e"}.`
+      const archivedCount = await countArchivedReceiptsForProduct(pid);
+      const archMsg = archivedCount > 0
+        ? `<br>Presente in <strong>${archivedCount} ${archivedCount === 1 ? "spesa archiviata" : "spese archiviate"}</strong> (i dati storici resteranno congelati).`
         : "";
-      const yes = await confirmDialog("Elimina articolo", `L\u2019articolo \u201C${esc(delLabel)}\u201D verr\xE0 rimosso definitivamente dal database.${archNote}<br>Procedere comunque?`, "Elimina", { closeButton: false, backdropClose: false });
+      const yes = await confirmDialog("Elimina articolo", `Eliminare definitivamente <strong>${esc(productDisplayParts(p).title)}</strong>?${archMsg}`, "Elimina", { cancelFirst: true });
       if (!yes) return false;
-      const [associations, prices, items, allCats, receipts] = await Promise.all([
-        getAll("productStores"),
-        getAll("productPrices"),
-        getAll("shoppingListItems"),
-        getAll("categories"),
-        getAll("archivedReceipts")
-      ]);
-      const cMap = Object.fromEntries(allCats.map((c) => [c.id, c]));
-      const frozenReceipts = prepareFrozenReceiptsForProductDelete(new Set([pid]), { [pid]: p }, cMap, receipts);
-      const snapPs = associations.filter((x) => x.productId === pid);
-      const snapPp = prices.filter((x) => x.productId === pid);
-      const snapIts = items.filter((x) => x.productId === pid);
-      const tombId = uuid();
-      const tx = state.db.transaction(["products", "productStores", "productPrices", "shoppingListItems", "archivedReceipts", "tombstones"], "readwrite");
-      tx.objectStore("products").delete(pid);
-      for (const x of snapPs) tx.objectStore("productStores").delete(x.id);
-      for (const x of snapPp) tx.objectStore("productPrices").delete(x.id);
-      for (const x of snapIts) tx.objectStore("shoppingListItems").delete(x.id);
-      for (const fr of frozenReceipts) tx.objectStore("archivedReceipts").put(fr);
-      tx.objectStore("tombstones").put({ id: tombId, entityType: "product", entityId: pid, deletedAt: now(), revision: Date.now() });
-      await txDone(tx);
-      await renderProducts();
+      await performDeleteProducts([p]);
+      await renderCatalog();
       showToast("Articolo eliminato");
     });
   };
-  const productsSearchEl = $("#productsSearch");
-  productsSearchEl.value = (pv.q || "").slice(0, 25);
-  productsSearchEl.addEventListener("input", () => {
-    if (productsSearchEl.value.length > 25) productsSearchEl.value = productsSearchEl.value.slice(0, 25);
-    paint();
-  });
-  attachSearchClear(productsSearchEl, paint);
-  wireSingleFilter("prodFilterStore", {
-    searchMaxLength: 20,
+
+  wireSingleFilter("prodStoreFilter", {
     searchUppercase: true,
     onSelect: (val) => {
-      pv.store = val || "all";
+      state.productsView.store = val || "all";
+      updateSingleFilterUI("prodStoreFilter", { allLabel: "Tutti i negozi", options: storeOpts, selectedValue: state.productsView.store });
       paint();
     }
   });
-  wireSingleFilter("prodFilterCat", {
-    searchMaxLength: 25,
+  wireSingleFilter("prodCatFilter", {
     searchUppercase: true,
     onSelect: (val) => {
-      pv.cat = val || "all";
+      state.productsView.cat = val || "all";
+      updateSingleFilterUI("prodCatFilter", { allLabel: "Tutti i reparti", options: catOpts, selectedValue: state.productsView.cat });
       paint();
     }
   });
-  $("#resetProdFilters").onclick = () => {
-    pv.store = "all";
-    pv.cat = "all";
-    pv.q = "";
-    const sInp = $("#productsSearch");
-    if (sInp) sInp.value = "";
+
+  attachSearchClear(searchInp, () => { state.productsView.q = ""; paint(); });
+  searchInp.addEventListener("input", () => { state.productsView.q = searchInp.value.slice(0, 25); paint(); });
+
+  resetBtn?.addEventListener("click", () => {
+    state.productsView = { q: "", cat: "all", store: "all" };
+    searchInp.value = "";
+    updateSingleFilterUI("prodStoreFilter", { allLabel: "Tutti i negozi", options: storeOpts, selectedValue: "all" });
+    updateSingleFilterUI("prodCatFilter", { allLabel: "Tutti i reparti", options: catOpts, selectedValue: "all" });
     paint();
-  };
-  d.onclick = async () => {
-    const targets = filteredOf();
+  });
+
+  $("#newProductBtn")?.addEventListener("click", () => {
+    const presetCat = state.productsView.cat !== "all" && state.productsView.cat !== "__none__" ? state.productsView.cat : null;
+    const presetStore = state.productsView.store !== "all" && state.productsView.store !== "__none__" ? state.productsView.store : null;
+    openProductForm(null, "catalog", null, null, presetCat, [], null, { presetStore });
+  });
+
+  delAllBtn?.addEventListener("click", async () => {
+    const targets = getFiltered();
     if (!targets.length) return;
-    const qTrim = String(pv.q || "").trim();
-    const isFiltered = !curOpts.showAllCats || !curOpts.showAllStores || !!qTrim;
-    let dlgTitle = isFiltered ? (targets.length === 1 ? "Elimina articolo" : "Elimina articoli") : "Elimina articoli";
-    let msg = "Tutti gli articoli del database verranno rimossi definitivamente.<br>Procedere comunque?";
-    if (isFiltered) {
-      if (targets.length === 1) {
-        const dpOne = productDisplayParts(targets[0]);
-        const oneLbl = [dpOne.title, dpOne.brand].filter(Boolean).join(" ") || targets[0].name;
-        msg = `L\u2019articolo \u201C${esc(oneLbl)}\u201D verr\xE0 rimosso definitivamente dal database.<br>Procedere comunque?`;
-      } else {
-        const parts = [];
-        if (!curOpts.showAllCats) {
-          const cid = pv.cat;
-          const cn = cid === "__none__" ? "Senza reparto" : (catList.find((c) => c.id === cid) || {}).name;
-          parts.push(cid === "__none__" ? "senza reparto" : `del reparto \u201C${esc(cn)}\u201D`);
-        }
-        if (!curOpts.showAllStores) {
-          const sid = pv.store;
-          const sn = (stores2.find((x) => x.id === sid) || {}).name;
-          parts.push(sid === "__none__" ? "senza negozio" : `del negozio \u201C${esc(sn)}\u201D`);
-        }
-        if (qTrim) {
-          parts.push(`corrispondenti alla ricerca \u201C${esc(qTrim)}\u201D`);
-        }
-        msg = `I ${targets.length} articoli ${parts.join(" ")} verranno rimossi definitivamente.<br>Procedere comunque?`;
-      }
-    }
-    if (!await confirmDialog(dlgTitle, msg, "Elimina", { backdropClose: false })) return;
-    const ids = new Set(targets.map((x) => x.id));
-    const [ps, pp, its, allCats, receipts] = await Promise.all([
-      getAll("productStores"),
-      getAll("productPrices"),
-      getAll("shoppingListItems"),
-      getAll("categories"),
-      getAll("archivedReceipts")
-    ]);
-    const pMap = Object.fromEntries(targets.map((x) => [x.id, x]));
-    const cMap = Object.fromEntries(allCats.map((c) => [c.id, c]));
-    const frozenReceipts = prepareFrozenReceiptsForProductDelete(ids, pMap, cMap, receipts);
-    const tx = state.db.transaction(["products", "productStores", "productPrices", "shoppingListItems", "archivedReceipts", "tombstones"], "readwrite");
-    for (const x of targets) {
-      tx.objectStore("products").delete(x.id);
-      tx.objectStore("tombstones").put({ id: uuid(), entityType: "product", entityId: x.id, deletedAt: now(), revision: Date.now() });
-    }
-    ps.forEach((x) => {
-      if (ids.has(x.productId)) tx.objectStore("productStores").delete(x.id);
-    });
-    pp.forEach((x) => {
-      if (ids.has(x.productId)) tx.objectStore("productPrices").delete(x.id);
-    });
-    its.forEach((x) => {
-      if (ids.has(x.productId)) tx.objectStore("shoppingListItems").delete(x.id);
-    });
-    for (const fr of frozenReceipts) tx.objectStore("archivedReceipts").put(fr);
-    await txDone(tx);
-    pv.q = "";
-    await renderProducts();
+    const yes = await confirmDialog(
+      `Elimina ${targets.length} ${targets.length === 1 ? "articolo" : "articoli"}`,
+      "Gli articoli selezionati verranno rimossi definitivamente dal catalogo e dalla lista attiva. Gli scontrini archiviati resteranno congelati.",
+      "Elimina",
+      { cancelFirst: true }
+    );
+    if (!yes) return;
+    await performDeleteProducts(targets);
+    await renderCatalog();
     showToast(targets.length === 1 ? "Articolo eliminato" : "Articoli eliminati");
-  };
+  });
+
   paint();
-  $("#newProductBtn").addEventListener("click", () => openProductForm(null, "products"));
 }
 
-export async function openProductForm(productId, returnPage = "products", returnCategoryId = null, returnFn = null, keepCategoryId = null, pendingCats = [], initialOverride = null) {
-  const [dbP, cats, ss, dbAssoc, dbPrices, allProducts, st] = await Promise.all([
-    productId ? getOne("products", productId) : Promise.resolve(null),
-    allCategoriesSorted(),
-    allStoresSorted(),
-    productId ? storeIdsForProduct(productId) : Promise.resolve([]),
+async function performDeleteProducts(targets) {
+  const [associations, prices, items, allCats, receipts] = await Promise.all([
+    getAll("productStores"),
     getAll("productPrices"),
-    getAll("products"),
-    settings()
+    getAll("shoppingListItems"),
+    getAll("categories"),
+    getAll("archivedReceipts")
   ]);
-  const p = initialOverride?.product || dbP;
-  const assoc = initialOverride
-    ? (Array.isArray(initialOverride.selectedStores) ? initialOverride.selectedStores : [])
-    : dbAssoc;
-  const prices = initialOverride && p
-    ? dbPrices
-        .filter((x) => x.productId !== p.id)
-        .concat((initialOverride.priceRecords || []).map((pr) => ({ productId: p.id, storeId: pr.storeId, amountMinor: pr.amountMinor })))
-    : dbPrices;
-  const rawPendingCats = [
-    ...(Array.isArray(initialOverride?.pendingCategories) ? initialOverride.pendingCategories : []),
-    ...(Array.isArray(pendingCats) ? pendingCats : [])
-  ].filter((c) => c && c.id && c.name);
-  const pendingCategoryList = [];
-  for (const c of rawPendingCats) {
-    if (!pendingCategoryList.some((x) => x.id === c.id || x.nameNormalized === c.nameNormalized)) {
-      pendingCategoryList.push(c);
-    }
+  const pMap = Object.fromEntries(targets.map((p) => [p.id, p]));
+  const cMap = Object.fromEntries(allCats.map((c) => [c.id, c]));
+  const idSet = new Set(targets.map((p) => p.id));
+  const frozenReceipts = prepareFrozenReceiptsForProductDelete(idSet, pMap, cMap, receipts);
+  const tx = state.db.transaction(["products", "productStores", "productPrices", "shoppingListItems", "archivedReceipts", "tombstones"], "readwrite");
+  for (const p of targets) {
+    tx.objectStore("products").delete(p.id);
+    tx.objectStore("tombstones").put({ id: uuid(), entityType: "product", entityId: p.id, deletedAt: now(), revision: Date.now() });
   }
-  const allCats = [...cats, ...pendingCategoryList].sort((a, b) => a.name.localeCompare(b.name, "it", { sensitivity: "base" }));
-  const existingBrands = [...new Set(
-    allProducts
-      .map((x) => String(x.brand || "").trim().replace(/\s+/g, " ").toLocaleUpperCase("it"))
-      .filter(Boolean)
-  )].sort((a, b) => a.localeCompare(b, "it", { sensitivity: "base" }));
+  for (const x of associations) if (idSet.has(x.productId)) tx.objectStore("productStores").delete(x.id);
+  for (const x of prices) if (idSet.has(x.productId)) tx.objectStore("productPrices").delete(x.id);
+  for (const x of items) if (idSet.has(x.productId)) tx.objectStore("shoppingListItems").delete(x.id);
+  for (const fr of frozenReceipts) tx.objectStore("archivedReceipts").put(fr);
+  await txDone(tx);
+}
+
+// Apertura editor articolo come pagina a pieno schermo (niente modali annidate!)
+export async function openProductForm(
+  productId = null,
+  returnPage = "catalog",
+  returnCategoryId = null,
+  returnFn = null,
+  presetCategoryId = null,
+  pendingCategories = [],
+  initialOverride = null,
+  extraOpts = {}
+) {
   state.editingProductId = productId;
   state.productReturnPage = returnPage;
   state.productReturnCategoryId = returnCategoryId;
   state.productReturnFn = returnFn;
-  let filterPreselectedCat = "";
-  let filterPreselectedStore = "";
-  if (!productId) {
-    const candidateCat = returnPage === "products" ? state.productsView.cat : (returnPage === "addItem" ? state.addItemViewState.cat : "");
-    if (candidateCat && candidateCat !== "all" && candidateCat !== "__none__" && allCats.some((c) => c.id === candidateCat)) {
-      filterPreselectedCat = candidateCat;
-    }
-    const candidateStore = returnPage === "products" ? state.productsView.store : (returnPage === "addItem" ? state.addItemViewState.store : "");
-    if (candidateStore && candidateStore !== "all" && candidateStore !== "__none__" && ss.some((s) => s.id === candidateStore)) {
-      filterPreselectedStore = candidateStore;
-    }
-  }
-  const validKeepCat = keepCategoryId && allCats.some((c) => c.id === keepCategoryId) ? keepCategoryId : "";
-  const selectedCategory = validKeepCat || p?.categoryId || returnCategoryId || filterPreselectedCat || "";
+  state.productFormOpts = {
+    productId,
+    returnPage,
+    returnCategoryId,
+    returnFn,
+    presetCategoryId,
+    pendingCategories: Array.isArray(pendingCategories) ? pendingCategories : [],
+    initialOverride,
+    prefillName: extraOpts.prefillName || "",
+    presetStore: extraOpts.presetStore || null,
+    defaultAddToList: !!extraOpts.defaultAddToList
+  };
+  setPage("productForm");
+}
+
+function buildDescPreviewHtml(itemNameVal, brandVal, packQtyVal, packUnitVal, packagingVal, packPiecesVal) {
+  const n = String(itemNameVal || "").trim().replace(/\s+/g, " ");
+  const b = String(brandVal || "").trim().replace(/\s+/g, " ").toLocaleUpperCase("it");
+  const isSfuso = packagingVal === "sfuso";
+  const { piecesPart, netPart } = formatProductNetParts(packQtyVal, packUnitVal, false, packagingVal, packPiecesVal);
+  const titleHtml = formatTitleWithNetHtml(n, netPart, isSfuso, piecesPart);
+  if (!titleHtml && !b) return '<span class="muted">Compila nome e formato per vedere l\'anteprima</span>';
+  return `<div class="desc-preview-title">${titleHtml || "\u2014"}</div>${b ? `<div class="desc-preview-brand">${esc(b)}</div>` : ""}`;
+}
+
+export async function renderProductForm() {
+  const opts = state.productFormOpts || { productId: state.editingProductId, returnPage: "catalog" };
+  const {
+    productId = null,
+    returnPage = "catalog",
+    returnCategoryId = null,
+    returnFn = null,
+    presetCategoryId = null,
+    pendingCategories = [],
+    initialOverride = null,
+    prefillName = "",
+    presetStore = null,
+    defaultAddToList = false
+  } = opts;
+
+  const isDeferred = returnPage === "editor" && typeof returnFn === "function";
+  const dbP = productId ? await getOne("products", productId) : null;
+  const p = initialOverride?.product ? { ...dbP, ...initialOverride.product } : dbP;
+  const isEditing = !!productId && !initialOverride?.saveAsNew;
+
+  updateHeader(isEditing ? "Modifica articolo" : "Nuovo articolo", "Anagrafica e prezzi");
+
+  const [dbCats, storesList, allProducts, allAssocs, allPrices, stg] = await Promise.all([
+    allCategoriesSorted(),
+    allStoresSorted(),
+    getAll("products"),
+    getAll("productStores"),
+    getAll("productPrices"),
+    settings()
+  ]);
+
+  const pendingCatList = [...pendingCategories];
+  const cats = [...dbCats, ...pendingCatList].sort((a, b) => a.name.localeCompare(b.name, "it", { sensitivity: "base" }));
+  const existingBrands = [...new Set(allProducts.map((x) => String(x.brand || "").trim().toLocaleUpperCase("it")).filter(Boolean))].sort((a, b) => a.localeCompare(b, "it"));
+
   const initFields = extractProductFields(p);
+  if (!p && prefillName) initFields.itemName = prefillName.slice(0, PROD_NAME_MAX);
+
+  const initSelectedStores = initialOverride?.selectedStores
+    ? new Set(initialOverride.selectedStores)
+    : (productId
+      ? new Set(allAssocs.filter((a) => a.productId === productId).map((a) => a.storeId))
+      : new Set(presetStore ? [presetStore] : (stg.defaultStoreId ? [stg.defaultStoreId] : [])));
+
+  const initPricesMap = new Map();
+  if (initialOverride?.priceRecords) {
+    for (const r of initialOverride.priceRecords) initPricesMap.set(r.storeId, r.amountMinor);
+  } else if (productId) {
+    for (const r of allPrices) if (r.productId === productId) initPricesMap.set(r.storeId, r.amountMinor);
+  }
+
   const initialPackaging = initFields.packaging;
   const initialPackUnit = initFields.packUnit;
-  const initialPackQtyStr = initialPackaging === "sfuso" ? (isPiecePackUnit(initialPackUnit) ? "1" : "1,000") : initFields.packQtyStr;
-  const initialPackPiecesStr = initialPackaging === "sfuso" ? "" : (isPiecePackUnit(initialPackUnit) ? initialPackQtyStr : initFields.packPiecesStr);
   const initialSalesUnit = salesUnitForPackaging(initialPackaging, initialPackUnit);
-  const netContentTipHtml = (packVal) => packVal === "sfuso"
-    ? 'Riportare solo l\u2019unit\xE0 di vendita.<br>Esempi:<ul class="tip-list"><li><em>Pesce fresco:</em> "<strong>kg</strong>";</li><li><em>Uova sfuse:</em> "<strong>pz</strong>".</li></ul>'
-    : 'Riportare il contenuto netto della confezione e l\u2019eventuale numero di pezzi al suo interno (pezzi/Cf).<br>Esempi:<ul class="tip-list"><li><em>Confezione da 300 g di 6 brioches:</em><br>selezionare "<strong>g</strong>", poi digitare "<strong>300</strong>" e "<strong>6</strong>" pezzi/Cf;</li><li><em>Carta da forno da 25 metri:</em><br>selezionare "<strong>m</strong>", poi digitare "<strong>25</strong>" e "<strong>1</strong>" pezzi/Cf (1 rotolo a Confezione) o lasciare vuoto.</li></ul>';
-  const buildDescPreviewHtml = (itemNameVal, brandVal, packQtyVal, packUnitVal, packVal, packPiecesVal = "") => {
-    const isSfuso = packVal === "sfuso";
-    const { piecesPart, netPart } = formatProductNetParts(packQtyVal, packUnitVal, false, packVal, packPiecesVal);
-    const line1Html = formatTitleWithNetHtml(itemNameVal, netPart, isSfuso, piecesPart);
-    const line2 = String(brandVal || "").trim().replace(/\s+/g, " ").toLocaleUpperCase("it");
-    return `<span class="prod-desc-line1">${line1Html || "&nbsp;"}</span><span class="prod-desc-line2">${line2 ? esc(line2) : "&nbsp;"}</span>`;
-  };
-  const initialDescHtml = buildDescPreviewHtml(initFields.itemName, initFields.brand, initialPackQtyStr, initialPackUnit, initialPackaging, initialPackPiecesStr);
-  const initialIsPiece = isPiecePackUnit(initialPackUnit);
-  const initialPiecesDisabled = initialPackaging === "sfuso" || initialIsPiece;
-  const initialPiecesExpanded = !initialPiecesDisabled && Boolean(String(initialPackPiecesStr || "").trim());
-  const storeIcon = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h18l-2-5H5L3 9Z"/><path d="M5 9v10h14V9M9 19v-6h6v6"/></svg>';
-  const packIcon = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 7.5v9L12 21l8-4.5v-9L12 3Z"/><path d="M12 12 4 7.5M12 12l8-4.5M12 12v9"/></svg>';
-  const looseIcon = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3M5 9h14l-1.5 11h-11L5 9Z"/><circle cx="12" cy="14" r="2.2"/></svg>';
-  const chevSvg = '<svg class="prod-um-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-  const storesDescText = storesDescFor(initialPackaging, initialPackUnit);
-  const initialAddStore = st?.defaultStoreId && ss.some((s) => s.id === st.defaultStoreId)
-    ? st.defaultStoreId
-    : (assoc.length === 1 && ss.some((s) => s.id === assoc[0]) ? assoc[0] : "");
-  const addStoreOptions = ss.map((s) => {
-    const chip = storeHasColors(s) ? storeChipHtml(s) : "";
-    const nameHtml = chip || `<span class="dd-opt-name">${esc(s.name)}</span>`;
-    return { ...s, menuName: s.name, labelHtml: nameHtml, menuHtml: nameHtml };
-  });
-  const initialDisplayUnit = displayUnit(initialSalesUnit, initialPackaging);
-  const addListBoxHtml = (returnPage === "editor" || returnPage === "replaceItem")
-    ? ""
-    : `<div class="new-prod-add-list-box" id="addNewProdListBox"><label class="check-line new-prod-add-list-opt" for="addNewProdToList"><input type="checkbox" id="addNewProdToList"><span>Aggiungi alla lista della spesa</span></label><div class="new-prod-add-fields is-inactive" id="addNewProdFields"><div class="new-prod-store-row">${customDropdown("addNewProdStore", initialAddStore, addStoreOptions, true, true)}</div><div class="new-prod-qty-row" id="addNewProdQtyRow"><label for="addNewProdQty">Quantit\xE0<br>[<span class="new-prod-qty-unit">${esc(initialDisplayUnit)}</span>]</label><div class="qty-row new-prod-qty-ctrl"><button type="button" id="addNewProdQtyMinus" aria-label="Diminuisci quantit\xE0" disabled>\u2212</button><div class="name-box"><input id="addNewProdQty" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" translate="no" spellcheck="false" value="${esc(fmtQtyUnit(1, initialSalesUnit))}" disabled readonly tabindex="-1"></div><button type="button" id="addNewProdQtyPlus" aria-label="Aumenta quantit\xE0" disabled>\uFF0B</button></div></div><div class="new-prod-discount-row manual-amount-box" id="addNewProdDiscountRow"><label for="addNewProdDiscount"><strong>Prezzo Unit.<br>SCONTATO</strong></label><div class="manual-input-wrap"><div class="name-box"><button type="button" class="manual-price-clear" id="addNewProdDiscountClear" aria-label="Cancella prezzo scontato" title="Cancella prezzo scontato" hidden>${SVG_CIRCLE_X}</button><input id="addNewProdDiscount" type="text" inputmode="decimal" enterkeyhint="done" maxlength="8" placeholder="0,00" autocomplete="off" translate="no" spellcheck="false" disabled readonly tabindex="-1"></div><span class="price-eur">\u20AC/<span class="new-prod-qty-unit">${esc(initialDisplayUnit)}</span></span></div></div><div class="new-prod-free-offer-row"><label class="check-line free-offer-opt" for="addNewProdFreeOffer"><input type="checkbox" id="addNewProdFreeOffer" disabled tabindex="-1"><span>Articolo in offerta gratuita</span></label></div></div></div>`;
-  const packagingTipHtml = `<div class="info-pop tip-pop" id="prodPackagingTip" hidden><div>Alcuni esempi:</div><table class="tip-examples-table"><thead><tr><th>ARTICOLO</th><th>IMBALLO</th></tr></thead><tbody><tr><td>Patate sfuse</td><td class="tip-pack-sfuso">Sfuso (@kg)</td></tr><tr><td>Patate in rete da 2kg</td><td class="tip-pack-confezione">Confezione (2kg)</td></tr><tr><td>Uova sfuse</td><td class="tip-pack-sfuso">Sfuso (@pz)</td></tr><tr><td>Uova in cartone 6pz</td><td class="tip-pack-confezione">Confezione (6pz)</td></tr><tr><td>Cassa 6 bottiglie x 2lt</td><td class="tip-pack-confezione">Confezione (12lt)</td></tr><tr><td>Birra 3 bottiglie x 33cl</td><td class="tip-pack-confezione">Confezione (99cl)</td></tr></tbody></table></div>`;
-  const body = `<div class="product-editor"><form id="productForm"><div class="product-main-card">
-    ${initFields.isLegacy ? `<div class="prod-legacy-note">Articolo da versione precedente (<strong>${esc(initFields.legacyName)}</strong>): completa i campi qui sotto per uniformare la descrizione.</div>` : ""}
-    <div class="field"><div class="label-row"><label for="prodCategory">Reparto</label><span class="req req-pill" id="reqCat">Obbligatorio</span></div>${customDropdown("prodCategory", selectedCategory, [{ id: "", name: "Seleziona reparto" }, { id: "__new__", name: "\uFF0B Nuovo reparto" }].concat(allCats.map((c) => ({ id: c.id, name: c.name }))), false, true, true)}</div>
-    <div class="field"><div class="label-row"><div class="label-title-group"><label for="prodItemName">Nome</label>${tipBtn("prodNameTip", "Suggerimento nome articolo")}<span class="label-hint">(max ${PROD_NAME_MAX} caratteri)</span></div><span class="req req-pill" id="reqItemName">Obbligatorio</span></div><div class="info-pop tip-pop" id="prodNameTip" hidden>Inserire il nome dell\u2019articolo senza indicare la marca (es. Aceto di mele).</div><input id="prodItemName" type="text" maxlength="${PROD_NAME_MAX}" enterkeyhint="next" value="${esc(initFields.itemName)}" required autocomplete="off" placeholder="Es. Olio EVO, Detersivo Piatti"></div>
-    <div class="field"><div class="label-row"><div class="label-title-group"><label for="prodBrand">Marca</label><span class="label-hint">(max ${PROD_BRAND_MAX} caratteri)</span></div></div><div class="brand-ac-wrap" id="prodBrandAcWrap"><input id="prodBrand" type="text" maxlength="${PROD_BRAND_MAX}" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="done" value="${esc(initFields.brand)}" placeholder="Digitare eventuale marca" autocomplete="off" aria-autocomplete="inline"></div></div>
-    <div class="field prod-pack-field"><div class="label-row"><div class="label-title-group"><label id="prodPackagingLbl">Imballo</label>${tipBtn("prodPackagingTip", "Suggerimento imballo")}</div><span class="req req-pill" id="reqPackQty">Obbligatorio</span></div>${packagingTipHtml}<input type="hidden" id="prodPackaging" value="${esc(initialPackaging)}"><input type="hidden" id="prodPackUnit" value="${esc(initialPackUnit)}"><div class="prod-pack-multipage ${initialPackaging === "sfuso" ? "is-sfuso" : "is-confezione"}" id="prodPackagingMultipage"><div class="prod-pack-tabs" id="prodPackagingSeg" role="tablist" aria-labelledby="prodPackagingLbl"><button type="button" class="prod-pack-tab is-confezione${initialPackaging === "confezione" ? " active" : ""}" data-pack-val="confezione" role="tab" aria-selected="${initialPackaging === "confezione" ? "true" : "false"}" aria-controls="prodPackPanel">${packIcon}<span>Confezione</span></button><button type="button" class="prod-pack-tab is-sfuso${initialPackaging === "sfuso" ? " active" : ""}" data-pack-val="sfuso" role="tab" aria-selected="${initialPackaging === "sfuso" ? "true" : "false"}" aria-controls="prodPackPanel">${looseIcon}<span>Sfuso</span></button></div><div class="prod-pack-panel" id="prodPackPanel" role="tabpanel"><div class="label-row"><div class="label-title-group"><label for="prodPackQty" id="prodNetContentLbl">${initialPackaging === "sfuso" ? "Unit\xE0 di vendita" : "Contenuto netto"}</label>${tipBtn("prodNetContentTip", "Suggerimento contenuto netto")}</div></div><div class="info-pop tip-pop" id="prodNetContentTip" hidden>${netContentTipHtml(initialPackaging)}</div><div class="prod-net-row"><div class="prod-seg prod-um-seg prod-sfuso-um-seg is-loose" id="prodPackUnitSeg" role="group" aria-labelledby="prodNetContentLbl">${PROD_SFUSO_UNITS.map((u) => `<button type="button" class="prod-seg-btn prod-um-btn${initialPackUnit === u ? " active" : ""}" data-sfuso-unit="${u}" aria-pressed="${initialPackUnit === u ? "true" : "false"}"><span class="prod-um-label">${u}</span></button>`).join("")}</div><div class="prod-net-combo-row${initialPackaging === "sfuso" ? " is-loose" : ""}" id="prodNetQtyRow"><div class="name-box prod-qty-box prod-combo-qty-box"><input id="prodPackQty" type="text" inputmode="${initialIsPiece ? "numeric" : "decimal"}" enterkeyhint="done" maxlength="7" autocomplete="off" translate="no" spellcheck="false" value="${esc(initialPackQtyStr)}" placeholder="${esc(packQtyPlaceholderFor(initialPackUnit))}" aria-label="Quantit\xE0 contenuto netto" ${initialPackaging === "sfuso" ? 'disabled readonly tabindex="-1" aria-disabled="true"' : ""}></div><div class="prod-um-dd prod-um-combo-dd" id="prodUnitComboDd"><button type="button" class="prod-seg-btn prod-um-btn prod-um-combo-btn active" id="prodUnitComboTrigger" aria-haspopup="listbox" aria-expanded="false" aria-label="Unit\xE0 di misura"><span class="prod-um-label" id="prodUnitComboLabel">${esc(initialPackUnit)}</span>${chevSvg}</button><div class="prod-um-menu prod-um-combo-menu" id="prodUnitComboMenu" role="listbox" aria-label="Seleziona unit\xE0 di misura" hidden><div class="prod-um-group"><span class="prod-um-group-lbl">Peso</span><div class="prod-um-group-opts">${PROD_WEIGHT_UNITS.map((u) => `<button type="button" class="prod-um-opt${initialPackUnit === u ? " selected" : ""}" data-um-val="${u}" role="option" aria-selected="${initialPackUnit === u ? "true" : "false"}">${u}</button>`).join("")}</div></div><div class="prod-um-group"><span class="prod-um-group-lbl">Volume</span><div class="prod-um-group-opts">${PROD_VOLUME_UNITS.map((u) => `<button type="button" class="prod-um-opt${initialPackUnit === u ? " selected" : ""}" data-um-val="${u}" role="option" aria-selected="${initialPackUnit === u ? "true" : "false"}">${u}</button>`).join("")}</div></div><div class="prod-um-group"><span class="prod-um-group-lbl">Lunghezza</span><div class="prod-um-group-opts">${PROD_LENGTH_UNITS.map((u) => `<button type="button" class="prod-um-opt${initialPackUnit === u ? " selected" : ""}" data-um-val="${u}" role="option" aria-selected="${initialPackUnit === u ? "true" : "false"}">${u}</button>`).join("")}</div></div><div class="prod-um-group"><span class="prod-um-group-lbl">Numero</span><div class="prod-um-group-opts"><button type="button" class="prod-um-opt${initialPackUnit === "pz" ? " selected" : ""}" data-um-val="pz" role="option" aria-selected="${initialPackUnit === "pz" ? "true" : "false"}">pz</button></div></div></div></div></div><div class="prod-pieces-expand-wrap${initialPiecesDisabled ? " is-hidden-unit" : ""}${initialPiecesExpanded ? " is-expanded" : ""}" id="prodNetPiecesWrap"><button type="button" class="prod-pieces-toggle-btn" id="prodPiecesToggleBtn" aria-expanded="${initialPiecesExpanded ? "true" : "false"}" aria-controls="prodNetPiecesRow"><span class="prod-pieces-toggle-ico" aria-hidden="true">\uFF0B</span><span>Aggiungi pezzi/Cf</span><span class="prod-pieces-toggle-opt">(facoltativo)</span></button><div class="prod-net-qty-row prod-net-pieces-row${initialPiecesDisabled ? " is-disabled" : ""}" id="prodNetPiecesRow"><div class="prod-pieces-lbl-group"><button type="button" class="prod-pieces-collapse-btn" id="prodPiecesCollapseBtn" aria-label="Rimuovi e chiudi pezzi per confezione" title="Chiudi Pezzi/Cf">\xD7</button><label class="prod-net-qty-lbl" for="prodPackPieces">Pezzi/Cf</label></div><div class="qty-row prod-pieces-ctrl"><div class="name-box prod-pieces-box"><input id="prodPackPieces" type="text" inputmode="numeric" enterkeyhint="done" maxlength="4" placeholder="Es. 6" autocomplete="off" translate="no" spellcheck="false" value="${esc(initialPackPiecesStr)}" ${initialPiecesDisabled ? 'disabled readonly tabindex="-1" aria-disabled="true"' : ""}></div><button type="button" id="prodPackPiecesMinus" aria-label="Diminuisci numero pezzi per confezione"${initialPiecesDisabled ? " disabled" : ""}>\u2212</button><button type="button" id="prodPackPiecesPlus" aria-label="Aumenta numero pezzi per confezione"${initialPiecesDisabled ? " disabled" : ""}>\uFF0B</button></div></div></div></div></div></div></div>
-    <div class="field prod-desc-field" id="prodDescCard"><div class="label-row"><label>Anteprima descrizione completa</label></div><div class="prod-desc-value" id="prodDescValue" aria-live="polite">${initialDescHtml}</div></div>
-  </div>
-  <div class="product-stores-section"><div class="product-stores-head"><span class="product-stores-icon">${storeIcon}</span><div class="product-stores-text"><span class="product-stores-title">Negozi e prezzi</span><span class="product-stores-desc" id="prodStoresDesc">${esc(storesDescText)}</span></div></div><div id="productStoreFields">${ss.map((s) => {
-    const selected = assoc.includes(s.id) || (!productId && filterPreselectedStore === s.id), pr = prices.find((x) => x.productId === productId && x.storeId === s.id);
-    return `<div class="card store-price-row"><label class="check-line"><input type="checkbox" data-store-check="${s.id}" ${selected ? "checked" : ""}>${storeChipHtml(s, { defaultBold: true })}</label><div class="price-wrap ${selected ? "" : "hidden"}" id="priceField-${s.id}"><span class="price-row-label">Prezzo Unit.<br>di LISTINO</span><div class="price-input-group"><div class="name-box"><input class="price-input" id="price-${s.id}" type="text" inputmode="decimal" enterkeyhint="done" maxlength="8" placeholder="0,00" autocomplete="off" translate="no" spellcheck="false" aria-label="Prezzo di ${esc(s.name)} in euro" value="${pr ? String((pr.amountMinor / 100).toFixed(2)).replace(".", ",") : ""}"></div><span class="price-eur">\u20AC/<span class="store-price-unit">${esc(initialDisplayUnit)}</span></span></div></div></div>`;
-  }).join("") || '<div class="empty">Non hai ancora creato negozi. Puoi salvare l\u2019articolo senza associarlo a uno store.</div>'}</div>${addListBoxHtml}</div></form></div>`;
-  const cancelAction = () => {
-    if (returnPage === "addItem" || returnPage === "list") {
-      state.currentModal = null;
-      state.currentModalKeep = false;
-      openAddItem();
-    } else if (returnPage === "editor" || returnPage === "replaceItem") {
-      state.currentModal = null;
-      state.currentModalKeep = false;
-      returnFn?.({ saved: false });
-    } else if (returnPage === "categoryDetail") {
-      state.currentModal = null;
-      state.currentModalKeep = false;
-      openCategoryForm(returnCategoryId, true);
-    } else if (returnPage === "categoryPicker") {
-      state.currentModal = null;
-      state.currentModalKeep = false;
-      openCategoryProductPicker(returnCategoryId);
-    } else {
-      closeModal();
-    }
-  };
-  const deferCommit = returnPage === "editor";
-  const buttons = productId
-    ? [
-        { id: "prodSaveAsNewBtn", label: "Crea nuovo", class: "btn-azure-outline prod-detail-action-btn prod-detail-new-btn", disabled: true, action: async () => {
-          if ($("#prodSaveAsNewBtn")?.disabled) return;
-          await saveProductForm(null, returnPage, returnCategoryId, deferCommit ? { saveAsNew: true, deferCommit: true } : { saveAsNew: true });
-        } },
-        { id: "prodSaveExistingBtn", label: "Salva modifiche", class: "btn-primary prod-detail-action-btn prod-detail-save-btn", action: async () => saveProductForm(productId, returnPage, returnCategoryId, deferCommit ? { deferCommit: true, existingOverride: initialOverride } : {}) }
-      ]
-    : [
-        { label: "Annulla", class: "btn-plain", action: cancelAction },
-        { label: "Aggiungi", class: "btn-primary", action: async () => saveProductForm(null, returnPage, returnCategoryId) }
-      ];
-  const onClose = (returnPage === "editor" || returnPage === "replaceItem") ? () => returnFn?.({ saved: false }) : (returnPage === "list" || returnPage === "addItem") ? () => openAddItem() : returnPage === "categoryDetail" ? () => openCategoryForm(returnCategoryId, true) : returnPage === "categoryPicker" ? () => openCategoryProductPicker(returnCategoryId) : returnPage === "products" && !productId ? () => renderProducts() : null;
-  modal(productId ? "Dettagli articolo" : "Nuovo articolo", body, buttons, { closeButton: true, backdropClose: false, onClose, alignTop: true, headerThemed: true, stickyFooter: true, keepModalOnClose: returnPage === "list" || returnPage === "addItem" || returnPage === "editor" || returnPage === "replaceItem" || returnPage === "categoryDetail" || returnPage === "categoryPicker" });
-  if (productId) {
-    const hh = $("#modalRoot .modal-header");
-    hh.querySelector("h2").insertAdjacentHTML("beforeend", infoBtn);
-    hh.insertAdjacentHTML("afterend", '<div class="info-pop" hidden>Modifica l\u2019articolo esistente o creane uno nuovo partendo da questa base.</div>');
-  }
-  const formEl = $("#productForm");
-  formEl._pendingCategories = pendingCategoryList;
-  formEl.addEventListener("submit", (e) => e.preventDefault());
+  const selectedCategory = presetCategoryId || p?.categoryId || "";
+  const showAddToListCard = !productId && returnPage !== "replaceItem" && returnPage !== "editor";
+
+  const catOptions = [{ id: "__new__", name: "+ Crea nuovo reparto", menuHtml: '<strong class="text-primary">+ Crea nuovo reparto</strong>' }]
+    .concat(cats.map((c) => ({ id: c.id, name: c.name })));
+
+  const addStoreOptions = [{ id: "", name: "Senza negozio" }]
+    .concat(storesList.map((s) => ({ id: s.id, name: s.name, labelHtml: storeHasColors(s) ? storeChipHtml(s) : "" })));
+  const defaultAddStoreId = presetStore || (stg.defaultStoreId && storesList.some((s) => s.id === stg.defaultStoreId) ? stg.defaultStoreId : "");
+
+  const fmtPrice = (minor) => (minor !== undefined && minor !== null)
+    ? (minor / 100).toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false })
+    : "";
+
+  $("#appMain").innerHTML = `
+    <div class="subpage-layout product-editor" id="productForm">
+      <div class="desc-preview-bar" id="prodDescPreview"></div>
+
+      <section class="card form-card">
+        <h2 class="section-title">Identit\xE0 articolo</h2>
+        <div class="field">
+          <div class="label-row">
+            <label for="prodItemName">Nome articolo <span class="req-star" id="reqItemName">*</span></label>
+            <span class="label-hint">max ${PROD_NAME_MAX}</span>
+          </div>
+          <input id="prodItemName" type="text" maxlength="${PROD_NAME_MAX}" placeholder="Es. Pasta Penne Rigate" value="${esc(initFields.itemName)}" autocomplete="off">
+        </div>
+        <div class="field">
+          <div class="label-row">
+            <label for="prodBrand">Marca</label>
+            <span class="label-hint">max ${PROD_BRAND_MAX} · facoltativa</span>
+          </div>
+          <div class="brand-ac-wrap">
+            <input id="prodBrand" type="text" maxlength="${PROD_BRAND_MAX}" placeholder="Es. BARILLA" value="${esc(initFields.brand)}" autocomplete="off" autocapitalize="characters">
+          </div>
+        </div>
+        <div class="field" style="margin-bottom:0">
+          <label>Reparto <span class="req-star" id="reqCat">*</span></label>
+          ${customDropdown("prodCategory", selectedCategory, catOptions, true, false, true)}
+        </div>
+      </section>
+
+      <section class="card form-card">
+        <h2 class="section-title">Imballo e contenuto</h2>
+        <input type="hidden" id="prodPackaging" value="${esc(initialPackaging)}">
+        <input type="hidden" id="prodPackUnit" value="${esc(initialPackUnit)}">
+
+        <div class="seg-control compact-seg" id="prodPackagingSeg" role="tablist">
+          <button type="button" role="tab" class="seg-btn${initialPackaging === "confezione" ? " active" : ""}" data-pack-val="confezione" aria-selected="${initialPackaging === "confezione"}">Confezione</button>
+          <button type="button" role="tab" class="seg-btn${initialPackaging === "sfuso" ? " active" : ""}" data-pack-val="sfuso" aria-selected="${initialPackaging === "sfuso"}">Sfuso</button>
+        </div>
+
+        <div id="packConfezioneBox" class="${initialPackaging === "sfuso" ? "hidden" : ""}" style="margin-top:12px">
+          <div class="field">
+            <label for="prodPackQty">Contenuto netto <span class="req-star" id="reqPackQty">*</span></label>
+            <div class="qty-unit-row">
+              <input id="prodPackQty" type="text" inputmode="${isPiecePackUnit(initialPackUnit) ? "numeric" : "decimal"}" placeholder="${esc(packQtyPlaceholderFor(initialPackUnit))}" value="${esc(initialPackaging === "confezione" ? initFields.packQtyStr : "")}" autocomplete="off">
+              <select id="prodConfUnitSelect" class="unit-select" aria-label="Unit\xE0 contenuto">
+                ${PROD_CONFEZIONE_UNITS.map((u) => `<option value="${u}"${u === initialPackUnit ? " selected" : ""}>${u}</option>`).join("")}
+              </select>
+            </div>
+          </div>
+          <div class="field${isPiecePackUnit(initialPackUnit) ? " hidden" : ""}" id="packPiecesField" style="margin-bottom:0">
+            <label for="prodPackPieces">N. pezzi nella confezione <span class="label-hint">(facoltativo, es. 6 bottiglie)</span></label>
+            <input id="prodPackPieces" type="number" inputmode="numeric" min="0" max="1000" placeholder="Es. 6" value="${esc(initFields.packPiecesStr || "")}" autocomplete="off">
+          </div>
+        </div>
+
+        <div id="packSfusoBox" class="${initialPackaging === "sfuso" ? "" : "hidden"}" style="margin-top:12px">
+          <div class="field" style="margin-bottom:0">
+            <label>Unit\xE0 di vendita sfuso</label>
+            <div class="chip-row" id="prodSfusoUnitRow">
+              ${PROD_SFUSO_UNITS.map((u) => `<button type="button" class="filter-chip${initialPackUnit === u ? " active" : ""}" data-sfuso-unit="${u}">${u}</button>`).join("")}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card form-card" id="productStoreFields">
+        <div class="section-head" style="margin-bottom:4px">
+          <h2 class="section-title">Negozi e prezzi unitari</h2>
+        </div>
+        <p class="muted small" id="prodStoresDesc" style="margin:0 0 12px">${esc(storesDescFor(initialPackaging, initialPackUnit))}</p>
+        ${storesList.length ? `<div class="store-price-list">
+          ${storesList.map((s) => {
+            const checked = initSelectedStores.has(s.id);
+            const prVal = initPricesMap.has(s.id) ? fmtPrice(initPricesMap.get(s.id)) : "";
+            return `<div class="store-price-row${checked ? " is-active" : ""}">
+              <label class="store-price-check">
+                <input type="checkbox" data-store-check="${s.id}"${checked ? " checked" : ""}>
+                <span class="store-price-name">${storeChipHtml(s, { defaultBold: true })}</span>
+              </label>
+              <div class="store-price-input-wrap${checked ? "" : " hidden"}" id="priceField-${s.id}">
+                <input type="text" inputmode="decimal" class="price-input tnum" id="price-${s.id}" placeholder="0,00" value="${esc(prVal)}" autocomplete="off">
+                <span class="store-price-unit">\u20AC/${esc(displayUnit(initialSalesUnit, initialPackaging))}</span>
+              </div>
+            </div>`;
+          }).join("")}
+        </div>` : `<div class="empty-inline">Nessun negozio configurato. Potrai associare i prezzi appena crei un negozio.</div>`}
+      </section>
+
+      ${showAddToListCard ? `
+        <section class="card form-card" id="addNewProdListBox">
+          <label class="switch-row" style="padding:0">
+            <div>
+              <strong>Aggiungi subito alla lista</strong>
+              <div class="muted small">Inserisci questo articolo nella spesa attiva</div>
+            </div>
+            <input type="checkbox" class="toggle-switch" id="addNewProdToList"${defaultAddToList ? " checked" : ""}>
+          </label>
+          <div id="addNewProdDetails" class="${defaultAddToList ? "" : "hidden"}" style="margin-top:12px">
+            <div class="field">
+              <label>Negozio per la lista</label>
+              ${customDropdown("addNewProdStore", defaultAddStoreId, addStoreOptions, false, false, false)}
+            </div>
+            <div class="field">
+              <label for="addNewProdQty">Quantit\xE0 (<span class="new-prod-qty-unit">${esc(displayUnit(initialSalesUnit, initialPackaging))}</span>)</label>
+              <div class="qty-stepper">
+                <button type="button" class="step-btn" id="addNewProdQtyMinus" aria-label="Diminuisci">\u2212</button>
+                <input type="text" inputmode="decimal" class="tnum" id="addNewProdQty" value="${esc(fmtQtyUnit(1, initialSalesUnit))}" autocomplete="off">
+                <button type="button" class="step-btn" id="addNewProdQtyPlus" aria-label="Aumenta">+</button>
+              </div>
+            </div>
+            <div class="field" style="margin-bottom:0">
+              <label for="addNewProdDiscount">Prezzo scontato unitario <span class="label-hint">(facoltativo)</span></label>
+              <input type="text" inputmode="decimal" class="tnum" id="addNewProdDiscount" placeholder="0,00" autocomplete="off">
+              <label class="check-line" style="margin-top:8px">
+                <input type="checkbox" id="addNewProdFreeOffer">
+                <span>Offerta gratuita (0,00 \u20AC)</span>
+              </label>
+            </div>
+          </div>
+        </section>
+      ` : ""}
+
+      <div class="sticky-form-footer">
+        <button type="button" class="btn btn-plain" id="prodCancelBtn">Annulla</button>
+        ${productId ? `<button type="button" class="btn btn-secondary" id="prodSaveAsNewBtn" disabled>Crea nuovo</button>` : ""}
+        <button type="button" class="btn btn-primary" id="prodSaveBtn">Salva</button>
+      </div>
+    </div>
+  `;
+
   wireCustomDropdown("prodCategory");
-  wireCustomDropdown("addNewProdStore");
+  if (showAddToListCard) wireCustomDropdown("addNewProdStore");
 
   const itemNameInp = $("#prodItemName");
   const brandInp = $("#prodBrand");
   const packInp = $("#prodPackaging");
-  const packMultipage = $("#prodPackagingMultipage");
-  const packSeg = $("#prodPackagingSeg");
-  const netContentLblEl = $("#prodNetContentLbl");
-  const netContentTipEl = $("#prodNetContentTip");
   const packUnitInp = $("#prodPackUnit");
-  const packUnitSeg = $("#prodPackUnitSeg");
-  const unitComboTrigger = $("#prodUnitComboTrigger");
-  const unitComboLabel = $("#prodUnitComboLabel");
-  const unitComboMenu = $("#prodUnitComboMenu");
   const packQtyInp = $("#prodPackQty");
-  const packQtyBox = packQtyInp?.closest(".name-box");
-  const prodNetQtyRow = $("#prodNetQtyRow");
-  const prodNetPiecesWrap = $("#prodNetPiecesWrap");
-  const prodPiecesToggleBtn = $("#prodPiecesToggleBtn");
-  const prodPiecesCollapseBtn = $("#prodPiecesCollapseBtn");
-  const prodNetPiecesRow = $("#prodNetPiecesRow");
   const packPiecesInp = $("#prodPackPieces");
-  const packPiecesBox = packPiecesInp?.closest(".name-box");
-  const packPiecesMinus = $("#prodPackPiecesMinus");
-  const packPiecesPlus = $("#prodPackPiecesPlus");
-  const descValueEl = $("#prodDescValue");
+  const confUnitSel = $("#prodConfUnitSelect");
+  const confBox = $("#packConfezioneBox");
+  const sfusoBox = $("#packSfusoBox");
+  const piecesField = $("#packPiecesField");
+  const descPreview = $("#prodDescPreview");
   const storesDescEl = $("#prodStoresDesc");
+  const saveAsNewBtn = $("#prodSaveAsNewBtn");
 
-  const addListBox = $("#addNewProdListBox");
-  const addListCb = $("#addNewProdToList");
-  const addFieldsWrap = $("#addNewProdFields");
-  const addStoreTrigger = $("#addNewProdStoreTrigger");
-  const addStoreMenu = $("#addNewProdStoreMenu");
-  const addQtyRow = $("#addNewProdQtyRow");
-  const addQtyInp = $("#addNewProdQty");
-  const addQtyBox = addQtyInp?.closest(".name-box");
-  const addQtyMinus = $("#addNewProdQtyMinus");
-  const addQtyPlus = $("#addNewProdQtyPlus");
-  const addDiscRow = $("#addNewProdDiscountRow");
-  const addDiscInp = $("#addNewProdDiscount");
-  const addDiscBox = addDiscInp?.closest(".name-box");
-  const addDiscClear = $("#addNewProdDiscountClear");
-  const addFreeCb = $("#addNewProdFreeOffer");
-  let savedAddQty = addQtyInp ? addQtyInp.value.trim() : fmtQtyUnit(1, initialSalesUnit);
-  let savedAddDisc = "";
-  let lastConfezioneUnit = initialPackaging === "confezione" ? initialPackUnit : "g";
-  let lastConfezioneQty = initialPackaging === "confezione" ? initFields.packQtyStr : "";
-  let lastConfezionePieces = initialPackaging === "confezione" && !isPiecePackUnit(initialPackUnit) ? initFields.packPiecesStr : "";
-  let savedPackQty = packQtyInp ? packQtyInp.value.trim() : "";
-  let savedPackPieces = packPiecesInp ? packPiecesInp.value.trim() : "";
-  let piecesExpanded = initialPiecesExpanded;
+  let lastConfUnit = initialPackaging === "confezione" ? initialPackUnit : "g";
+  let lastConfQty = initialPackaging === "confezione" ? initFields.packQtyStr : "";
+  let lastConfPieces = initialPackaging === "confezione" ? initFields.packPiecesStr : "";
 
-  const currentSalesUnit = () => salesUnitForPackaging(packInp?.value || "confezione", packUnitInp?.value || "kg");
+  forceUppercaseInput(brandInp);
 
-  const closeUnitMenus = () => {
-    if (unitComboMenu) unitComboMenu.hidden = true;
-    if (unitComboTrigger) unitComboTrigger.setAttribute("aria-expanded", "false");
+  // Brand ghost autocomplete
+  let currentSuggestion = "";
+  const brandAcWrap = brandInp.closest(".brand-ac-wrap");
+  const ghostEl = document.createElement("div");
+  ghostEl.className = "brand-ghost";
+  ghostEl.hidden = true;
+  const ghostPre = document.createElement("span");
+  ghostPre.className = "brand-ghost-prefix";
+  const ghostRest = document.createElement("span");
+  ghostRest.className = "brand-ghost-rest";
+  ghostEl.append(ghostPre, ghostRest);
+  brandAcWrap.appendChild(ghostEl);
+
+  const clearBrandSuggestion = () => {
+    currentSuggestion = "";
+    ghostPre.textContent = "";
+    ghostRest.textContent = "";
+    ghostEl.hidden = true;
   };
+  const commitBrandSuggestion = () => {
+    if (!currentSuggestion) return false;
+    brandInp.value = currentSuggestion;
+    clearBrandSuggestion();
+    syncPreview();
+    return true;
+  };
+  brandInp._commitSuggestion = commitBrandSuggestion;
 
-  let getEffectiveBrandVal = () => brandInp?.value || "";
-  const saveAsNewBtn = productId ? $("#prodSaveAsNewBtn") : null;
-  const baseP = dbP || p;
-  const baseFields = extractProductFields(baseP);
-  const basePackQtyStr = baseFields.packaging === "sfuso" ? (isPiecePackUnit(baseFields.packUnit) ? "1" : "1,000") : baseFields.packQtyStr;
-  const basePackPiecesStr = baseFields.packaging === "sfuso" ? "" : (isPiecePackUnit(baseFields.packUnit) ? basePackQtyStr : baseFields.packPiecesStr);
-  const baseDescHtml = buildDescPreviewHtml(baseFields.itemName, baseFields.brand, basePackQtyStr, baseFields.packUnit, baseFields.packaging, basePackPiecesStr);
-  const initialSnapshot = productId ? JSON.stringify({
-    cat: baseP?.categoryId || "",
-    desc: baseDescHtml
-  }) : "";
-  const getProductFormSnapshot = () => JSON.stringify({
-    cat: $("#prodCategory")?.value || "",
-    desc: buildDescPreviewHtml(itemNameInp?.value, getEffectiveBrandVal(), packQtyInp?.value, packUnitInp?.value, packInp?.value || "confezione", packPiecesInp?.value)
+  let prevBrandVal = brandInp.value.toLocaleUpperCase("it");
+  let lastWasDelete = false;
+  brandInp.addEventListener("beforeinput", (e) => {
+    lastWasDelete = (e.inputType || "").startsWith("delete");
+    if (currentSuggestion && lastWasDelete) { e.preventDefault(); clearBrandSuggestion(); syncPreview(); }
   });
-  const syncDirtyState = () => {
-    if (!saveAsNewBtn) return;
-    saveAsNewBtn.disabled = getProductFormSnapshot() === initialSnapshot;
-  };
-  const syncDescriptionPreview = () => {
-    if (descValueEl) descValueEl.innerHTML = buildDescPreviewHtml(itemNameInp?.value, getEffectiveBrandVal(), packQtyInp?.value, packUnitInp?.value, packInp?.value || "confezione", packPiecesInp?.value);
-    syncDirtyState();
-  };
-
-  const syncPackPiecesState = () => {
-    if (!packPiecesInp) return;
-    const pack = packInp?.value || "confezione";
-    const u = packUnitInp?.value || "kg";
-    const isSfuso = pack === "sfuso";
-    const isPz = !isSfuso && isPiecePackUnit(u);
-    const disabled = isSfuso || isPz;
-    prodNetPiecesWrap?.classList.toggle("is-hidden-unit", disabled);
-    prodNetPiecesRow?.classList.toggle("is-disabled", disabled);
-    packPiecesInp.disabled = disabled;
-    packPiecesInp.readOnly = disabled;
-    packPiecesInp.tabIndex = disabled ? -1 : 0;
-    packPiecesInp.setAttribute("aria-disabled", disabled ? "true" : "false");
-    if (packPiecesMinus) packPiecesMinus.disabled = disabled;
-    if (packPiecesPlus) packPiecesPlus.disabled = disabled;
-    if (disabled) {
-      prodNetPiecesWrap?.classList.remove("is-expanded");
-      prodPiecesToggleBtn?.setAttribute("aria-expanded", "false");
-      packPiecesBox?.classList.remove("editing");
-      packPiecesInp.classList.remove("invalid");
-      if (document.activeElement === packPiecesInp) packPiecesInp.blur();
-      const val = isSfuso ? "" : (packQtyInp?.value ?? "");
-      packPiecesInp.value = val;
-      savedPackPieces = val;
-    } else {
-      packPiecesInp.value = lastConfezionePieces;
-      savedPackPieces = lastConfezionePieces;
-      if (String(lastConfezionePieces || "").trim()) piecesExpanded = true;
-      prodNetPiecesWrap?.classList.toggle("is-expanded", piecesExpanded);
-      prodPiecesToggleBtn?.setAttribute("aria-expanded", piecesExpanded ? "true" : "false");
-    }
-  };
-
-  const syncSalesUnitUI = () => {
-    const pack = packInp?.value || "confezione";
-    const pu = packUnitInp?.value || "kg";
-    const su = salesUnitForPackaging(pack, pu);
-    const u = displayUnit(su, pack);
-    $("#modalRoot").querySelectorAll(".store-price-unit, .new-prod-qty-unit").forEach((el) => { el.textContent = u; });
-    if (storesDescEl) storesDescEl.textContent = storesDescFor(pack, pu);
-    if (addQtyInp) {
-      const q = parseQty(addQtyInp.value);
-      if (Number.isFinite(q) && q > 0) {
-        const adj = su === "pz" ? Math.max(1, Math.round(q)) : q;
-        addQtyInp.value = fmtQtyUnit(adj, su);
-      } else {
-        addQtyInp.value = fmtQtyUnit(1, su);
-      }
-      savedAddQty = addQtyInp.value;
-    }
-  };
-
-  const applyPackUnit = (u) => {
-    const pack = packInp?.value || "confezione";
-    const prevUnit = packUnitInp?.value || "kg";
-    if (pack === "confezione" && !isPiecePackUnit(prevUnit) && packPiecesInp && !packPiecesInp.disabled) {
-      lastConfezionePieces = packPiecesInp.value;
-    }
-    const allowed = pack === "sfuso" ? PROD_SFUSO_UNITS : PROD_CONFEZIONE_UNITS;
-    const resolved = allowed.includes(u)
-      ? u
-      : (pack === "sfuso"
-        ? (isVolumePackUnit(u) ? "lt" : (isLengthPackUnit(u) ? "m" : (isPiecePackUnit(u) ? "pz" : "kg")))
-        : "g");
-    if (pack === "confezione") lastConfezioneUnit = resolved;
-    if (packUnitInp) packUnitInp.value = resolved;
-    const isPiece = isPiecePackUnit(resolved);
-    packUnitSeg?.querySelectorAll("[data-sfuso-unit]").forEach((btn) => {
-      const act = btn.dataset.sfusoUnit === resolved;
-      btn.classList.toggle("active", act);
-      btn.setAttribute("aria-pressed", act ? "true" : "false");
-    });
-    if (unitComboLabel) unitComboLabel.textContent = resolved;
-    unitComboMenu?.querySelectorAll(".prod-um-opt").forEach((opt) => {
-      const sel = opt.dataset.umVal === resolved;
-      opt.classList.toggle("selected", sel);
-      opt.setAttribute("aria-selected", sel ? "true" : "false");
-    });
-    if (packQtyInp) {
-      packQtyInp.placeholder = packQtyPlaceholderFor(resolved);
-      packQtyInp.inputMode = isPiece ? "numeric" : "decimal";
-      if (pack === "sfuso") {
-        const looseVal = isPiece ? "1" : "1,000";
-        packQtyInp.value = looseVal;
-        savedPackQty = looseVal;
-      }
-    }
-    packUnitSeg?.classList.remove("invalid");
-    unitComboTrigger?.classList.remove("invalid");
-    syncPackPiecesState();
-    syncSalesUnitUI();
-    syncDescriptionPreview();
-  };
-
-  const applyPackaging = (packVal, preferredUnit = null) => {
-    const prevPack = packInp?.value || "confezione";
-    const resolved = packVal === "sfuso" ? "sfuso" : "confezione";
-    closeUnitMenus();
-    if (prevPack === "confezione" && packPiecesInp && !packPiecesInp.disabled && !isPiecePackUnit(packUnitInp?.value)) {
-      lastConfezionePieces = packPiecesInp.value;
-    }
-    if (packInp) packInp.value = resolved;
-    packMultipage?.classList.toggle("is-sfuso", resolved === "sfuso");
-    packMultipage?.classList.toggle("is-confezione", resolved !== "sfuso");
-    packSeg?.querySelectorAll("[data-pack-val]").forEach((btn) => {
-      const act = btn.dataset.packVal === resolved;
-      btn.classList.toggle("active", act);
-      btn.setAttribute("aria-selected", act ? "true" : "false");
-    });
-    packSeg?.classList.remove("invalid");
-    if (netContentLblEl) netContentLblEl.textContent = resolved === "sfuso" ? "Unit\xE0 di vendita" : "Contenuto netto";
-    if (netContentTipEl) netContentTipEl.innerHTML = netContentTipHtml(resolved);
-    packUnitSeg?.classList.toggle("is-loose", resolved === "sfuso");
-    prodNetQtyRow?.classList.toggle("is-loose", resolved === "sfuso");
-    if (resolved === "sfuso") {
-      if (prevPack === "confezione" && packQtyInp) lastConfezioneQty = packQtyInp.value;
-      const curU = packUnitInp?.value || "kg";
-      const targetUnit = preferredUnit && PROD_SFUSO_UNITS.includes(preferredUnit)
-        ? preferredUnit
-        : (PROD_SFUSO_UNITS.includes(curU) ? curU : (isVolumePackUnit(curU) ? "lt" : (isLengthPackUnit(curU) ? "m" : "kg")));
-      const looseVal = isPiecePackUnit(targetUnit) ? "1" : "1,000";
-      if (packQtyInp) {
-        packQtyInp.value = looseVal;
-        savedPackQty = looseVal;
-        packQtyInp.disabled = true;
-        packQtyInp.readOnly = true;
-        packQtyInp.tabIndex = -1;
-        packQtyInp.setAttribute("aria-disabled", "true");
-        packQtyInp.classList.remove("invalid");
-        packQtyBox?.classList.remove("editing");
-        if (document.activeElement === packQtyInp) packQtyInp.blur();
-      }
-      $("#reqPackQty")?.classList.remove("err");
-      applyPackUnit(targetUnit);
-    } else {
-      if (packQtyInp) {
-        packQtyInp.disabled = false;
-        packQtyInp.readOnly = false;
-        packQtyInp.tabIndex = 0;
-        packQtyInp.setAttribute("aria-disabled", "false");
-        if (prevPack === "sfuso") {
-          packQtyInp.value = lastConfezioneQty;
-          savedPackQty = lastConfezioneQty;
-        }
-      }
-      applyPackUnit(preferredUnit || lastConfezioneUnit || "g");
-    }
-  };
-
-  if (brandInp) forceUppercaseInput(brandInp);
-  let clearBrandSuggestion = () => {};
-  let commitBrandSuggestion = () => false;
-
-  itemNameInp?.addEventListener("input", () => {
-    if (itemNameInp.value.length > PROD_NAME_MAX) itemNameInp.value = itemNameInp.value.slice(0, PROD_NAME_MAX);
-    $("#reqItemName")?.classList.remove("err");
-    itemNameInp.classList.remove("invalid");
-    syncDescriptionPreview();
-  });
-  itemNameInp?.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" || e.keyCode === 13) {
-      e.preventDefault();
-      brandInp?.focus();
-    }
-  });
-  if (brandInp) {
-    const brandAcWrap = brandInp.closest(".brand-ac-wrap");
-    let ghostEl = null;
-    let ghostPrefixEl = null;
-    let ghostRestEl = null;
-    let currentSuggestion = "";
-    let prevBrandVal = brandInp.value.toLocaleUpperCase("it");
-    let lastInputWasDelete = false;
-
-    if (brandAcWrap) {
-      ghostEl = document.createElement("div");
-      ghostEl.className = "brand-ghost";
-      ghostEl.id = "prodBrandGhost";
-      ghostEl.hidden = true;
-      ghostEl.setAttribute("aria-hidden", "true");
-      ghostPrefixEl = document.createElement("span");
-      ghostPrefixEl.className = "brand-ghost-prefix";
-      ghostRestEl = document.createElement("span");
-      ghostRestEl.className = "brand-ghost-rest";
-      ghostEl.append(ghostPrefixEl, ghostRestEl);
-      brandAcWrap.appendChild(ghostEl);
-    }
-
-    getEffectiveBrandVal = () => currentSuggestion || brandInp.value;
-
-    const renderBrandGhost = (prefix, full) => {
-      currentSuggestion = full || "";
-      const rest = full ? full.slice(prefix.length) : "";
-      if (ghostPrefixEl) ghostPrefixEl.textContent = rest ? prefix : "";
-      if (ghostRestEl) ghostRestEl.textContent = rest;
-      if (ghostEl) {
-        ghostEl.hidden = !rest;
-        ghostEl.scrollLeft = brandInp.scrollLeft;
-      }
-    };
-
-    clearBrandSuggestion = () => {
-      renderBrandGhost("", "");
-    };
-
-    commitBrandSuggestion = (closeKb = false) => {
-      if (!currentSuggestion) return false;
-      const val = currentSuggestion;
-      clearBrandSuggestion();
-      brandInp.value = val;
-      prevBrandVal = val;
-      brandInp.classList.remove("invalid");
-      syncDescriptionPreview();
-      if (closeKb) {
-        brandInp.blur();
-        releaseModalKeyboard();
-      }
-      return true;
-    };
-
-    brandInp._commitSuggestion = () => commitBrandSuggestion(false);
-
-    const updateExcelAutocomplete = () => {
-      const raw = brandInp.value.toLocaleUpperCase("it");
-      const grew = raw.length > prevBrandVal.length;
-      prevBrandVal = raw;
-      if (!existingBrands.length || !raw || lastInputWasDelete || !grew || document.activeElement !== brandInp) {
-        clearBrandSuggestion();
-        return;
-      }
-      const atEnd = brandInp.selectionStart === brandInp.value.length && brandInp.selectionEnd === brandInp.value.length;
-      if (!atEnd) {
-        clearBrandSuggestion();
-        return;
-      }
+  brandInp.addEventListener("input", () => {
+    const raw = brandInp.value.toLocaleUpperCase("it");
+    const grew = raw.length > prevBrandVal.length;
+    prevBrandVal = raw;
+    if (raw && grew && !lastWasDelete && brandInp.selectionStart === raw.length) {
       const match = existingBrands.find((b) => b.length > raw.length && b.startsWith(raw));
-      if (match) renderBrandGhost(raw, match);
-      else clearBrandSuggestion();
-    };
+      if (match) {
+        currentSuggestion = match;
+        ghostPre.textContent = raw;
+        ghostRest.textContent = match.slice(raw.length);
+        ghostEl.hidden = false;
+      } else clearBrandSuggestion();
+    } else clearBrandSuggestion();
+    lastWasDelete = false;
+    syncPreview();
+  });
+  brandInp.addEventListener("blur", () => { if (currentSuggestion) commitBrandSuggestion(); });
+  brandInp.addEventListener("keydown", (e) => {
+    if ((e.key === "Tab" || e.key === "ArrowRight" || e.key === "Enter") && currentSuggestion) {
+      e.preventDefault();
+      commitBrandSuggestion();
+    } else if (e.key === "Escape" && currentSuggestion) {
+      e.preventDefault();
+      clearBrandSuggestion();
+    }
+  });
 
-    brandInp.addEventListener("beforeinput", (e) => {
-      const it = e.inputType || "";
-      lastInputWasDelete = it.startsWith("delete") || it === "historyUndo";
-      if (currentSuggestion && (it === "deleteContentBackward" || it === "deleteContentForward")) {
-        e.preventDefault();
-        clearBrandSuggestion();
-        syncDescriptionPreview();
-      }
+  const initialSnapshot = productId ? JSON.stringify({
+    cat: p?.categoryId || "",
+    desc: buildDescPreviewHtml(initFields.itemName, initFields.brand, initFields.packQtyStr, initFields.packUnit, initFields.packaging, initFields.packPiecesStr)
+  }) : "";
+
+  const syncPreview = () => {
+    const html = buildDescPreviewHtml(
+      itemNameInp.value,
+      currentSuggestion || brandInp.value,
+      packInp.value === "sfuso" ? "1" : packQtyInp.value,
+      packUnitInp.value,
+      packInp.value,
+      packPiecesInp.value
+    );
+    descPreview.innerHTML = html;
+    if (saveAsNewBtn) {
+      const snap = JSON.stringify({ cat: $("#prodCategory")?.value || "", desc: html });
+      saveAsNewBtn.disabled = snap === initialSnapshot;
+    }
+  };
+
+  const syncUnitLabels = () => {
+    const pack = packInp.value;
+    const pu = packUnitInp.value;
+    const su = salesUnitForPackaging(pack, pu);
+    const du = displayUnit(su, pack);
+    document.querySelectorAll(".store-price-unit").forEach((el) => { el.textContent = `\u20AC/${du}`; });
+    document.querySelectorAll(".new-prod-qty-unit").forEach((el) => { el.textContent = du; });
+    if (storesDescEl) storesDescEl.textContent = storesDescFor(pack, pu);
+    const addQ = $("#addNewProdQty");
+    if (addQ) {
+      const q = parseQty(addQ.value);
+      addQ.value = fmtQtyUnit(Number.isFinite(q) && q > 0 ? (su === "pz" ? Math.max(1, Math.round(q)) : q) : 1, su);
+    }
+  };
+
+  const applyPackaging = (packVal) => {
+    const prevPack = packInp.value;
+    if (prevPack === "confezione") {
+      lastConfUnit = confUnitSel.value;
+      lastConfQty = packQtyInp.value;
+      lastConfPieces = packPiecesInp.value;
+    }
+    const nextPack = packVal === "sfuso" ? "sfuso" : "confezione";
+    packInp.value = nextPack;
+    $("#prodPackagingSeg").querySelectorAll("[data-pack-val]").forEach((btn) => {
+      const act = btn.dataset.packVal === nextPack;
+      btn.classList.toggle("active", act);
+      btn.setAttribute("aria-selected", String(act));
     });
-    brandInp.addEventListener("input", () => {
-      if (brandInp.value.length > PROD_BRAND_MAX) brandInp.value = brandInp.value.slice(0, PROD_BRAND_MAX);
-      brandInp.classList.remove("invalid");
-      updateExcelAutocomplete();
-      lastInputWasDelete = false;
-      syncDescriptionPreview();
-    });
-    brandInp.addEventListener("scroll", () => {
-      if (ghostEl) ghostEl.scrollLeft = brandInp.scrollLeft;
-    });
-    brandInp.addEventListener("focus", () => {
-      prevBrandVal = brandInp.value.toLocaleUpperCase("it");
-    });
-    brandInp.addEventListener("blur", () => {
-      if (currentSuggestion) commitBrandSuggestion(false);
-    });
-    brandInp.addEventListener("click", () => {
-      if (currentSuggestion && (brandInp.selectionStart !== brandInp.value.length || brandInp.selectionEnd !== brandInp.value.length)) {
-        clearBrandSuggestion();
-        syncDescriptionPreview();
-      }
-    });
-    brandInp.addEventListener("keydown", (e) => {
-      if ((e.key === "Backspace" || e.key === "Delete") && currentSuggestion) {
-        e.preventDefault();
-        clearBrandSuggestion();
-        syncDescriptionPreview();
-        return;
-      }
-      if ((e.key === "ArrowLeft" || e.key === "Home") && currentSuggestion) {
-        clearBrandSuggestion();
-        syncDescriptionPreview();
-        return;
-      }
-      if ((e.key === "Tab" || (e.key === "ArrowRight" && brandInp.selectionStart === brandInp.value.length)) && currentSuggestion) {
-        if (e.key === "ArrowRight") e.preventDefault();
-        commitBrandSuggestion(false);
-        return;
-      }
-      if (e.key === "Escape" && currentSuggestion) {
-        e.preventDefault();
-        clearBrandSuggestion();
-        syncDescriptionPreview();
-        return;
-      }
-      if (e.key === "Enter" || e.keyCode === 13) {
-        e.preventDefault();
-        if (currentSuggestion) {
-          commitBrandSuggestion(true);
-          return;
-        }
-        clearBrandSuggestion();
-        brandInp.blur();
-        releaseModalKeyboard();
-      }
-    });
-  }
-  packSeg?.querySelectorAll("[data-pack-val]").forEach((btn) => {
+    confBox.classList.toggle("hidden", nextPack === "sfuso");
+    sfusoBox.classList.toggle("hidden", nextPack !== "sfuso");
+    if (nextPack === "sfuso") {
+      const curU = packUnitInp.value;
+      const sfUnit = PROD_SFUSO_UNITS.includes(curU)
+        ? curU
+        : (isVolumePackUnit(curU) ? "lt" : (isLengthPackUnit(curU) ? "m" : "kg"));
+      packUnitInp.value = sfUnit;
+      $("#prodSfusoUnitRow").querySelectorAll("[data-sfuso-unit]").forEach((b) => b.classList.toggle("active", b.dataset.sfusoUnit === sfUnit));
+    } else {
+      packUnitInp.value = lastConfUnit || "g";
+      confUnitSel.value = packUnitInp.value;
+      packQtyInp.value = lastConfQty;
+      packPiecesInp.value = lastConfPieces;
+      piecesField.classList.toggle("hidden", isPiecePackUnit(packUnitInp.value));
+      packQtyInp.placeholder = packQtyPlaceholderFor(packUnitInp.value);
+      packQtyInp.inputMode = isPiecePackUnit(packUnitInp.value) ? "numeric" : "decimal";
+    }
+    syncUnitLabels();
+    syncPreview();
+  };
+
+  $("#prodPackagingSeg").querySelectorAll("[data-pack-val]").forEach((btn) => {
     btn.addEventListener("click", () => applyPackaging(btn.dataset.packVal));
   });
 
-  packUnitSeg?.querySelectorAll("[data-sfuso-unit]").forEach((btn) => {
-    btn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      closeUnitMenus();
-      applyPackUnit(btn.dataset.sfusoUnit);
-    });
-  });
-  unitComboTrigger?.addEventListener("click", (e) => {
-    e.stopPropagation();
-    const nextOpen = unitComboMenu ? unitComboMenu.hidden : false;
-    if (nextOpen && document.activeElement === packQtyInp) packQtyInp.blur();
-    if (unitComboMenu) unitComboMenu.hidden = !nextOpen;
-    unitComboTrigger.setAttribute("aria-expanded", nextOpen ? "true" : "false");
-  });
-  unitComboMenu?.querySelectorAll(".prod-um-opt").forEach((opt) => {
-    opt.addEventListener("click", (e) => {
-      e.stopPropagation();
-      applyPackUnit(opt.dataset.umVal);
-      closeUnitMenus();
-    });
-  });
-  prodPiecesToggleBtn?.addEventListener("click", () => {
-    piecesExpanded = true;
-    prodNetPiecesWrap?.classList.add("is-expanded");
-    prodPiecesToggleBtn.setAttribute("aria-expanded", "true");
-    packPiecesInp?.focus();
-  });
-  prodPiecesCollapseBtn?.addEventListener("click", () => {
-    piecesExpanded = false;
-    if (packPiecesInp) {
-      packPiecesInp.value = "";
-      packPiecesInp.classList.remove("invalid");
-      if (document.activeElement === packPiecesInp) packPiecesInp.blur();
-    }
-    packPiecesBox?.classList.remove("editing");
-    savedPackPieces = "";
-    lastConfezionePieces = "";
-    prodNetPiecesWrap?.classList.remove("is-expanded");
-    prodPiecesToggleBtn?.setAttribute("aria-expanded", "false");
-    syncDescriptionPreview();
+  confUnitSel.addEventListener("change", () => {
+    packUnitInp.value = confUnitSel.value;
+    lastConfUnit = confUnitSel.value;
+    piecesField.classList.toggle("hidden", isPiecePackUnit(confUnitSel.value));
+    packQtyInp.placeholder = packQtyPlaceholderFor(confUnitSel.value);
+    packQtyInp.inputMode = isPiecePackUnit(confUnitSel.value) ? "numeric" : "decimal";
+    syncUnitLabels();
+    syncPreview();
   });
 
-  const syncPieceMirrorFromQty = () => {
-    if (packInp?.value === "confezione" && isPiecePackUnit(packUnitInp?.value) && packPiecesInp) {
-      packPiecesInp.value = packQtyInp?.value ?? "";
-      savedPackPieces = packPiecesInp.value;
-    }
-  };
+  $("#prodSfusoUnitRow").querySelectorAll("[data-sfuso-unit]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      packUnitInp.value = btn.dataset.sfusoUnit;
+      $("#prodSfusoUnitRow").querySelectorAll("[data-sfuso-unit]").forEach((b) => b.classList.toggle("active", b === btn));
+      syncUnitLabels();
+      syncPreview();
+    });
+  });
 
-  if (packQtyInp) {
-    selectAllOnFocus(packQtyInp);
-    const commitPackQty = (fromBlur = false) => {
-      if (packQtyInp.disabled) return true;
-      const curPackUnit = packUnitInp?.value || "kg";
-      const raw = packQtyInp.value.trim();
-      if (!raw) {
-        savedPackQty = "";
-        lastConfezioneQty = "";
-        packQtyInp.value = "";
-      } else {
-        const q = parseQty(raw);
-        if (packQtyValid(q, curPackUnit)) {
-          savedPackQty = formatPackQtyValue(q);
-          lastConfezioneQty = savedPackQty;
-          packQtyInp.value = savedPackQty;
-          $("#reqPackQty")?.classList.remove("err");
-          packQtyInp.classList.remove("invalid");
-        } else if (!fromBlur) {
-          showToast(isPiecePackUnit(curPackUnit) ? "Inserisci una quantit\xE0 intera positiva." : "Inserisci una quantit\xE0 positiva con massimo 3 decimali.");
-          return false;
-        } else {
-          savedPackQty = raw;
-          lastConfezioneQty = raw;
-        }
-      }
-      packQtyBox?.classList.remove("editing");
-      syncPieceMirrorFromQty();
-      syncDescriptionPreview();
-      if (!fromBlur) {
-        packQtyInp.blur();
-        releaseModalKeyboard();
-      }
-      return true;
-    };
-    const cancelPackQty = () => {
-      packQtyInp.value = savedPackQty;
-      lastConfezioneQty = savedPackQty;
-      packQtyBox?.classList.remove("editing");
-      syncPieceMirrorFromQty();
-      syncDescriptionPreview();
-      packQtyInp.blur();
-      releaseModalKeyboard();
-    };
-    packQtyInp.addEventListener("focus", () => {
-      if (packQtyInp.disabled) {
-        packQtyInp.blur();
-        return;
-      }
-      if (packQtyBox && !packQtyBox.classList.contains("editing")) savedPackQty = packQtyInp.value;
-    });
-    packQtyInp.addEventListener("input", () => {
-      if (packQtyInp.disabled) return;
-      if (packQtyBox && !packQtyBox.classList.contains("editing")) packQtyBox.classList.add("editing");
-      lastConfezioneQty = packQtyInp.value;
-      $("#reqPackQty")?.classList.remove("err");
-      packQtyInp.classList.remove("invalid");
-      syncPieceMirrorFromQty();
-      syncDescriptionPreview();
-    });
-    packQtyInp.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.keyCode === 13) {
-        e.preventDefault();
-        e.stopPropagation();
-        commitPackQty(false);
-      } else if (e.key === "Escape") {
-        e.preventDefault();
-        cancelPackQty();
-      }
-    });
-    packQtyInp.addEventListener("blur", () => {
-      if (packQtyBox && packQtyBox.classList.contains("editing")) commitPackQty(true);
-    });
-  }
+  itemNameInp.addEventListener("input", () => { itemNameInp.classList.remove("invalid"); syncPreview(); });
+  packQtyInp.addEventListener("input", () => { packQtyInp.classList.remove("invalid"); syncPreview(); });
+  packPiecesInp.addEventListener("input", () => { packPiecesInp.classList.remove("invalid"); syncPreview(); });
 
-  if (packPiecesInp) {
-    selectAllOnFocus(packPiecesInp);
-    const commitPackPieces = (fromBlur = false) => {
-      if (packPiecesInp.disabled) return true;
-      const raw = packPiecesInp.value.trim();
-      if (!raw) {
-        savedPackPieces = "";
-        lastConfezionePieces = "";
-        packPiecesInp.value = "";
-        packPiecesInp.classList.remove("invalid");
-      } else {
-        const n = parsePackPieces(raw);
-        if (!Number.isNaN(n)) {
-          savedPackPieces = String(n);
-          lastConfezionePieces = savedPackPieces;
-          packPiecesInp.value = savedPackPieces;
-          packPiecesInp.classList.remove("invalid");
-        } else if (!fromBlur) {
-          showToast("Inserisci un numero intero da 0 a 1000.");
-          return false;
-        } else {
-          savedPackPieces = raw;
-          lastConfezionePieces = raw;
-        }
-      }
-      packPiecesBox?.classList.remove("editing");
-      syncDescriptionPreview();
-      if (!fromBlur) {
-        packPiecesInp.blur();
-        releaseModalKeyboard();
-      }
-      return true;
-    };
-    const cancelPackPieces = () => {
-      packPiecesInp.value = savedPackPieces;
-      lastConfezionePieces = savedPackPieces;
-      packPiecesInp.classList.remove("invalid");
-      packPiecesBox?.classList.remove("editing");
-      syncDescriptionPreview();
-      packPiecesInp.blur();
-      releaseModalKeyboard();
-    };
-    packPiecesInp.addEventListener("focus", () => {
-      if (packPiecesInp.disabled) {
-        packPiecesInp.blur();
-        return;
-      }
-      if (packPiecesBox && !packPiecesBox.classList.contains("editing")) savedPackPieces = packPiecesInp.value;
-    });
-    packPiecesInp.addEventListener("input", () => {
-      if (packPiecesInp.disabled) return;
-      if (packPiecesBox && !packPiecesBox.classList.contains("editing")) packPiecesBox.classList.add("editing");
-      lastConfezionePieces = packPiecesInp.value;
-      packPiecesInp.classList.remove("invalid");
-      syncDescriptionPreview();
-    });
-    packPiecesInp.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.keyCode === 13) {
-        e.preventDefault();
-        e.stopPropagation();
-        commitPackPieces(false);
-      } else if (e.key === "Escape") {
-        e.preventDefault();
-        cancelPackPieces();
-      }
-    });
-    packPiecesInp.addEventListener("blur", () => {
-      if (packPiecesBox && packPiecesBox.classList.contains("editing")) commitPackPieces(true);
-    });
-    packPiecesMinus?.addEventListener("click", () => {
-      if (packPiecesInp.disabled) return;
-      const parsed = parsePackPieces(packPiecesInp.value);
-      const cur = Number.isInteger(parsed) ? parsed : 0;
-      const next = String(Math.max(0, Math.min(1000, cur - 1)));
-      packPiecesInp.value = next;
-      savedPackPieces = next;
-      lastConfezionePieces = next;
-      packPiecesInp.classList.remove("invalid");
-      packPiecesBox?.classList.remove("editing");
-      syncDescriptionPreview();
-    });
-    packPiecesPlus?.addEventListener("click", () => {
-      if (packPiecesInp.disabled) return;
-      const parsed = parsePackPieces(packPiecesInp.value);
-      const cur = Number.isInteger(parsed) ? parsed : 0;
-      const next = String(Math.max(0, Math.min(1000, cur + 1)));
-      packPiecesInp.value = next;
-      savedPackPieces = next;
-      lastConfezionePieces = next;
-      packPiecesInp.classList.remove("invalid");
-      packPiecesBox?.classList.remove("editing");
-      syncDescriptionPreview();
-    });
-  }
-
-  formEl._applyDraft = (d) => {
-    lastConfezionePieces = d.packPieces || "";
-    applyPackaging(d.packaging, d.packUnit);
-    if (d.packaging === "confezione" && packQtyInp) {
-      packQtyInp.value = d.packQty;
-      savedPackQty = d.packQty;
-      lastConfezioneQty = d.packQty;
-      syncPackPiecesState();
-      syncDescriptionPreview();
-    }
-    syncDirtyState();
-  };
-  formEl._syncDirtyState = syncDirtyState;
-
-  const hasPositiveAddDisc = (v) => {
-    if (!v) return false;
-    const c = eurosFromInput(v);
-    return c !== null && !Number.isNaN(c) && c > 0;
-  };
-  const syncAddDiscState = (isEditing) => {
-    if (!addDiscInp || !addDiscBox) return;
-    const active = !!addListCb?.checked && !addFreeCb?.checked;
-    const editing = active && !!isEditing;
-    addDiscBox.classList.toggle("editing", editing);
-    const isPos = hasPositiveAddDisc(addDiscInp.value);
-    addDiscInp.classList.toggle("has-positive", active && isPos);
-    addDiscBox.classList.toggle("has-positive", active && isPos);
-    const showClear = active && !editing && isPos;
-    addDiscBox.classList.toggle("has-clear", showClear);
-    if (addDiscClear) addDiscClear.hidden = !showClear;
-  };
-
-  const syncAddQtyRow = () => {
-    if (!addListCb || !addQtyRow || !addQtyInp) return;
-    const active = !!addListCb.checked;
-    const isFree = active && !!addFreeCb?.checked;
-    const discActive = active && !isFree;
-    addListBox?.classList.toggle("is-active", active);
-    addFieldsWrap?.classList.toggle("is-inactive", !active);
-    if (addStoreTrigger) {
-      addStoreTrigger.disabled = !active;
-      addStoreTrigger.tabIndex = active ? 0 : -1;
-      if (!active) addStoreTrigger.setAttribute("aria-expanded", "false");
-    }
-    if (!active && addStoreMenu) addStoreMenu.hidden = true;
-    addQtyInp.disabled = !active;
-    addQtyInp.readOnly = !active;
-    addQtyInp.tabIndex = active ? 0 : -1;
-    addQtyInp.setAttribute("aria-disabled", active ? "false" : "true");
-    if (addQtyMinus) addQtyMinus.disabled = !active;
-    if (addQtyPlus) addQtyPlus.disabled = !active;
-    if (addFreeCb) {
-      addFreeCb.disabled = !active;
-      addFreeCb.tabIndex = active ? 0 : -1;
-    }
-    addDiscRow?.classList.toggle("is-free-disabled", isFree);
-    if (addDiscRow) addDiscRow.inert = !discActive;
-    if (addDiscInp) {
-      addDiscInp.disabled = !discActive;
-      addDiscInp.readOnly = !discActive;
-      addDiscInp.tabIndex = discActive ? 0 : -1;
-      addDiscInp.setAttribute("aria-disabled", discActive ? "false" : "true");
-      if (!discActive) {
-        addDiscInp.setAttribute("disabled", "");
-        addDiscInp.setAttribute("readonly", "");
-        if (document.activeElement === addDiscInp) {
-          addDiscInp.blur();
-          releaseModalKeyboard();
-        }
-        try { window.getSelection()?.removeAllRanges?.(); } catch (_) {}
-      } else {
-        addDiscInp.removeAttribute("disabled");
-        addDiscInp.removeAttribute("readonly");
-      }
-    }
-    if (!active) {
-      addQtyBox?.classList.remove("editing");
-      if (document.activeElement === addQtyInp) addQtyInp.blur();
-    }
-    syncAddDiscState(false);
-  };
-  if (addListCb && addQtyInp) {
-    syncAddQtyRow();
-    if (addListBox) fitStoreChipLabels(addListBox);
-    addListCb.addEventListener("change", () => {
-      const curUnit = currentSalesUnit();
-      if (addListCb.checked && (!addQtyInp.value.trim() || !qtyValid(parseQty(addQtyInp.value), curUnit))) {
-        addQtyInp.value = fmtQtyUnit(1, curUnit);
-        savedAddQty = addQtyInp.value;
-      }
-      syncAddQtyRow();
-    });
-    addFreeCb?.addEventListener("change", () => {
-      syncAddQtyRow();
-    });
-    selectAllOnFocus(addQtyInp);
-    const startAddQtyEdit = () => {
-      if (!addListCb.checked || addQtyInp.disabled) {
-        addQtyInp.blur();
-        return;
-      }
-      if (!addQtyBox || addQtyBox.classList.contains("editing")) return;
-      savedAddQty = addQtyInp.value;
-      addQtyBox.classList.add("editing");
-    };
-    const commitAddQty = (fromBlur = false) => {
-      const curUnit = currentSalesUnit();
-      const raw = addQtyInp.value.trim();
-      const q = parseQty(raw);
-      if (qtyValid(q, curUnit)) {
-        savedAddQty = fmtQtyUnit(q, curUnit);
-        addQtyInp.value = savedAddQty;
-      } else if (!fromBlur) {
-        showToast(curUnit === "pz" || curUnit === "pz." ? "Inserisci una quantit\xE0 intera positiva." : "Inserisci una quantit\xE0 positiva con massimo 3 decimali.");
-        return false;
-      } else {
-        savedAddQty = raw;
-      }
-      addQtyBox?.classList.remove("editing");
-      if (!fromBlur) {
-        addQtyInp.blur();
-        releaseModalKeyboard();
-      }
-      return true;
-    };
-    const cancelAddQty = () => {
-      addQtyInp.value = savedAddQty;
-      addQtyBox?.classList.remove("editing");
-      addQtyInp.blur();
-      releaseModalKeyboard();
-    };
-    addQtyInp.addEventListener("focus", startAddQtyEdit);
-    addQtyInp.addEventListener("click", startAddQtyEdit);
-    addQtyInp.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.keyCode === 13) {
-        e.preventDefault();
-        e.stopPropagation();
-        commitAddQty(false);
-      } else if (e.key === "Escape") {
-        e.preventDefault();
-        cancelAddQty();
-      }
-    });
-    addQtyInp.addEventListener("blur", () => {
-      if (addQtyBox && addQtyBox.classList.contains("editing")) {
-        commitAddQty(true);
-      }
-    });
-    addQtyMinus?.addEventListener("click", () => {
-      if (!addListCb.checked) return;
-      const curUnit = currentSalesUnit();
-      const q = parseQty(addQtyInp.value) || 1;
-      const next = fmtQtyUnit(quantityStepValue(q, curUnit, -1), curUnit);
-      addQtyInp.value = next;
-      savedAddQty = next;
-      addQtyBox?.classList.remove("editing");
-    });
-    addQtyPlus?.addEventListener("click", () => {
-      if (!addListCb.checked) return;
-      const curUnit = currentSalesUnit();
-      const q = parseQty(addQtyInp.value) || 0;
-      const next = fmtQtyUnit(quantityStepValue(q, curUnit, 1), curUnit);
-      addQtyInp.value = next;
-      savedAddQty = next;
-      addQtyBox?.classList.remove("editing");
-    });
-    if (addDiscInp) {
-      selectAllOnFocus(addDiscInp);
-      const startAddDiscEdit = () => {
-        if (!addListCb.checked || addDiscInp.disabled) {
-          addDiscInp.blur();
-          return;
-        }
-        if (!addDiscBox || addDiscBox.classList.contains("editing")) return;
-        savedAddDisc = addDiscInp.value;
-        syncAddDiscState(true);
-      };
-      const commitAddDisc = (fromBlur = false) => {
-        const val = addDiscInp.value.trim();
-        if (!val) {
-          savedAddDisc = "";
-          addDiscInp.value = "";
-          syncAddDiscState(false);
-          if (!fromBlur) {
-            addDiscInp.blur();
-            releaseModalKeyboard();
-          }
-          return true;
-        }
-        const cents = eurosFromInput(val);
-        if (Number.isNaN(cents)) {
-          if (!fromBlur) {
-            showToast("Controlla il prezzo scontato inserito.");
-            return false;
-          }
-          addDiscInp.value = savedAddDisc;
-          syncAddDiscState(false);
-          return false;
-        }
-        if (cents <= 0) {
-          savedAddDisc = "";
-          addDiscInp.value = "";
-        } else {
-          savedAddDisc = (cents / 100).toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false });
-          addDiscInp.value = savedAddDisc;
-        }
-        syncAddDiscState(false);
-        if (!fromBlur) {
-          addDiscInp.blur();
-          releaseModalKeyboard();
-        }
-        return true;
-      };
-      const cancelAddDisc = () => {
-        addDiscInp.value = hasPositiveAddDisc(savedAddDisc) ? savedAddDisc : "";
-        syncAddDiscState(false);
-        addDiscInp.blur();
-        releaseModalKeyboard();
-      };
-      const blockAddDiscIfDisabled = (e) => {
-        if (!addListCb.checked || addFreeCb?.checked || addDiscInp.disabled) {
-          if (e.cancelable) e.preventDefault();
-          e.stopPropagation();
-          addDiscInp.blur();
-        }
-      };
-      addDiscInp.addEventListener("pointerdown", blockAddDiscIfDisabled);
-      addDiscInp.addEventListener("mousedown", blockAddDiscIfDisabled);
-      addDiscInp.addEventListener("touchstart", blockAddDiscIfDisabled, { passive: false });
-      addDiscInp.addEventListener("focus", startAddDiscEdit);
-      addDiscInp.addEventListener("click", startAddDiscEdit);
-      addDiscInp.addEventListener("input", () => {
-        if (!addListCb.checked || addFreeCb?.checked || addDiscInp.disabled) return;
-        const isPos = hasPositiveAddDisc(addDiscInp.value);
-        addDiscInp.classList.toggle("has-positive", isPos);
-        addDiscBox?.classList.toggle("has-positive", isPos);
-      });
-      addDiscClear?.addEventListener("mousedown", (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-      });
-      addDiscClear?.addEventListener("click", (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        if (!addListCb.checked || addFreeCb?.checked) return;
-        savedAddDisc = "";
-        addDiscInp.value = "";
-        syncAddDiscState(false);
-        addDiscInp.blur();
-      });
-      addDiscInp.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" || e.keyCode === 13) {
-          e.preventDefault();
-          e.stopPropagation();
-          commitAddDisc(false);
-        } else if (e.key === "Escape") {
-          e.preventDefault();
-          cancelAddDisc();
-        }
-      });
-      addDiscInp.addEventListener("blur", () => {
-        if (addDiscBox && addDiscBox.classList.contains("editing")) commitAddDisc(true);
-      });
-    }
-  }
-  let currentSelectedCat = selectedCategory;
+  // Inline create new category
+  let lastValidCat = selectedCategory;
   $("#prodCategory").addEventListener("change", () => {
     const val = $("#prodCategory").value;
-    if (val !== "__new__") currentSelectedCat = val;
-    $("#reqCat")?.classList.remove("err");
-    $("#prodCategoryTrigger")?.classList.remove("invalid");
-    syncDirtyState();
-  });
-  $("#prodCategory").addEventListener("change", async (e) => {
-    if (e.target.value === "__new__") {
-      setDropdownValue("prodCategory", currentSelectedCat);
-      const draft = {
-        itemName: itemNameInp?.value ?? "",
-        brand: brandInp?.value ?? "",
-        packaging: packInp?.value || "confezione",
-        packUnit: packUnitInp?.value || "kg",
-        packQty: packInp?.value === "sfuso" ? lastConfezioneQty : (packQtyInp?.value ?? ""),
-        packPieces: packInp?.value === "confezione" && !isPiecePackUnit(packUnitInp?.value) ? (packPiecesInp?.value ?? "") : lastConfezionePieces,
-        categoryId: currentSelectedCat,
-        addToList: !!$("#addNewProdToList")?.checked,
-        addStore: $("#addNewProdStore")?.value ?? "",
-        addQty: $("#addNewProdQty")?.value ?? "",
-        addDiscount: $("#addNewProdDiscount")?.value ?? "",
-        addFreeOffer: !!$("#addNewProdFreeOffer")?.checked,
-        stores: [...$("#modalRoot").querySelectorAll("[data-store-check]")].map((cb) => ({ id: cb.dataset.storeCheck, checked: cb.checked, price: $("#price-" + cb.dataset.storeCheck)?.value ?? "" }))
-      };
-      const reopenProduct = async (cat) => {
-        const nextPending = cat?.isPending
-          ? [...pendingCategoryList.filter((x) => x.id !== cat.id && x.nameNormalized !== cat.nameNormalized), cat]
-          : pendingCategoryList;
-        await openProductForm(productId, returnPage, returnCategoryId, returnFn, cat?.id || draft.categoryId || null, nextPending, initialOverride);
-        const ni = $("#prodItemName"), bi = $("#prodBrand");
-        if (ni) {
-          ni.value = draft.itemName;
-          ni.dispatchEvent(new Event("input"));
-        }
-        if (bi) {
-          bi.value = draft.brand.toLocaleUpperCase("it");
-          bi.dispatchEvent(new Event("input"));
-        }
-        $("#productForm")?._applyDraft?.(draft);
-        if (draft.addStore !== undefined && $("#addNewProdStore")) {
-          setDropdownValue("addNewProdStore", draft.addStore);
-        }
-        const addQ = $("#addNewProdQty");
-        if (addQ && draft.addQty) addQ.value = draft.addQty;
-        const addD = $("#addNewProdDiscount");
-        if (addD && draft.addDiscount) addD.value = draft.addDiscount;
-        const addF = $("#addNewProdFreeOffer");
-        if (addF) addF.checked = !!draft.addFreeOffer;
-        const addCb = $("#addNewProdToList");
-        if (addCb) {
-          addCb.checked = !!draft.addToList;
-          addCb.dispatchEvent(new Event("change"));
-        }
-        draft.stores.forEach((x) => {
-          const cb = $(`#modalRoot [data-store-check="${x.id}"]`), field = $("#priceField-" + x.id), input = $("#price-" + x.id);
-          if (cb) {
-            cb.checked = x.checked;
-            field?.classList.toggle("hidden", !x.checked);
-          }
-          if (input) input.value = x.price;
+    if (val === "__new__") {
+      setDropdownValue("prodCategory", lastValidCat);
+      openInlineCategoryCreator(pendingCatList, (newCat) => {
+        pendingCatList.push(newCat);
+        const menu = $("#prodCategoryMenu");
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "custom-dropdown-option";
+        btn.setAttribute("role", "option");
+        btn.dataset.dropdownId = "prodCategory";
+        btn.dataset.value = newCat.id;
+        btn.dataset.label = newCat.name;
+        btn.textContent = newCat.name;
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          setDropdownValue("prodCategory", newCat.id);
+          lastValidCat = newCat.id;
+          menu.hidden = true;
+          $("#prodCategoryTrigger").setAttribute("aria-expanded", "false");
+          syncPreview();
         });
-        setDropdownValue("prodCategory", cat?.id || draft.categoryId || "");
-        fitStoreChipLabels($("#productStoreFields"));
-        if ($("#addNewProdListBox")) fitStoreChipLabels($("#addNewProdListBox"));
-        $("#productForm")?._syncDirtyState?.();
-      };
-      await createCategoryInline(async (cat) => reopenProduct(cat), async () => reopenProduct(null), { deferSave: true, existingPending: pendingCategoryList });
+        menu.appendChild(btn);
+        setDropdownValue("prodCategory", newCat.id);
+        lastValidCat = newCat.id;
+        syncPreview();
+      });
+    } else {
+      lastValidCat = val;
+      $("#prodCategoryTrigger")?.classList.remove("invalid");
+      syncPreview();
     }
   });
-  $("#modalRoot").querySelectorAll("[data-store-check]").forEach((cb) => cb.addEventListener("change", () => {
-    $("#priceField-" + cb.dataset.storeCheck).classList.toggle("hidden", !cb.checked);
-    fitStoreChipLabels(cb.closest(".store-price-row"));
-    syncDirtyState();
-  }));
-  fitStoreChipLabels($("#productStoreFields"));
-  $("#modalRoot").querySelectorAll(".price-input").forEach((inp) => {
-    const box = inp.closest(".name-box");
-    let savedVal = inp.value.trim();
-    selectAllOnFocus(inp);
-    const formatIfValid = () => {
-      const val = inp.value.trim();
-      if (!val) {
-        inp.value = "";
-        return true;
-      }
-      const c = eurosFromInput(val);
-      if (Number.isNaN(c)) return false;
-      if (c !== null) {
-        const formatted = (c / 100).toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false });
-        if (formatted.length <= 8) inp.value = formatted;
-      }
-      return true;
-    };
-    const startEdit = () => {
-      if (!box || box.classList.contains("editing")) return;
-      savedVal = inp.value;
-      box.classList.add("editing");
-    };
-    const commit = (fromBlur = false) => {
-      if (!formatIfValid()) {
-        if (!fromBlur) showToast("Controlla il prezzo inserito.");
-        else {
-          inp.value = savedVal;
-          box?.classList.remove("editing");
-        }
-        return false;
-      }
-      savedVal = inp.value;
-      box?.classList.remove("editing");
-      syncDirtyState();
-      if (!fromBlur) {
-        inp.blur();
-        releaseModalKeyboard();
-      }
-      return true;
-    };
-    const cancel = () => {
-      inp.value = savedVal;
-      box?.classList.remove("editing");
-      syncDirtyState();
-      inp.blur();
-      releaseModalKeyboard();
-    };
-    inp.addEventListener("focus", startEdit);
-    inp.addEventListener("click", startEdit);
-    inp.addEventListener("input", syncDirtyState);
-    inp.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.keyCode === 13) {
-        e.preventDefault();
-        e.stopPropagation();
-        commit(false);
-      } else if (e.key === "Escape") {
-        e.preventDefault();
-        cancel();
-      }
-    });
-    inp.addEventListener("blur", () => {
-      if (box && box.classList.contains("editing")) commit(true);
+
+  // Store price checkboxes & inputs
+  document.querySelectorAll("[data-store-check]").forEach((cb) => {
+    cb.addEventListener("change", () => {
+      const row = cb.closest(".store-price-row");
+      const wrap = $("#priceField-" + cb.dataset.storeCheck);
+      row?.classList.toggle("is-active", cb.checked);
+      wrap?.classList.toggle("hidden", !cb.checked);
     });
   });
-  syncDirtyState();
+  document.querySelectorAll(".price-input").forEach((inp) => {
+    selectAllOnFocus(inp);
+    inp.addEventListener("blur", () => {
+      const c = eurosFromInput(inp.value);
+      if (c !== null && !Number.isNaN(c)) inp.value = fmtPrice(c);
+    });
+  });
+
+  // Optional add-to-list wiring
+  if (showAddToListCard) {
+    const addCb = $("#addNewProdToList");
+    const addDet = $("#addNewProdDetails");
+    const addQtyInp = $("#addNewProdQty");
+    const addDiscInp = $("#addNewProdDiscount");
+    const addFreeCb = $("#addNewProdFreeOffer");
+    selectAllOnFocus(addQtyInp);
+    selectAllOnFocus(addDiscInp);
+    addCb.addEventListener("change", () => addDet.classList.toggle("hidden", !addCb.checked));
+    $("#addNewProdQtyMinus").addEventListener("click", () => {
+      const su = salesUnitForPackaging(packInp.value, packUnitInp.value);
+      const cur = parseQty(addQtyInp.value);
+      const next = quantityStepValue(Number.isFinite(cur) && cur > 0 ? cur : 1, su, -1);
+      addQtyInp.value = fmtQtyUnit(next, su);
+    });
+    $("#addNewProdQtyPlus").addEventListener("click", () => {
+      const su = salesUnitForPackaging(packInp.value, packUnitInp.value);
+      const cur = parseQty(addQtyInp.value);
+      const next = quantityStepValue(Number.isFinite(cur) && cur > 0 ? cur : 1, su, 1);
+      addQtyInp.value = fmtQtyUnit(next, su);
+    });
+    addFreeCb.addEventListener("change", () => {
+      addDiscInp.disabled = addFreeCb.checked;
+      if (addFreeCb.checked) addDiscInp.value = "";
+    });
+  }
+
+  const cancelAction = async () => {
+    if (isDeferred && typeof returnFn === "function") {
+      await returnFn({ saved: false });
+      return;
+    }
+    goBack(returnPage === "home" ? "home" : (returnPage === "list" ? "list" : "catalog"));
+  };
+
+  $("#prodCancelBtn")?.addEventListener("click", cancelAction);
+  $("#prodSaveBtn")?.addEventListener("click", () => saveProductForm({ productId, returnPage, returnCategoryId, returnFn, pendingCatList, initialOverride, deferCommit: isDeferred, saveAsNew: false }));
+  saveAsNewBtn?.addEventListener("click", () => saveProductForm({ productId, returnPage, returnCategoryId, returnFn, pendingCatList, initialOverride, deferCommit: isDeferred, saveAsNew: true }));
+
+  syncPreview();
+  fitStoreChipLabels($("#productStoreFields"));
 }
 
-export async function createCategoryInline(onCreated, onCancelled = () => openProductForm(state.editingProductId, state.productReturnPage, state.productReturnCategoryId, state.productReturnFn), opts = {}) {
-  const deferSave = !!opts.deferSave;
-  const existingPending = Array.isArray(opts.existingPending) ? opts.existingPending : [];
-  const cancel = async () => {
-    state.currentModal = null;
-    state.currentModalKeep = false;
-    await onCancelled();
-  };
-  modal("Nuovo reparto", '<div class="field"><label for="newCatName">Nome reparto <span class="label-hint">(max 25 caratteri)</span></label><input id="newCatName" type="text" maxlength="25" enterkeyhint="done" placeholder="Es. ORTOFRUTTA" autocapitalize="characters"></div>', [
-    { label: "Annulla", class: "btn-plain", action: cancel },
-    { label: "Salva", class: "btn-primary", action: async () => {
-      const name = $("#newCatName").value.trim().toLocaleUpperCase("it");
-      if (!name) {
-        showToast("Inserisci il nome del reparto.");
-        return;
+function openInlineCategoryCreator(existingPending, onCreated) {
+  modal(
+    "Nuovo reparto",
+    `<div class="field"><label for="newCatName">Nome reparto <span class="label-hint">(max 25)</span></label><input id="newCatName" type="text" maxlength="25" enterkeyhint="done" placeholder="Es. ORTOFRUTTA" autocapitalize="characters"></div>`,
+    [
+      { label: "Annulla", class: "btn-plain", action: () => closeModal(false) },
+      {
+        label: "Aggiungi",
+        class: "btn-primary",
+        action: async () => {
+          const name = ($("#newCatName")?.value || "").trim().toLocaleUpperCase("it");
+          if (!name) { showToast("Inserisci il nome del reparto."); return; }
+          if (name.length > 25) { showToast("Massimo 25 caratteri."); return; }
+          const n = norm(name);
+          if ((await getAll("categories")).some((c) => c.nameNormalized === n) || existingPending.some((c) => c.nameNormalized === n)) {
+            showToast("Reparto gi\xE0 presente.");
+            return;
+          }
+          const pendingCat = { id: `__pending_cat__:${uuid()}`, name, nameNormalized: n, isPending: true };
+          closeModal(false);
+          onCreated(pendingCat);
+        }
       }
-      if (name.length > 25) {
-        showToast("Il nome del reparto pu\xF2 contenere al massimo 25 caratteri.");
-        return;
-      }
-      const normName = norm(name);
-      if ((await getAll("categories")).some((c2) => c2.nameNormalized === normName) || existingPending.some((c2) => c2.nameNormalized === normName)) {
-        showToast("Esiste gi\xE0 un reparto con questo nome.");
-        return;
-      }
-      if (deferSave) {
-        const pendingCat = { id: `__pending_cat__:${uuid()}`, name, nameNormalized: normName, isPending: true };
-        state.currentModal = null;
-        state.currentModalKeep = false;
-        await onCreated(pendingCat);
-        return;
-      }
-      const { category: c, relinked } = await createCategoryRecord(name);
-      state.currentModal = null;
-      state.currentModalKeep = false;
-      await onCreated(c);
-      showToast(relinked ? "Reparto creato e ricollegato allo storico" : "Reparto creato");
-    } }
-  ], { closeButton: false, backdropClose: false, keepModalOnClose: true, onClose: onCancelled, alignTop: true, themed: true });
-  const newCatInp = $("#newCatName");
-  forceUppercaseInput(newCatInp);
-  newCatInp?.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" || e.keyCode === 13) {
-      e.preventDefault();
-      newCatInp.blur();
-      releaseModalKeyboard();
-    }
-  });
+    ],
+    { sheet: true, closeButton: true, backdropClose: false }
+  );
+  const inp = $("#newCatName");
+  forceUppercaseInput(inp);
+  setTimeout(() => inp?.focus(), 60);
 }
 
 export async function commitProductPayload(payload) {
@@ -1442,9 +771,8 @@ export async function commitProductPayload(payload) {
   if (payload.pendingCategory) {
     const dbCats = await getAll("categories");
     const existingCat = dbCats.find((x) => x.nameNormalized === payload.pendingCategory.nameNormalized);
-    if (existingCat) {
-      resolvedCategoryId = existingCat.id;
-    } else {
+    if (existingCat) resolvedCategoryId = existingCat.id;
+    else {
       const { category: createdCat } = await createCategoryRecord(payload.pendingCategory.name);
       resolvedCategoryId = createdCat.id;
     }
@@ -1455,6 +783,7 @@ export async function commitProductPayload(payload) {
   const relinkReceipts = Array.isArray(payload.relinkReceipts) ? payload.relinkReceipts : [];
   const selected = Array.isArray(payload.selectedStores) ? payload.selectedStores : [];
   const priceRecords = Array.isArray(payload.priceRecords) ? payload.priceRecords : [];
+
   const [existingAssociations, existingPrices, existingListItems, existingSavedLists, allTombstones] = await Promise.all([
     getAll("productStores"),
     getAll("productPrices"),
@@ -1462,9 +791,11 @@ export async function commitProductPayload(payload) {
     targetProductId ? getAll("savedLists") : Promise.resolve([]),
     relinkMatch ? getAll("tombstones") : Promise.resolve([])
   ]);
+
   const txStores = targetProductId
     ? ["products", "productStores", "productPrices", "shoppingListItems", "savedLists"]
     : (relinkMatch ? ["products", "productStores", "productPrices", "archivedReceipts", "tombstones"] : ["products", "productStores", "productPrices"]);
+
   const tx = state.db.transaction(txStores, "readwrite");
   tx.objectStore("products").put(prod);
   const ps = tx.objectStore("productStores"), pp = tx.objectStore("productPrices");
@@ -1472,10 +803,12 @@ export async function commitProductPayload(payload) {
   for (const x of existingPrices) if (x.productId === prod.id) pp.delete(x.id);
   for (const sid of selected) ps.put({ id: uuid(), productId: prod.id, storeId: sid, createdAt: now() });
   for (const pr of priceRecords) pp.put({ id: uuid(), productId: prod.id, storeId: pr.storeId, amountMinor: pr.amountMinor, currency: "EUR", updatedAt: now() });
+
   if (relinkMatch) {
     deleteStaleTombstonesInTx(tx, "product", [prod.id], allTombstones);
     unifyOrphanProductIdsInTx(tx, prod.id, relinkMatch.orphanIds, relinkReceipts);
   }
+
   if (targetProductId && prod.unit === "pz") {
     const sli = tx.objectStore("shoppingListItems");
     for (const it of existingListItems) {
@@ -1504,17 +837,17 @@ export async function commitProductPayload(payload) {
       if (changed) sls.put({ ...sl, items: nextItems, updatedAt: now() });
     }
   }
+
   await txDone(tx);
   return prod;
 }
 
-export async function saveProductForm(productId, returnPage, returnCategoryId = null, opts = {}) {
-  const deferCommit = !!opts.deferCommit;
-  const existingOverride = opts.existingOverride || null;
-  const updatingPendingNew = !opts.saveAsNew && !!existingOverride?.saveAsNew;
-  const saveAsNew = !!opts.saveAsNew || updatingPendingNew;
-  const targetProductId = saveAsNew ? null : productId;
+async function saveProductForm({ productId, returnPage, returnCategoryId, returnFn, pendingCatList, initialOverride, deferCommit, saveAsNew }) {
+  const updatingPendingNew = !saveAsNew && !!initialOverride?.saveAsNew;
+  const effectiveSaveAsNew = !!saveAsNew || updatingPendingNew;
+  const targetProductId = effectiveSaveAsNew ? null : productId;
   const isNew = !targetProductId;
+
   $("#prodBrand")?._commitSuggestion?.();
   const itemName = ($("#prodItemName")?.value || "").trim().replace(/\s+/g, " ");
   const brand = ($("#prodBrand")?.value || "").trim().replace(/\s+/g, " ").toLocaleUpperCase("it");
@@ -1529,148 +862,101 @@ export async function saveProductForm(productId, returnPage, returnCategoryId = 
   const categoryId = $("#prodCategory")?.value || "";
   const addToList = !!$("#addNewProdToList")?.checked;
 
-  const itemNameMiss = !itemName;
-  const itemNameOver = itemName.length > PROD_NAME_MAX;
-  const brandOver = brand.length > PROD_BRAND_MAX;
-  const packMiss = packaging !== "confezione" && packaging !== "sfuso";
-  const allowedUnits = packaging === "sfuso" ? PROD_SFUSO_UNITS : PROD_CONFEZIONE_UNITS;
-  const packUnitMiss = !allowedUnits.includes(packUnit);
-  const packQtyEmpty = packaging !== "sfuso" && !packQtyRaw;
-  const packQtyBad = packaging !== "sfuso" && !packQtyEmpty && !packQtyValid(packQty, packUnit);
+  const itemNameMiss = !itemName || itemName.length > PROD_NAME_MAX;
+  const brandBad = brand.length > PROD_BRAND_MAX;
   const catMiss = !categoryId || categoryId === "__new__";
+  const packQtyBad = packaging !== "sfuso" && (!packQtyRaw || !packQtyValid(packQty, packUnit));
 
-  if (catMiss || itemNameMiss || itemNameOver || brandOver || packMiss || packUnitMiss || packQtyEmpty || packQtyBad || packPiecesBad) {
-    $("#reqCat")?.classList.toggle("err", catMiss);
+  if (itemNameMiss || brandBad || catMiss || packQtyBad || packPiecesBad) {
+    $("#prodItemName")?.classList.toggle("invalid", itemNameMiss);
+    $("#prodBrand")?.classList.toggle("invalid", brandBad);
     $("#prodCategoryTrigger")?.classList.toggle("invalid", catMiss);
-    $("#reqItemName")?.classList.toggle("err", itemNameMiss || itemNameOver);
-    $("#prodItemName")?.classList.toggle("invalid", itemNameMiss || itemNameOver);
-    $("#prodBrand")?.classList.toggle("invalid", brandOver);
-    $("#prodPackagingSeg")?.classList.toggle("invalid", packMiss);
-    $("#prodPackUnitSeg")?.classList.toggle("invalid", packUnitMiss);
-    $("#prodUnitComboTrigger")?.classList.toggle("invalid", packUnitMiss);
-    $("#reqPackQty")?.classList.toggle("err", packMiss || packUnitMiss || packQtyEmpty || packQtyBad);
-    $("#prodPackQty")?.classList.toggle("invalid", packQtyEmpty || packQtyBad);
+    $("#prodPackQty")?.classList.toggle("invalid", packQtyBad);
     $("#prodPackPieces")?.classList.toggle("invalid", packPiecesBad);
-    if (packPiecesBad) {
-      $("#prodNetPiecesWrap")?.classList.add("is-expanded");
-      $("#prodPiecesToggleBtn")?.setAttribute("aria-expanded", "true");
-    }
-    const scrollEl = $("#modalRoot .modal-scroll-body") || $("#modalRoot .modal");
-    const unitErrEl = packaging === "sfuso" ? $("#prodPackUnitSeg") : $("#prodUnitComboTrigger");
-    const firstErrEl = catMiss ? $("#prodCategoryTrigger") : (itemNameMiss || itemNameOver) ? $("#prodItemName") : brandOver ? $("#prodBrand") : packMiss ? $("#prodPackagingSeg") : packUnitMiss ? unitErrEl : (packQtyEmpty || packQtyBad) ? $("#prodPackQty") : $("#prodPackPieces");
-    if (firstErrEl && scrollEl) {
-      firstErrEl.scrollIntoView({ behavior: "smooth", block: "center" });
-    }
-    if (!catMiss && (itemNameMiss || itemNameOver)) $("#prodItemName")?.focus({ preventScroll: true });
-    else if (!catMiss && !itemNameMiss && !itemNameOver && brandOver) $("#prodBrand")?.focus({ preventScroll: true });
-    else if (!catMiss && !itemNameMiss && !itemNameOver && !brandOver && (packQtyEmpty || packQtyBad)) $("#prodPackQty")?.focus({ preventScroll: true });
-    else if (!catMiss && !itemNameMiss && !itemNameOver && !brandOver && !packQtyEmpty && !packQtyBad && packPiecesBad) $("#prodPackPieces")?.focus({ preventScroll: true });
-    if (itemNameOver) {
-      showToast(`Il nome pu\xF2 contenere al massimo ${PROD_NAME_MAX} caratteri.`);
-    } else if (brandOver) {
-      showToast(`La marca pu\xF2 contenere al massimo ${PROD_BRAND_MAX} caratteri.`);
-    } else if (packQtyBad) {
-      showToast(isPiecePackUnit(packUnit) ? "Inserisci una quantit\xE0 intera positiva." : "Inserisci una quantit\xE0 positiva con massimo 3 decimali.");
-    } else if (packPiecesBad) {
-      showToast("Inserisci un numero intero da 0 a 1000.");
-    } else {
-      showToast("Compila tutti i campi obbligatori.");
-    }
+    if (itemNameMiss) showToast(`Inserisci il nome (max ${PROD_NAME_MAX} caratteri).`);
+    else if (catMiss) showToast("Seleziona un reparto.");
+    else if (packQtyBad) showToast(isPiecePackUnit(packUnit) ? "Inserisci un numero intero positivo." : "Inserisci un contenuto netto valido.");
+    else if (packPiecesBad) showToast("Numero pezzi non valido (0-1000).");
+    else showToast("Controlla i campi evidenziati.");
     return;
   }
 
   const name = composeProductDescription(itemName, brand, packQty, packUnit, true, packaging, packPieces);
-  if (!name) {
-    showToast("Compila tutti i campi obbligatori.");
-    return;
-  }
-
   const unit = salesUnitForPackaging(packaging, packUnit);
+
   let addQty = 1;
   let addDiscountUnitMinor = null;
   if (addToList) {
-    const qtyEl = $("#addNewProdQty");
-    const rawQty = qtyEl ? qtyEl.value.trim() : "1";
-    addQty = rawQty === "" ? 1 : parseQty(rawQty);
+    const rawQty = ($("#addNewProdQty")?.value || "1").trim();
+    addQty = parseQty(rawQty);
     if (!qtyValid(addQty, unit)) {
-      showToast(unit === "pz" || unit === "pz." ? "Inserisci una quantit\xE0 intera positiva." : "Inserisci una quantit\xE0 positiva con massimo 3 decimali.");
-      qtyEl?.focus();
+      showToast(unit === "pz" ? "Quantit\xE0 lista: numero intero positivo." : "Quantit\xE0 lista non valida.");
       return;
     }
-    const addFreeOffer = !!$("#addNewProdFreeOffer")?.checked;
-    if (addFreeOffer) {
+    if ($("#addNewProdFreeOffer")?.checked) {
       addDiscountUnitMinor = 0;
     } else {
-      const discEl = $("#addNewProdDiscount");
-      const rawDisc = discEl ? discEl.value.trim() : "";
-      const discMinor = eurosFromInput(rawDisc);
-      if (Number.isNaN(discMinor)) {
-        showToast("Controlla il prezzo scontato inserito.");
-        discEl?.focus();
-        return;
-      }
+      const discMinor = eurosFromInput(($("#addNewProdDiscount")?.value || "").trim());
+      if (Number.isNaN(discMinor)) { showToast("Controlla il prezzo scontato."); return; }
       addDiscountUnitMinor = discMinor !== null && discMinor > 0 ? discMinor : null;
     }
   }
+
   const products = await getAll("products");
   if (products.some((x) => x.id !== targetProductId && x.nameNormalized === norm(name))) {
-    showToast("Articolo gi\xE0 presente.");
+    showToast("Esiste gi\xE0 un articolo identico nel catalogo.");
     return;
   }
-  const selected = [...$("#modalRoot").querySelectorAll("[data-store-check]:checked")].map((x) => x.dataset.storeCheck), priceRecords = [];
+
+  const selected = [...document.querySelectorAll("[data-store-check]:checked")].map((x) => x.dataset.storeCheck);
+  const priceRecords = [];
   for (const sid of selected) {
-    const v = $("#price-" + sid)?.value ?? "", amount = eurosFromInput(v);
-    if (Number.isNaN(amount)) {
-      showToast("Controlla il prezzo inserito.");
-      return;
-    }
+    const v = $("#price-" + sid)?.value ?? "";
+    const amount = eurosFromInput(v);
+    if (Number.isNaN(amount)) { showToast("Controlla i prezzi inseriti."); return; }
     if (amount !== null) priceRecords.push({ storeId: sid, amountMinor: amount });
   }
+
   const existing = targetProductId ? await getOne("products", targetProductId) : null;
   const roundedPackQty = Math.round(packQty * 1e3) / 1e3;
+
   if (existing) {
     const prevF = extractProductFields(existing);
-    const prevPackQty = prevF.packaging === "sfuso"
-      ? 1
-      : (Number.isFinite(Number(existing.packQty)) && Number(existing.packQty) > 0 ? Math.round(Number(existing.packQty) * 1e3) / 1e3 : null);
-    const formatChanged = prevF.packaging !== packaging
-      || prevF.packUnit !== packUnit
-      || existing.unit !== unit
-      || (packaging === "confezione" && prevPackQty !== roundedPackQty);
+    const prevPackQty = prevF.packaging === "sfuso" ? 1 : (Number.isFinite(Number(existing.packQty)) ? Math.round(Number(existing.packQty) * 1e3) / 1e3 : null);
+    const formatChanged = prevF.packaging !== packaging || prevF.packUnit !== packUnit || existing.unit !== unit || (packaging === "confezione" && prevPackQty !== roundedPackQty);
     if (formatChanged) {
       const archivedCount = await countArchivedReceiptsForProduct(targetProductId);
       if (archivedCount > 0) {
-        const speseTxt = archivedCount === 1 ? "1 spesa archiviata" : `${archivedCount} spese archiviate`;
         const proceed = await confirmDialog(
           "Modifica formato articolo",
-          `Questo articolo \xE8 presente in <strong>${speseTxt}</strong>.<br><br>Modificando <strong>imballo, unit\xE0 o contenuto netto</strong> sull\u2019articolo esistente, i dati storici di formato e prezzo negli scontrini archiviati resteranno congelati, ma i futuri confronti statistici potrebbero risultare disomogenei.<br><br>Per un formato diverso \xE8 consigliabile usare <strong>\u00ABCrea nuovo\u00BB</strong>. Vuoi modificare comunque l\u2019articolo esistente?`,
+          `Questo articolo \xE8 presente in <strong>${archivedCount} ${archivedCount === 1 ? "spesa archiviata" : "spese archiviate"}</strong>.<br><br>Per un formato diverso \xE8 consigliabile usare <strong>Crea nuovo</strong>. Vuoi modificare comunque l'articolo esistente?`,
           "Modifica comunque",
-          { overlay: true, cancelFirst: true, confirmClass: "btn-primary", cancelLabel: "Annulla", themed: true, backdropClose: false }
+          { cancelFirst: true, confirmClass: "btn-primary" }
         );
         if (!proceed) return;
       }
     }
   }
-  const pendingCats = $("#productForm")?._pendingCategories || [];
-  const pendingCat = pendingCats.find((x) => x.id === categoryId) || null;
+
+  const pendingCat = (pendingCatList || []).find((x) => x.id === categoryId) || null;
   let relinkMatch = null;
   let relinkReceipts = [];
   if (isNew) {
     relinkReceipts = await getAll("archivedReceipts");
     const candidate = findOrphanProductMatch({ itemName, brand, packaging, packUnit, packQty: roundedPackQty }, products, relinkReceipts);
     if (candidate) {
-      const dpPreview = productDisplayParts({ itemName, brand, packaging, packUnit, packQty: roundedPackQty, packPieces, unit, name });
-      const relinkLabel = [dpPreview.title, dpPreview.brand].filter(Boolean).join(" ") || name;
+      const dpPrev = productDisplayParts({ itemName, brand, packaging, packUnit, packQty: roundedPackQty, packPieces, unit, name });
       const yesRelink = await promptArchiveRelink({
-        entityLabel: "L\u2019articolo",
-        entityName: relinkLabel,
+        entityLabel: "L'articolo",
+        entityName: [dpPrev.title, dpPrev.brand].filter(Boolean).join(" ") || name,
         receiptCount: candidate.receiptCount
       });
       if (yesRelink) relinkMatch = candidate;
     }
   }
+
   const prodDraft = {
-    id: targetProductId || (relinkMatch ? relinkMatch.primaryId : (updatingPendingNew && existingOverride?.product?.id ? existingOverride.product.id : uuid())),
+    id: targetProductId || (relinkMatch ? relinkMatch.primaryId : (updatingPendingNew && initialOverride?.product?.id ? initialOverride.product.id : uuid())),
     name,
     nameNormalized: norm(name),
     itemName,
@@ -1681,124 +967,68 @@ export async function saveProductForm(productId, returnPage, returnCategoryId = 
     packPieces,
     categoryId,
     unit,
-    createdAt: existing?.createdAt || existingOverride?.product?.createdAt || now(),
+    createdAt: existing?.createdAt || initialOverride?.product?.createdAt || now(),
     updatedAt: now()
   };
+
   const payload = {
     targetProductId,
-    saveAsNew,
+    saveAsNew: effectiveSaveAsNew,
     product: prodDraft,
     selectedStores: selected,
     priceRecords,
     pendingCategory: pendingCat,
-    pendingCategories: pendingCats,
+    pendingCategories: pendingCatList || [],
     relinkMatch,
     relinkReceipts
   };
-  if (deferCommit) {
-    state.currentModal = null;
-    state.currentModalKeep = false;
-    await state.productReturnFn?.({ saved: true, deferred: true, saveAsNew: !!saveAsNew, updatingPendingNew: !!updatingPendingNew, product: prodDraft, pendingProductSave: payload });
+
+  if (deferCommit && typeof returnFn === "function") {
+    await returnFn({ saved: true, deferred: true, saveAsNew: effectiveSaveAsNew, product: prodDraft, pendingProductSave: payload });
     return;
   }
+
   const prod = await commitProductPayload(payload);
   let addedToList = false;
-  let alreadyInList = false;
   if (addToList) {
     const curListItems = await activeItems();
-    if (curListItems.some((i) => i.productId === prod.id)) {
-      alreadyInList = true;
-    } else {
+    if (!curListItems.some((i) => i.productId === prod.id)) {
       const addStoreEl = $("#addNewProdStore");
-      let targetStoreId = null;
-      if (addStoreEl) {
-        targetStoreId = addStoreEl.value || null;
-      } else {
-        const st = await settings();
-        if (st.defaultStoreId && selected.includes(st.defaultStoreId)) targetStoreId = st.defaultStoreId;
-        else if (selected.length === 1) targetStoreId = selected[0];
-        else targetStoreId = st.defaultStoreId || null;
-      }
+      const targetStoreId = addStoreEl ? (addStoreEl.value || null) : (selected.length === 1 ? selected[0] : null);
       const manualAmountMinor = addDiscountUnitMinor !== null ? Math.round(addDiscountUnitMinor * addQty) : null;
       await actuallyAddItem(prod.id, targetStoreId, addQty, manualAmountMinor, addDiscountUnitMinor);
       addedToList = true;
     }
   }
-  const addedMsg = relinkMatch
-    ? (addedToList ? "Articolo ricollegato allo storico e inserito nella lista" : "Articolo aggiunto e ricollegato allo storico")
-    : (addedToList ? "Articolo aggiunto e inserito nella lista" : "Articolo aggiunto");
-  const savedMsg = addedToList ? "Articolo salvato e inserito nella lista" : (alreadyInList ? "Articolo salvato (gi\xE0 nella lista)" : "Articolo salvato");
-  const resultMsg = isNew ? addedMsg : savedMsg;
-  if (returnPage === "addItem") {
-    state.currentModal = null;
-    state.currentModalKeep = false;
-    await openAddItem();
-    showToast(resultMsg);
-  } else if (returnPage === "editor" || returnPage === "replaceItem") {
-    state.currentModal = null;
-    state.currentModalKeep = false;
-    const retResult = await state.productReturnFn?.({ saved: true, saveAsNew: !!saveAsNew, product: prod });
-    if (retResult !== false) showToast(resultMsg);
-  } else if (returnPage === "categoryDetail") {
-    state.currentModal = null;
-    state.currentModalKeep = false;
-    await openCategoryForm(returnCategoryId, true);
-    showToast(resultMsg);
-  } else if (returnPage === "categoryPicker") {
-    state.currentModal = null;
-    state.currentModalKeep = false;
-    await openCategoryProductPicker(returnCategoryId);
-    showToast(resultMsg);
-  } else {
-    closeModal(false);
-    if (returnPage === "list" && isNew) {
-      if (addToList) {
-        await renderList();
-        showToast(addedMsg);
-      } else {
-        await openNewListItemEditor(prod.id);
-      }
-    } else if (returnPage === "list") {
-      await openAddItem();
-      showToast(addedToList ? "Articolo aggiornato e inserito nella lista" : (alreadyInList ? "Articolo aggiornato (gi\xE0 nella lista)" : "Articolo aggiornato"));
-    } else if (returnPage === "categories") {
-      await renderCategories();
-      showToast(resultMsg);
-    } else if (isNew && !saveAsNew && returnPage === "products") {
-      await openProductForm(null, "products", null, null, categoryId);
-      showToast(addedMsg);
-    } else {
-      state.page = "products";
-      await render();
-      showToast(resultMsg);
-    }
-  }
-}
 
-export async function deleteProduct(productId, returnCategoryId = null) {
-  const [p, associations, prices, items, allCats, receipts] = await Promise.all([
-    getOne("products", productId),
-    getAll("productStores"),
-    getAll("productPrices"),
-    getAll("shoppingListItems"),
-    getAll("categories"),
-    getAll("archivedReceipts")
-  ]);
-  const cMap = Object.fromEntries(allCats.map((c) => [c.id, c]));
-  const frozenReceipts = p ? prepareFrozenReceiptsForProductDelete(new Set([productId]), { [productId]: p }, cMap, receipts) : [];
-  const tx = state.db.transaction(["products", "productStores", "productPrices", "shoppingListItems", "archivedReceipts", "tombstones"], "readwrite");
-  tx.objectStore("products").delete(productId);
-  for (const x of associations) if (x.productId === productId) tx.objectStore("productStores").delete(x.id);
-  for (const x of prices) if (x.productId === productId) tx.objectStore("productPrices").delete(x.id);
-  for (const x of items) if (x.productId === productId) tx.objectStore("shoppingListItems").delete(x.id);
-  for (const fr of frozenReceipts) tx.objectStore("archivedReceipts").put(fr);
-  tx.objectStore("tombstones").put({ id: uuid(), entityType: "product", entityId: productId, deletedAt: now(), revision: Date.now() });
-  await txDone(tx);
-  if (returnCategoryId) {
-    await openCategoryForm(returnCategoryId);
-  } else {
-    state.page = "products";
-    await render();
+  const msg = isNew
+    ? (addedToList ? "Articolo creato e aggiunto alla lista" : "Articolo aggiunto al catalogo")
+    : "Articolo aggiornato";
+
+  if (typeof returnFn === "function") {
+    await returnFn({ saved: true, saveAsNew: effectiveSaveAsNew, product: prod });
+    showToast(msg);
+    return;
   }
-  showToast("Articolo eliminato");
+
+  if (returnPage === "categoryDetail" && returnCategoryId) {
+    state.detailCategoryId = returnCategoryId;
+    setPage("categoryDetail", { remember: false });
+    showToast(msg);
+  } else if (returnPage === "list") {
+    if (isNew && !addToList) {
+      setPage("list", { clearStack: true });
+      await openNewListItemEditor(prod.id);
+    } else {
+      setPage("list", { clearStack: true });
+      showToast(msg);
+    }
+  } else if (returnPage === "home") {
+    setPage("home", { clearStack: true });
+    showToast(msg);
+  } else {
+    state.catalogTab = "products";
+    setPage("catalog", { clearStack: true });
+    showToast(msg);
+  }
 }

@@ -1,10 +1,8 @@
-// Persistenza IndexedDB e operazioni di lettura/scrittura sui dati
+// Persistenza IndexedDB e operazioni di lettura/scrittura sui dati (100% retrocompatibile v. 1.91)
 import { state } from "./state.js";
 import { DB_NAME, DB_VERSION, stores } from "./data.js";
 import { now, uuid } from "./calculations.js";
 import { showToast } from "./ui.js";
-import { renderList } from "./shoppingList.js";
-import { renderStores } from "./stores.js";
 
 export function requestPromise(req) {
   return new Promise((res, rej) => {
@@ -144,24 +142,15 @@ export async function resolveStoreForProduct(productId) {
   return null;
 }
 
-export async function setDefaultStore(id) {
+export async function setDefaultStore(id, opts = {}) {
   const cur = await settings();
-  if (cur.defaultStoreId === id) return;
-  await putOne("settings", { ...cur, defaultStoreId: id });
-  const rows = document.querySelectorAll("#storesListContainer [data-delete-store]");
-  if (rows.length) {
-    rows.forEach((el) => {
-      const isDef = el.dataset.deleteStore === id;
-      el.classList.toggle("is-default", isDef);
-      const oldBadge = el.querySelector(".badge-default");
-      const subRow = el.querySelector(".store-sub-row") || el;
-      if (isDef && !oldBadge) subRow.insertAdjacentHTML("beforeend", '<span class="badge-inuse badge-default">PREDEFINITO</span>');
-      else if (!isDef && oldBadge) oldBadge.remove();
-    });
-  } else {
-    await renderStores();
+  const nextId = id || null;
+  if (cur.defaultStoreId === nextId) return false;
+  await putOne("settings", { ...cur, defaultStoreId: nextId });
+  if (!opts.silent) {
+    showToast(nextId ? "Negozio predefinito aggiornato" : "Negozio predefinito rimosso");
   }
-  showToast("Nuovo negozio predefinito");
+  return true;
 }
 
 export async function snapshotItems() {
@@ -169,16 +158,22 @@ export async function snapshotItems() {
 }
 
 export async function replaceItems(newItems) {
-  const cur = await activeItems(), tx = state.db.transaction("shoppingListItems", "readwrite"), os = tx.objectStore("shoppingListItems");
+  const cur = await activeItems();
+  const tx = state.db.transaction("shoppingListItems", "readwrite");
+  const os = tx.objectStore("shoppingListItems");
   for (const i of cur) os.delete(i.id);
   for (const i of newItems) os.put(i);
   await txDone(tx);
   state.celebrationShownFor = "";
-  await renderList();
 }
 
 export async function visibleListItems() {
-  const [items, products, storeList, catList] = await Promise.all([activeItems(), getAll("products"), allStoresSorted(), allCategoriesSorted()]);
+  const [items, products, storeList, catList] = await Promise.all([
+    activeItems(),
+    getAll("products"),
+    allStoresSorted(),
+    allCategoriesSorted()
+  ]);
   const pMap = Object.fromEntries(products.map((p) => [p.id, p]));
   const storeIds = new Set(storeList.map((s) => s.id));
   const catIds = new Set(catList.map((c) => c.id));

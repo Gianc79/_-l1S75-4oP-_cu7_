@@ -1,22 +1,28 @@
-// Costanti statiche, unità di misura, palette colori, icone SVG e contenuti informativi
+// Costanti statiche, unità di misura, palette colori, icone SVG uniformi e guida v. 1.91
 
 export const CART_CELEBRATION_DATA_URI = "./CarrelloSpesa.webp";
 export const APP_NAME = "SpesaSuMisura";
-export const APP_VERSION = "1.90";
+export const APP_VERSION = "1.91";
 export const MAX_SAVED_LISTS = 10;
 export const DB_NAME = "spesaSuMisuraDB";
 export const DB_VERSION = 3;
-export const infoBtn = '<button type="button" class="info-btn" aria-label="Informazioni su questa schermata" title="Informazioni">i</button>';
-export const SVG_TIP_BULB = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.8 10.6c.7.6 1.3 1.5 1.5 2.4h4.6c.2-.9.8-1.8 1.5-2.4A6 6 0 0 0 12 3Z" fill="#ffd43b" stroke="#854d0e" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-export const SVG_FILTER_CLEAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h14l-5.5 7v6l-3 2v-8z" fill="#cfd8e3" stroke="#5b6b7d" stroke-width="1.3" stroke-linejoin="round"/><path d="M15 14l6 6M21 14l-6 6" stroke="#d92d20" stroke-width="2.4" stroke-linecap="round"/></svg>';
-export const SVG_CHK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>', SVG_X = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5v5h5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.2 14a7 7 0 1 0 1.8-7.3L4 10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-export const SVG_CIRCLE_X = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M8.5 8.5l7 7M15.5 8.5l-7 7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
-export const SVG_CIRCLED_PLUS = '<svg class="btn-plus-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5" fill="rgba(255,255,255,.15)" stroke="currentColor" stroke-width="2"/><path d="M12 7.8v8.4M7.8 12h8.4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>';
-export const SWIPE_TRASH_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>';
-export const SWIPE_REPLACE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 7.7A7 7 0 0 1 19 12"/><path d="M16.4 9.7L19 12.4L21.6 9.7"/><path d="M17.5 16.3A7 7 0 0 1 5 12"/><path d="M2.4 14.3L5 11.6L7.6 14.3"/></svg>';
-export const TRASH_OFFICE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 6.8h15"/><path d="M9.3 6.8V5.1A1.6 1.6 0 0 1 10.9 3.5h2.2a1.6 1.6 0 0 1 1.6 1.6v1.7"/><path d="M6.4 6.8l.9 12.1a1.8 1.8 0 0 0 1.8 1.6h5.8a1.8 1.8 0 0 0 1.8-1.6l.9-12.1"/><path d="M10 10.6v6.2M14 10.6v6.2"/></svg>';
-export const stores = ["categories", "products", "stores", "storeCategoryRoutes", "productStores", "productPrices", "shoppingLists", "shoppingListItems", "settings", "tombstones", "meta", "savedLists", "archivedReceipts"];
-export const PENCIL_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4L16 5l3 3L8 19z" fill="#f5a623" stroke="#8a4b00" stroke-width="1.2" stroke-linejoin="round"/></svg>';
+
+export const stores = [
+  "categories",
+  "products",
+  "stores",
+  "storeCategoryRoutes",
+  "productStores",
+  "productPrices",
+  "shoppingLists",
+  "shoppingListItems",
+  "settings",
+  "tombstones",
+  "meta",
+  "savedLists",
+  "archivedReceipts"
+];
+
 export const PROD_NAME_MAX = 25;
 export const PROD_BRAND_MAX = 20;
 export const PROD_WEIGHT_UNITS = ["kg", "g"];
@@ -25,6 +31,56 @@ export const PROD_LENGTH_UNITS = ["m", "cm"];
 export const PROD_CONFEZIONE_UNITS = ["kg", "g", "lt", "cl", "ml", "m", "cm", "pz"];
 export const PROD_SFUSO_UNITS = ["kg", "lt", "m", "pz"];
 export const DEFAULT_SETTINGS = { id: "main", defaultStoreId: null, currency: "EUR" };
+
+// Set di icone lineari uniformi (stroke 1.9-2.1, stile coerente in tutta l'app)
+export const ICONS = {
+  plus: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  plusCircle: '<svg class="btn-plus-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9.2"/><path d="M12 8v8M8 12h8"/></svg>',
+  check: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+  undo: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5v5h5"/><path d="M5.2 14a7 7 0 1 0 1.8-7.3L4 10"/></svg>',
+  closeCircle: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9.2"/><path d="M8.8 8.8l6.4 6.4M15.2 8.8l-6.4 6.4"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 6.8h15"/><path d="M9.3 6.8V5.1A1.6 1.6 0 0 1 10.9 3.5h2.2a1.6 1.6 0 0 1 1.6 1.6v1.7"/><path d="M6.4 6.8l.9 12.1a1.8 1.8 0 0 0 1.8 1.6h5.8a1.8 1.8 0 0 0 1.8-1.6l.9-12.1"/><path d="M10 10.6v6.2M14 10.6v6.2"/></svg>',
+  pencil: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4.2L19.5 8.7a2.1 2.1 0 0 0-3-3L5.2 17 4 20z"/><path d="M14.5 7.5l3 3"/></svg>',
+  replace: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 7.7A7 7 0 0 1 19 12"/><path d="M16.4 9.7L19 12.4L21.6 9.7"/><path d="M17.5 16.3A7 7 0 0 1 5 12"/><path d="M2.4 14.3L5 11.6L7.6 14.3"/></svg>',
+  filterClear: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5h14l-5.5 6.8v6.2l-3 1.8v-8L3 4.5z"/><path d="M15.5 14.5l5 5M20.5 14.5l-5 5"/></svg>',
+  tipBulb: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.8 10.6c.7.6 1.3 1.5 1.5 2.4h4.6c.2-.9.8-1.8 1.5-2.4A6 6 0 0 0 12 3Z"/></svg>',
+  star: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 3 14.9 8.9 21.4 9.8 16.7 14.4 17.8 20.8 12 17.8 6.2 20.8 7.3 14.4 2.6 9.8 9.1 8.9 12 3"/></svg>',
+  starFilled: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><polygon points="12 3 14.9 8.9 21.4 9.8 16.7 14.4 17.8 20.8 12 17.8 6.2 20.8 7.3 14.4 2.6 9.8 9.1 8.9 12 3"/></svg>',
+  palette: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 0 0 0 18c1.1 0 1.8-.7 1.8-1.6 0-.5-.2-.9-.4-1.2-.2-.3-.4-.7-.4-1.1 0-.9.7-1.6 1.6-1.6H16.5A4.5 4.5 0 0 0 21 11c0-4.4-4-8-9-8z"/><circle cx="7.5" cy="11" r="1.2" fill="currentColor" stroke="none"/><circle cx="10.2" cy="7.5" r="1.2" fill="currentColor" stroke="none"/><circle cx="14.5" cy="7.5" r="1.2" fill="currentColor" stroke="none"/><circle cx="17.2" cy="11" r="1.2" fill="currentColor" stroke="none"/></svg>',
+  copy: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
+  grip: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><circle cx="9" cy="6" r="1.5"/><circle cx="15" cy="6" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="18" r="1.5"/><circle cx="15" cy="18" r="1.5"/></svg>',
+  chevronRight: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>',
+  chevronDown: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>',
+  calendar: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="16.5" rx="2.5"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/></svg>',
+  receipt: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-2-1.4-2 1.4-2-1.4-2 1.4-2-1.4L6 21V3Z"/><path d="M9 8.5h6M9 12.5h6M9 16.5h3.5"/></svg>',
+  chart: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16"/><rect x="6" y="12" width="3" height="8" rx="1"/><rect x="11" y="7" width="3" height="13" rx="1"/><rect x="16" y="4" width="3" height="16" rx="1"/></svg>',
+  store: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h18l-2-5H5L3 9Z"/><path d="M5 9v11h14V9"/><path d="M9 20v-6h6v6"/></svg>',
+  tag: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h8l9.5 9.5a1.5 1.5 0 0 1 0 2.1l-5.9 5.9a1.5 1.5 0 0 1-2.1 0L3 11z"/><circle cx="7.5" cy="7.5" r="1.4"/></svg>',
+  box: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8.5L12 3 3 8.5V15.5L12 21l9-5.5V8.5Z"/><path d="M3 8.5L12 14l9-5.5M12 14v7"/></svg>',
+  folder: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6.5A2 2 0 0 1 5 4.5h4.6l2 2.4H19a2 2 0 0 1 2 2v8.6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-11Z"/></svg>',
+  download: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7.5 10.5L12 15l4.5-4.5"/><path d="M4 17.5v1.5A2 2 0 0 0 6 21h12a2 2 0 0 0 2-2v-1.5"/></svg>',
+  upload: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3M7.5 7.5L12 3l4.5 4.5"/><path d="M4 17.5v1.5A2 2 0 0 0 6 21h12a2 2 0 0 0 2-2v-1.5"/></svg>',
+  book: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 0 4 22.5v-17Z"/><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/></svg>',
+  info: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.2"/><path d="M12 11v5"/><circle cx="12" cy="7.8" r="1" fill="currentColor" stroke="none"/></svg>',
+  logout: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>',
+  listCheck: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="m7.5 9 1.5 1.5L11.5 8M13.5 9h3.5M7.5 15l1.5 1.5L11.5 14M13.5 15h3.5"/></svg>',
+  dots: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>',
+  cart: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="20" r="1.4" fill="currentColor" stroke="none"/><circle cx="17.5" cy="20" r="1.4" fill="currentColor" stroke="none"/><path d="M2.5 4h2.8l2.2 10.6a1.4 1.4 0 0 0 1.4 1.1h8.8a1.4 1.4 0 0 0 1.35-1.05L20.8 8H6.3"/></svg>',
+  search: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>'
+};
+
+// Alias retrocompatibili per i moduli
+export const infoBtn = '<button type="button" class="info-btn" aria-label="Informazioni su questa schermata" title="Informazioni">i</button>';
+export const SVG_TIP_BULB = ICONS.tipBulb;
+export const SVG_FILTER_CLEAR = ICONS.filterClear;
+export const SVG_CHK = ICONS.check;
+export const SVG_X = ICONS.undo;
+export const SVG_CIRCLE_X = ICONS.closeCircle;
+export const SVG_CIRCLED_PLUS = ICONS.plusCircle;
+export const SWIPE_TRASH_SVG = ICONS.trash;
+export const SWIPE_REPLACE_SVG = ICONS.replace;
+export const TRASH_OFFICE = ICONS.trash;
+export const PENCIL_SVG = ICONS.pencil;
 
 export const HEX_CHROMATIC_ROWS = [
   ["#003366", "#336699", "#3366CC", "#003399", "#000099", "#0000CC", "#000066"],
@@ -41,59 +97,46 @@ export const HEX_CHROMATIC_ROWS = [
   ["#996633", "#CC9900", "#FF9900", "#CC6600", "#FF3300", "#FF0000", "#CC0000", "#990033"],
   ["#663300", "#996600", "#CC3300", "#993300", "#990000", "#800000", "#660000"]
 ];
+
 export const HEX_GRAY_ROWS = [
   ["#EFEFEF", "#CFCFCF", "#AFAFAF", "#8F8F8F", "#707070", "#505050", "#303030", "#101010"],
   ["#FFFFFF", "#DFDFDF", "#BFBFBF", "#9F9F9F", "#808080", "#606060", "#404040", "#202020", "#000000"]
 ];
 
 export const GUIDE_HTML = `<div class="guide-text">
-    <div class="guide-hero">
-      <div class="guide-welcome">BENVENUTO IN <strong>SpesaSuMisura</strong></div>
-      <p class="guide-lead">Il Gestionale per la tua spesa quotidiana, studiato per adattarsi alle tue abitudini personali e per darti il pieno controllo sul budget.</p>
-      <div class="guide-features">
-        <div class="guide-feature">
-          <div class="guide-feature-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h4"/></svg></div>
-          <div class="guide-feature-body"><strong>Pianifica la spesa in anticipo:</strong> sai gi\xE0 quanto andrai a spendere mentre prepari la lista, prima ancora di uscire di casa.</div>
-        </div>
-        <div class="guide-feature">
-          <div class="guide-feature-ico is-green" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M15 9.2a3.6 3.6 0 0 0-5.4 2.8c0 2.1 1.6 3.5 3.6 3.5.8 0 1.4-.2 1.9-.6M8.2 11h4.6M8.2 13.4h4.2"/></svg></div>
-          <div class="guide-feature-body"><strong>Monitora il budget in corsia:</strong> mentre fai la spesa vedi in tempo reale quanto hai gi\xE0 speso e come si aggiorna la proiezione del <strong>Totale</strong>.</div>
-        </div>
-        <div class="guide-feature">
-          <div class="guide-feature-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M8.5 18H13a3 3 0 0 0 0-6h-2a3 3 0 0 1 0-6h4.5"/></svg></div>
-          <div class="guide-feature-body"><strong>Evita giri a vuoto:</strong> segui il tuo percorso abituale nei reparti di ogni singolo negozio.</div>
-        </div>
-        <div class="guide-feature">
-          <div class="guide-feature-ico is-green" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5L6 21V3Z"/><path d="M9 9h6"/><path d="m9.5 14 1.8 1.8 3.4-3.6"/></svg></div>
-          <div class="guide-feature-body"><strong>Controlla l\u2019importo a fine spesa:</strong> tenendo la lista aggiornata in tempo reale con ci\xF2 che acquisti realmente, il <strong>Totale</strong> dell\u2019app diventa un perfetto controllo incrociato per verificare l\u2019importo riportato dai terminali self-service o sullo scontrino finale.</div>
-        </div>
-      </div>
-    </div>
-    <div class="guide-section">
-      <h3>REPARTI <span class="guide-h-sub">(Crea le tue categorie)</span></h3>
-      <p>Dimentica le categorie standard preimpostate. Crea i reparti che usi davvero e scegli il livello di dettaglio che preferisci: puoi creare un unico reparto <strong>ORTOFRUTTA</strong> oppure diversi sottoreparti (<strong>FRUTTA</strong>, <strong>VERDURA</strong>, <strong>ORTAGGI</strong>, <strong>SPEZIE</strong>, ecc.).</p>
-    </div>
-    <div class="guide-section">
-      <h3>NEGOZI <span class="guide-h-sub">(Imposta il tuo percorso)</span></h3>
-      <p>Ogni punto vendita \xE8 diverso. Configura i tuoi negozi selezionando i reparti che ti interessano e ordinandoli nella sequenza esatta in cui li incontri mentre fai la spesa.</p>
-    </div>
-    <div class="guide-section">
-      <h3>ARTICOLI <span class="guide-h-sub">(Confronta i prezzi)</span></h3>
-      <p>Costruisci il tuo catalogo personale. Per ogni prodotto puoi inserire la descrizione e associare il prezzo di ogni negozio, cos\xEC saprai sempre dove ti conviene acquistarlo.</p>
-    </div>
-    <div class="guide-section">
-      <h3>LA MIA LISTA <span class="guide-h-sub">(Fai la spesa senza sorprese)</span></h3>
-      <p>Aggiungi semplicemente gli articoli da acquistare: l\u2019app fa tutto il lavoro al posto tuo, raggruppandoli per punto vendita e ordinandoli secondo la sequenza dei reparti.</p>
-      <p>Mentre sei tra gli scaffali puoi:</p>
-      <ul class="guide-bullets">
-        <li><strong>Aggiungere, modificare o rimuovere</strong> prodotti.</li>
-        <li><strong>Aggiornare la quantit\xE0 reale</strong> del prodotto acquistato (es. preventivati: <em>0,750 kg di mele</em>; reali dopo la pesata: <em>0,868 kg</em>).</li>
-        <li><strong>Aggiornare i prezzi unitari di listino</strong> (in caso di aumenti) o quelli relativi a <strong>promozioni/offerte in corso</strong>: l\u2019importo speso fino a quel momento e la proiezione finale del <strong>Totale</strong> si aggiorneranno in tempo reale, cos\xEC saprai sempre se stai rispettando il budget o di quanto ti stai discostando.</li>
-        <li><strong>Toccare il menu <span class="guide-kbd">\u22ee</span></strong> (in alto, accanto al titolo) per salvare la lista, caricarne una precedente, iniziare una nuova sessione di spesa o svuotare tutto.</li>
-      </ul>
-    </div>
-    <div class="guide-section">
-      <h3>BACKUP DEI DATI</h3>
-      <p>Usa i due pulsanti in alto a destra per <strong>esportare un backup</strong> o per <strong>ripristinarne uno precedente</strong>.</p>
-    </div>
-  </div>`;
+  <div class="guide-hero">
+    <div class="guide-welcome">BENVENUTO IN <strong>SpesaSuMisura</strong></div>
+    <p class="guide-lead">Il gestionale per la tua spesa quotidiana, pensato per l'uso rapido con una mano tra le corsie del supermercato.</p>
+  </div>
+  <div class="guide-section">
+    <h3>1. HOME <span class="guide-h-sub">(Il tuo cruscotto)</span></h3>
+    <p>Appena apri l'app vedi lo stato della spesa in corso, le azioni rapide per iniziare e il riepilogo delle spese del mese. Se sei al primo utilizzo, la checklist guidata ti accompagna passo passo.</p>
+  </div>
+  <div class="guide-section">
+    <h3>2. CATALOGO <span class="guide-h-sub">(Articoli, Negozi, Reparti)</span></h3>
+    <p>Tutta la tua anagrafica è riunita in un unico hub con tre schede:</p>
+    <ul class="guide-bullets">
+      <li><strong>Negozi:</strong> crea i punti vendita, personalizzane i colori, scegli il predefinito e ordina i reparti trascinandoli secondo il tuo percorso reale.</li>
+      <li><strong>Reparti:</strong> crea le categorie che usi davvero e abbina gli articoli.</li>
+      <li><strong>Articoli:</strong> compila nome, marca, reparto, imballo (Confezione o Sfuso), contenuto netto, numero di pezzi e prezzi unitari per ogni negozio.</li>
+    </ul>
+  </div>
+  <div class="guide-section">
+    <h3>3. LISTA <span class="guide-h-sub">(In corsia senza sorprese)</span></h3>
+    <p>Gli articoli sono raggruppati per negozio e ordinati secondo il percorso reparti. Durante la spesa:</p>
+    <ul class="guide-bullets">
+      <li><strong>Spunta a sinistra</strong> per mettere subito l'articolo nel carrello.</li>
+      <li><strong>Tocca una riga</strong> per aggiornare quantità reale, prezzo di listino (aggiorna automaticamente il catalogo) o prezzo scontato/offerta gratuita, oppure per <strong>modificare l'anagrafica</strong> o <strong>sostituire</strong> l'articolo al volo.</li>
+      <li><strong>Scorri a destra</strong> per rimuovere un articolo (con Annulla), <strong>a sinistra</strong> per sostituirlo.</li>
+      <li><strong>Aggiungi un nuovo articolo</strong> anche se non esiste ancora nel catalogo: cercandolo puoi crearlo e aggiungerlo in un passaggio.</li>
+    </ul>
+  </div>
+  <div class="guide-section">
+    <h3>4. ARCHIVIO &amp; STATISTICHE</h3>
+    <p>Terminata la spesa, premi <strong>Archivia</strong> per congelare i prezzi reali in uno scontrino (con supporto per sacchetti, buoni e detrazioni cassa). Nella scheda <strong>Statistiche</strong> puoi analizzare spese per negozio, per reparto e consultare lo <strong>storico prezzi</strong> di ogni articolo.</p>
+  </div>
+  <div class="guide-section">
+    <h3>BACKUP DEI DATI</h3>
+    <p>Tocca il menu <strong>\u22EE</strong> in alto a destra per esportare o ripristinare il backup completo del database locale.</p>
+  </div>
+</div>`;

@@ -4,50 +4,94 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="screen-orientation" content="portrait">
-<meta name="theme-color" content="#176b55">
-<title>SpesaSuMisura v. 1.90 — La tua spesa, come la vuoi tu</title>
+<meta name="theme-color" content="#174f86">
+<meta name="description" content="SpesaSuMisura — Il gestionale per la tua spesa quotidiana: percorsi personalizzati per negozio, catalogo prezzi, lista in corsia, archivio spese e statistiche.">
+<meta property="og:title" content="SpesaSuMisura v. 1.91 — La tua spesa, come la vuoi tu">
+<meta property="og:description" content="Pianifica la spesa, monitora il budget in corsia, archivia gli scontrini e consulta le statistiche.">
+<title>SpesaSuMisura v. 1.91 — La tua spesa, come la vuoi tu</title>
 <link rel="manifest" href="./manifest.webmanifest" />
 <link rel="apple-touch-icon" href="./icon-192.png" />
-<meta name="theme-color" content="#ffd447" />
 <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
 <header class="app-header">
   <div class="header-row">
-    <div class="brand-box"><div class="header-title-wrap"><div class="brand" id="brandTitle">SpesaSuMisura <span class="small muted">v. 1.90</span></div><div class="tagline">La tua spesa, come la vuoi tu.</div></div></div>
-    <button class="header-icon" id="infoHeaderBtn" aria-label="Altro e informazioni" title="Altro e informazioni"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5" fill="#2f6db5" stroke="#173f73"/><circle cx="12" cy="7.8" r="1.5" fill="#fff"/><path d="M12 11v6" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/></svg></button>
+    <button type="button" class="header-back-btn hidden" id="headerBackBtn" aria-label="Torna indietro" title="Indietro">
+      <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+    </button>
+    <div class="brand-box">
+      <div class="header-title-wrap">
+        <div class="brand" id="brandTitle">SpesaSuMisura <span class="brand-ver">v. 1.91</span></div>
+        <div class="tagline" id="headerTagline">La tua spesa, come la vuoi tu.</div>
+      </div>
+    </div>
     <div class="header-actions">
-      <button class="header-icon" id="saveBackupBtn" aria-label="Salva con nome" title="Salva con nome"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4.5A1.5 1.5 0 0 1 4.5 3H17l4 4v12.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 19.5z" fill="#2f6db5" stroke="#173f73" stroke-width="1"/><rect x="6.5" y="3" width="9" height="5.5" rx=".8" fill="#dfe8f3" stroke="#173f73" stroke-width=".8"/><rect x="12.5" y="4" width="2" height="3.5" fill="#6b7f95"/><rect x="5.5" y="12" width="13" height="8.5" rx="1" fill="#fff" stroke="#173f73" stroke-width=".8"/><path d="M13 19.2l.7-2.8 4.6-4.6 2.1 2.1-4.6 4.6z" fill="#f5a623" stroke="#8a4b00" stroke-width=".8" stroke-linejoin="round"/><path d="M13 19.2l.7-2.8 2.1 2.1z" fill="#ffe0a6"/></svg></button>
-      <button class="header-icon" id="openBackupBtn" aria-label="Apri backup" title="Apri backup"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 5.5A1.5 1.5 0 0 1 4 4h5l2 2.5h7A1.5 1.5 0 0 1 19.5 8v2H6.2L2.5 19z" fill="#e0a21b" stroke="#8a5d00" stroke-width="1" stroke-linejoin="round"/><path d="M6.2 10H22l-3.6 9.5H2.5z" fill="#ffd24d" stroke="#8a5d00" stroke-width="1" stroke-linejoin="round"/></svg></button>
-      <button class="header-icon" id="exitAppBtn" aria-label="Esci dall'app" title="Esci dall'app"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M10.5 5.5H7.2A2.2 2.2 0 0 0 5 7.7v8.6a2.2 2.2 0 0 0 2.2 2.2h3.3"/><path d="M10.5 12H19"/><path d="M15.2 8.2L19 12l-3.8 3.8"/></svg></button>
+      <button type="button" class="header-icon" id="utilityMenuBtn" aria-label="Menu app e impostazioni" title="Menu e backup">
+        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="19" r="1.4" fill="currentColor" stroke="none"/></svg>
+      </button>
     </div>
   </div>
 </header>
+
 <main id="appMain"></main>
+
 <div id="listFooter" class="sticky-list-footer hidden">
-  <div class="footer-inner"><div class="counter-pill"><svg class="counter-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="20" r="1.4" fill="currentColor" stroke="none"/><circle cx="17.5" cy="20" r="1.4" fill="currentColor" stroke="none"/><path d="M2.5 4h2.8l2.2 10.6a1.4 1.4 0 0 0 1.4 1.1h8.8a1.4 1.4 0 0 0 1.35-1.05L20.8 8H6.3"/></svg><div class="counter" id="listCounter">0/0</div></div><div class="footer-total-col"><div class="total-label">Totale</div><div class="total-value"><span id="purchasedTotal" class="total-progress">0,00</span><span class="total-progress-sep">/</span><span id="totalValue">0,00 €</span></div><div id="missingPrices" class="total-missing"></div></div></div>
+  <div class="footer-inner">
+    <div class="footer-stats">
+      <div class="footer-counter">
+        <svg class="counter-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="20" r="1.4" fill="currentColor" stroke="none"/><circle cx="17.5" cy="20" r="1.4" fill="currentColor" stroke="none"/><path d="M2.5 4h2.8l2.2 10.6a1.4 1.4 0 0 0 1.4 1.1h8.8a1.4 1.4 0 0 0 1.35-1.05L20.8 8H6.3"/></svg>
+        <span class="counter" id="listCounter">0/0</span>
+      </div>
+      <div class="footer-total-col">
+        <div class="total-value"><span id="purchasedTotal" class="total-progress">0,00</span><span class="total-progress-sep">/</span><span id="totalValue">0,00 €</span></div>
+        <div id="missingPrices" class="total-missing"></div>
+      </div>
+    </div>
+    <button type="button" class="btn btn-primary footer-add-btn" id="footerAddItemBtn" aria-label="Aggiungi articolo alla lista">
+      <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+      <span>Aggiungi</span>
+    </button>
+  </div>
 </div>
-<nav class="bottom-nav" aria-label="Navigazione principale">
-  <button class="nav-btn" data-page="categories"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h8l9.5 9.5a1.5 1.5 0 0 1 0 2.1l-5.9 5.9a1.5 1.5 0 0 1-2.1 0L3 11z"/><circle cx="7.5" cy="7.5" r="1.4"/></svg></span>Reparti</button>
-  <button class="nav-btn" data-page="stores"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h18l-2-5H5L3 9Z"/><path d="M5 9v11h14V9M9 20v-7h6v7M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"/></svg></span>Negozi</button>
-  <button class="nav-btn" data-page="products"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></span>Articoli</button>
-  <button class="nav-btn active" data-page="list"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="m7 9 1.5 1.5L11 8M13 9h4M7 15l1.5 1.5L11 14M13 15h4"/></svg></span>Lista</button>
+
+<nav class="bottom-nav" id="bottomNav" aria-label="Navigazione principale">
+  <button type="button" class="nav-btn active" data-page="home">
+    <span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4.5v-6h3v6H18a1 1 0 0 0 1-1V9.5"/></svg></span>
+    <span>Home</span>
+  </button>
+  <button type="button" class="nav-btn" data-page="list">
+    <span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="m7.5 9 1.5 1.5L11.5 8M13.5 9h3.5M7.5 15l1.5 1.5L11.5 14M13.5 15h3.5"/></svg></span>
+    <span>Lista</span>
+  </button>
+  <button type="button" class="nav-btn" data-page="catalog">
+    <span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h18l-2-5H5L3 9Z"/><path d="M5 9v11h14V9"/><path d="M9 20v-6h6v6"/></svg></span>
+    <span>Catalogo</span>
+  </button>
+  <button type="button" class="nav-btn" data-page="archive">
+    <span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-2-1.4-2 1.4-2-1.4-2 1.4-2-1.4L6 21V3Z"/><path d="M9 8.5h6M9 12.5h6M9 16.5h3.5"/></svg></span>
+    <span>Archivio</span>
+  </button>
 </nav>
+
 <div id="modalRoot"></div>
 <div id="toastRoot" class="toast hidden"></div>
-<div id="floatingAddWrap" class="floating-add-wrap hidden"><button type="button" class="btn btn-primary btn-block floating-add-btn" id="floatingAddItemBtn"><svg class="btn-plus-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5" fill="rgba(255,255,255,.15)" stroke="currentColor" stroke-width="2"/><path d="M12 7.8v8.4M7.8 12h8.4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg><span>Aggiungi articolo alla lista</span></button></div>
-<button id="productsTopBtn" class="scroll-top-btn" aria-label="Torna in cima" title="Torna in cima"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h14M12 20V7M6.5 12.5 12 7l5.5 5.5"/></svg></button>
+<button type="button" id="productsTopBtn" class="scroll-top-btn" aria-label="Torna in cima" title="Torna in cima">
+  <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h14M12 20V7M6.5 12.5 12 7l5.5 5.5"/></svg>
+</button>
+
 <div id="orientationLockOverlay" class="orientation-lock-overlay" role="alert" aria-live="assertive" aria-hidden="true">
   <div class="orientation-lock-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M10 18.5h4"/></svg></div>
   <h2 class="orientation-lock-title">Usa il telefono in verticale</h2>
   <p class="orientation-lock-desc">SpesaSuMisura è progettata per la visualizzazione verticale su smartphone. Ruota il dispositivo per continuare.</p>
 </div>
+
 <div id="appExitOverlay" class="app-exit-overlay" role="dialog" aria-modal="true" aria-hidden="true" aria-label="Uscita dall'app">
   <div class="orientation-lock-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg></div>
   <h2 class="orientation-lock-title">Arrivederci!</h2>
   <p class="orientation-lock-desc">Hai chiuso SpesaSuMisura. Ora puoi chiudere questa scheda del browser.</p>
   <button type="button" class="btn btn-secondary" id="reopenAppBtn">Riapri SpesaSuMisura</button>
 </div>
+
 <script type="module" src="./src/main.js"></script>
 <script>
   if ('serviceWorker' in navigator) {

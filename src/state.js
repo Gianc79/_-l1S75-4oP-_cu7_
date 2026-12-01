@@ -1,18 +1,25 @@
-// Stato applicativo condiviso in memoria
+// Stato applicativo condiviso in memoria (v. 1.91)
 import { CART_CELEBRATION_DATA_URI } from "./data.js";
 
 export const state = {
   CART_CELEBRATION_IMG: CART_CELEBRATION_DATA_URI,
   db: undefined,
-  page: "list",
+  page: "home",
+  catalogTab: "products", // "products" | "stores" | "categories"
+  archiveTab: "receipts", // "receipts" | "stats"
   selectedStore: "all",
   selectedStores: ["all"],
   selectedCategory: "all",
   editingProductId: null,
-  productReturnPage: "products",
+  productReturnPage: "catalog",
   productReturnCategoryId: null,
   productReturnFn: null,
+  productFormOpts: null,
   manageStoreId: null,
+  detailCategoryId: null,
+  detailReceiptId: null,
+  detailReceiptState: null,
+  archiveWizardReturnPage: "list",
   routeStoreId: null,
   routeDragId: null,
   celebrationShownFor: "",
@@ -31,6 +38,18 @@ export const state = {
   catDetailQuery: "",
   catsSearchQuery: "",
   storesSelectedFilter: "all",
+  archiveFilters: {
+    storeFilter: "all",
+    searchField: "receipt",
+    searchQuery: "",
+    dateFilter: { mode: "all", month: "", from: "", to: "", day: "" }
+  },
+  statsFilters: {
+    period: "month", // "month" | "quarter" | "year" | "all"
+    storeKey: "all",
+    queryProductId: "",
+    queryProductSearch: ""
+  },
   catScrollY: 0,
   listScrollY: 0,
   restoreListScroll: false,
@@ -38,5 +57,5 @@ export const state = {
   activeModalCloseTimer: null,
   ghostClickShieldCleanup: null,
   pendingScrollTop: false,
-  topBtnTimer: null,
+  topBtnTimer: null
 };

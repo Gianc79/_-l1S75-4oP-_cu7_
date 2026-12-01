@@ -1,4 +1,4 @@
-// Calcoli, formattazione importi/quantità, unità di misura, ricerca e colori
+// Calcoli, pricing centralizzato, formattazione importi/quantità, unità di misura, ricerca e colori
 import { PROD_CONFEZIONE_UNITS, PROD_LENGTH_UNITS, PROD_SFUSO_UNITS, PROD_VOLUME_UNITS, PROD_WEIGHT_UNITS } from "./data.js";
 
 export const $ = (s) => document.querySelector(s);
@@ -36,7 +36,7 @@ export function storeHasColors(s) {
 export function storeChipHtml(s, opts = {}) {
   const label = opts.text !== undefined ? opts.text : (s?.name ?? opts.fallback ?? "");
   if (!s || !storeHasColors(s)) {
-    if (opts.defaultBold) return `<span class="store-chip-plain" style="font-weight:700">${esc(label)}</span>`;
+    if (opts.defaultBold) return `<span class="store-chip-plain">${esc(label)}</span>`;
     return esc(label);
   }
   const bg = s.bgColor || "#eef3f6";
@@ -51,7 +51,7 @@ export function fitStoreChipLabels(root = document) {
   targets.forEach((el) => {
     if (!el.offsetParent && getComputedStyle(el).display === "none") return;
     el.style.fontSize = "";
-    const baseSize = parseFloat(getComputedStyle(el).fontSize) || 14.5;
+    const baseSize = parseFloat(getComputedStyle(el).fontSize) || 14;
     let fs = baseSize;
     el.style.fontSize = fs + "px";
     while ((el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1) && fs > 10.5) {
@@ -116,6 +116,8 @@ export function applyDropdownSearch(container, rows, rawQuery, getLabel, opts = 
 
 export const money = (cents) => new Intl.NumberFormat("it-IT", { style: "currency", currency: "EUR" }).format((cents || 0) / 100);
 
+export const moneyPlain = (cents) => ((cents || 0) / 100).toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
 export const assignUnit = (u) => u === "pz." ? "pz" : u;
 
 export function isConfezionePackaging(pOrPackaging, unit = null) {
@@ -150,6 +152,85 @@ export const parseQty = (s) => {
   if (!x || !Number.isFinite(Number(x))) return NaN;
   return Number(x);
 };
+
+// Calcolo centralizzato del prezzo effettivo di un articolo nella lista della spesa
+export function buildPriceLookup(prices) {
+  const map = new Map();
+  for (const pr of (prices || [])) {
+    map.set(`${pr.productId}|${pr.storeId}`, pr);
+  }
+  return map;
+}
+
+export function computeListItemPricing(item, priceLookup, quickUnitMinor = null) {
+  const qty = Number(item?.quantity) || 0;
+  const pr = item?.storeId && priceLookup ? priceLookup.get(`${item.productId}|${item.storeId}`) : null;
+  const listUnitPriceMinor = pr ? pr.amountMinor : null;
+  const listLineTotalMinor = listUnitPriceMinor !== null ? Math.round(listUnitPriceMinor * qty) : null;
+
+  if (quickUnitMinor !== null && !Number.isNaN(quickUnitMinor)) {
+    const lineTotalMinor = Math.round(quickUnitMinor * qty);
+    return {
+      listUnitPriceMinor: listUnitPriceMinor !== null ? listUnitPriceMinor : quickUnitMinor,
+      effectiveUnitPriceMinor: quickUnitMinor,
+      lineTotalMinor,
+      listLineTotalMinor: listLineTotalMinor !== null ? listLineTotalMinor : lineTotalMinor,
+      isPromo: listUnitPriceMinor !== null && quickUnitMinor !== listUnitPriceMinor,
+      isFreeOffer: quickUnitMinor === 0,
+      priceMissing: false
+    };
+  }
+
+  if (item?.manualUnitPriceMinor !== undefined && item?.manualUnitPriceMinor !== null) {
+    const eff = item.manualUnitPriceMinor;
+    const lineTotalMinor = Math.round(eff * qty);
+    return {
+      listUnitPriceMinor,
+      effectiveUnitPriceMinor: eff,
+      lineTotalMinor,
+      listLineTotalMinor,
+      isPromo: listUnitPriceMinor !== null ? eff !== listUnitPriceMinor : true,
+      isFreeOffer: eff === 0,
+      priceMissing: false
+    };
+  }
+
+  if (item?.manualAmountMinor !== undefined && item?.manualAmountMinor !== null) {
+    const lineTotalMinor = item.manualAmountMinor;
+    const eff = qty > 0 ? Math.round(lineTotalMinor / qty) : null;
+    return {
+      listUnitPriceMinor,
+      effectiveUnitPriceMinor: eff,
+      lineTotalMinor,
+      listLineTotalMinor,
+      isPromo: listLineTotalMinor !== null ? lineTotalMinor !== listLineTotalMinor : true,
+      isFreeOffer: lineTotalMinor === 0,
+      priceMissing: false
+    };
+  }
+
+  if (listUnitPriceMinor !== null) {
+    return {
+      listUnitPriceMinor,
+      effectiveUnitPriceMinor: listUnitPriceMinor,
+      lineTotalMinor: listLineTotalMinor,
+      listLineTotalMinor,
+      isPromo: false,
+      isFreeOffer: false,
+      priceMissing: false
+    };
+  }
+
+  return {
+    listUnitPriceMinor: null,
+    effectiveUnitPriceMinor: null,
+    lineTotalMinor: 0,
+    listLineTotalMinor: null,
+    isPromo: false,
+    isFreeOffer: false,
+    priceMissing: true
+  };
+}
 
 export function catOptionsFor(storeId, catList, routes) {
   let list = catList;

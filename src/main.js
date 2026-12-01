@@ -1,13 +1,13 @@
-// Router principale, inizializzazione app e blocco orientamento verticale
+// Bootstrap principale app v. 1.91, gestione header/navigazione, blocco verticale e uscita app
 import { Capacitor } from "@capacitor/core";
 import { App } from "@capacitor/app";
 import { state } from "./state.js";
 import { APP_VERSION, CART_CELEBRATION_DATA_URI, DB_VERSION } from "./data.js";
 import { $, esc } from "./calculations.js";
 import { activeList, getOne, openDB, putOne } from "./storage.js";
-import { bindToastSwipe, confirmDialog, handleAppBack, initGlobalInputUndo, isInstalledPwa, setPage, updateScrollTopButton, updateStickyHeaderOffset } from "./ui.js";
+import { bindToastSwipe, confirmDialog, goBack, handleAppBack, initGlobalInputUndo, isInstalledPwa, setPage, updateScrollTopButton, updateStickyHeaderOffset } from "./ui.js";
 import { openAddItem } from "./shoppingList.js";
-import { exportBackup, importBackup } from "./history.js";
+import { importBackup, openUtilityMenu } from "./history.js";
 import { render } from "./router.js";
 
 export { render };
@@ -23,6 +23,7 @@ export async function init() {
     }
   };
   preloadCartImg.src = state.CART_CELEBRATION_IMG;
+
   try {
     state.db = await openDB();
     await activeList();
@@ -32,45 +33,39 @@ export async function init() {
     $("#appMain").innerHTML = `<div class="empty"><strong>Impossibile aprire l'archivio locale.</strong><br>${esc(e.message)}<br>Prova ad aprire l'app con un browser aggiornato.</div>`;
     return;
   }
+
+  // Ripristina filtro negozio lista salvato
   try {
     const savedStore = localStorage.getItem("spesaSuMisura.selectedStore");
     if (savedStore) {
       state.selectedStore = savedStore === "none" ? "__none__" : savedStore;
     } else {
-      const savedFilters = localStorage.getItem("spesaSuMisura.selectedStores");
-      if (savedFilters) {
-        try {
-          const parsed = JSON.parse(savedFilters);
-          if (Array.isArray(parsed) && parsed.length === 1 && parsed[0] !== "all") {
-            state.selectedStore = parsed[0] === "none" ? "__none__" : parsed[0];
-          } else {
-            state.selectedStore = "all";
-          }
-        } catch (e) {
-          state.selectedStore = "all";
-        }
-      } else {
-        state.selectedStore = "all";
-      }
+      state.selectedStore = "all";
     }
-    state.selectedStores = state.selectedStore === "all" ? ["all"] : [state.selectedStore === "__none__" ? "none" : state.selectedStore];
-    const savedCat = localStorage.getItem("spesaSuMisura.selectedCategory");
-    state.selectedCategory = savedCat ? (savedCat === "none" ? "__none__" : savedCat) : "all";
+    state.selectedStores = state.selectedStore === "all"
+      ? ["all"]
+      : [state.selectedStore === "__none__" ? "none" : state.selectedStore];
   } catch (_) {
     state.selectedStore = "all";
     state.selectedStores = ["all"];
-    state.selectedCategory = "all";
   }
+
+  // Atterraggio sempre su Home all'apertura
+  state.page = "home";
+  state.pageStack = [];
+
+  // Bottom nav (4 tab: home, list, catalog, archive)
   document.querySelectorAll(".nav-btn").forEach((b) => b.addEventListener("click", () => {
-    state.productsView.q = "";
-    state.productsView.cat = "all";
-    state.productsView.store = "all";
-    state.catsSearchQuery = "";
-    state.storesSelectedFilter = "all";
-    setPage(b.dataset.page);
+    setPage(b.dataset.page, { clearStack: true });
   }));
-  $("#saveBackupBtn").addEventListener("click", () => exportBackup());
-  $("#infoHeaderBtn").addEventListener("click", () => setPage("other"));
+
+  // Header back button (sottopagine)
+  $("#headerBackBtn")?.addEventListener("click", () => goBack());
+
+  // Footer lista -> Aggiungi articolo
+  $("#footerAddItemBtn")?.addEventListener("click", () => openAddItem());
+
+  // Gestione uscita dall'app
   let exitFallbackTimer = null;
   let exitOverlayHiddenWhileBg = false;
   const hideExitOverlay = () => {
@@ -95,9 +90,7 @@ export async function init() {
       window.removeEventListener("pagehide", cancelFallback);
       document.removeEventListener("visibilitychange", onExitVis);
     };
-    const onExitVis = () => {
-      if (document.hidden) cancelFallback();
-    };
+    const onExitVis = () => { if (document.hidden) cancelFallback(); };
     window.addEventListener("pagehide", cancelFallback, { once: true });
     document.addEventListener("visibilitychange", onExitVis);
     try { navigator.app?.exitApp?.(); } catch (_) {}
@@ -123,26 +116,40 @@ export async function init() {
       }
     }, 350);
   };
+  const confirmExitApp = async () => {
+    await confirmDialog("Uscire dall'app?", "Vuoi chiudere SpesaSuMisura?", "Esci", {
+      cancelFirst: true,
+      center: true,
+      onConfirm: attemptExitApp
+    });
+  };
   document.addEventListener("visibilitychange", () => {
     const ov = $("#appExitOverlay");
     if (!ov || !ov.classList.contains("active")) return;
     if (document.hidden) exitOverlayHiddenWhileBg = true;
     else if (exitOverlayHiddenWhileBg) hideExitOverlay();
   });
-  $("#exitAppBtn")?.addEventListener("click", async () => {
-    const exitBody = `<div class="exit-confirm-body"><div class="exit-confirm-badge" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg></div><h2 class="exit-confirm-title">Uscire dall'app?</h2><p class="exit-confirm-desc">Vuoi chiudere SpesaSuMisura?</p></div>`;
-    await confirmDialog("", exitBody, "Esci", {
-      cancelFirst: true,
-      closeButton: false,
-      backdropClose: false,
-      center: true,
-      rawBody: true,
-      onConfirm: attemptExitApp
-    });
-  });
   $("#reopenAppBtn")?.addEventListener("click", hideExitOverlay);
+
+  // Menu utilità unico in alto a destra (⋮)
+  $("#utilityMenuBtn")?.addEventListener("click", () => openUtilityMenu(confirmExitApp));
+
+  // Input file nascosto per Ripristina backup
+  const globalInput = document.createElement("input");
+  globalInput.type = "file";
+  globalInput.accept = "application/json,.json";
+  globalInput.className = "hidden";
+  globalInput.id = "globalBackupFile";
+  document.body.appendChild(globalInput);
+  globalInput.addEventListener("change", (e) => {
+    if (e.target.files[0]) importBackup(e.target.files[0]);
+    e.target.value = "";
+  });
+
   bindToastSwipe();
   initGlobalInputUndo();
+
+  // Auto-scroll dropdown alla voce selezionata
   function scrollDropdownToSelected(menu) {
     const go = () => {
       const sel = menu.querySelector(".selected");
@@ -152,7 +159,6 @@ export async function init() {
     };
     go();
     setTimeout(go, 60);
-    setTimeout(go, 200);
   }
   new MutationObserver((list) => {
     for (const m of list) {
@@ -160,10 +166,14 @@ export async function init() {
       if (el.classList && el.classList.contains("custom-dropdown-menu") && !el.hidden) scrollDropdownToSelected(el);
     }
   }).observe(document.body, { attributes: true, attributeFilter: ["hidden"], subtree: true });
+
+  // Evita selezioni testo accidentali su righe draggabili/swippabili
   document.addEventListener("selectstart", (e) => {
     const el = e.target && e.target.nodeType === 1 ? e.target : e.target?.parentElement;
-    if (el?.closest?.(".list-row, .choice-row, .route-row, .other-opt, .pick-opt, .list-action-card")) e.preventDefault();
+    if (el?.closest?.(".list-row, .shop-row, .route-row, .picker-row")) e.preventDefault();
   });
+
+  // Chiusura dropdown/popover su click esterno
   document.addEventListener("click", (e) => {
     if (!e.target.closest(".custom-dropdown")) {
       document.querySelectorAll(".custom-dropdown-menu").forEach((m) => { m.hidden = true; m.classList.remove("drop-up"); });
@@ -173,41 +183,9 @@ export async function init() {
       document.querySelectorAll(".store-filter-menu").forEach((m) => { m.hidden = true; });
       document.querySelectorAll(".store-filter-trigger").forEach((t) => t.setAttribute("aria-expanded", "false"));
     }
-    const b = e.target.closest(".info-btn"), scope = b ? b.closest(".modal") || $("#appMain") : null;
-    const tb = e.target.closest(".tip-btn"), tipTarget = tb ? document.getElementById(tb.dataset.tipTarget) : null;
-    document.querySelectorAll(".info-pop").forEach((pp) => {
-      if (pp.classList.contains("tip-pop")) {
-        if (tb && pp === tipTarget) {
-          pp.hidden = !pp.hidden;
-          if (!pp.hidden) {
-            const popRect = pp.getBoundingClientRect(), btnRect = tb.getBoundingClientRect();
-            const arrowLeft = Math.max(12, Math.min(popRect.width - 24, (btnRect.left + btnRect.width / 2) - popRect.left - 6));
-            pp.style.setProperty("--info-arrow-left", `${arrowLeft}px`);
-          }
-        } else if (!pp.contains(e.target)) pp.hidden = true;
-        return;
-      }
-      if (b && scope.contains(pp)) {
-        pp.hidden = !pp.hidden;
-        if (!pp.hidden) {
-          const popRect = pp.getBoundingClientRect(), btnRect = b.getBoundingClientRect();
-          const arrowLeft = Math.max(12, Math.min(popRect.width - 24, (btnRect.left + btnRect.width / 2) - popRect.left - 6));
-          pp.style.setProperty("--info-arrow-left", `${arrowLeft}px`);
-        }
-      } else if (!pp.contains(e.target)) pp.hidden = true;
-    });
   });
-  const globalInput = document.createElement("input");
-  globalInput.type = "file";
-  globalInput.accept = "application/json,.json";
-  globalInput.className = "hidden";
-  globalInput.id = "globalBackupFile";
-  document.body.appendChild(globalInput);
-  $("#openBackupBtn").addEventListener("click", () => globalInput.click());
-  globalInput.addEventListener("change", (e) => {
-    if (e.target.files[0]) importBackup(e.target.files[0]);
-    e.target.value = "";
-  });
+
+  // Pulsante Torna in cima
   {
     const topBtn = $("#productsTopBtn");
     let lastTopTap = 0;
@@ -221,30 +199,20 @@ export async function init() {
       topBtn.classList.remove("visible");
       const modalEl = $("#modalRoot .modal");
       const target = modalEl ? (modalEl.querySelector(".modal-scroll-body") || modalEl) : window;
-      if (target === window) {
-        const curY = window.scrollY;
-        window.scrollTo({ top: curY, behavior: "auto" });
-        window.scrollTo({ top: 0, behavior: "smooth" });
-      } else {
-        const curT = target.scrollTop;
-        target.scrollTo({ top: curT, behavior: "auto" });
-        target.scrollTo({ top: 0, behavior: "smooth" });
-      }
+      if (target === window) window.scrollTo({ top: 0, behavior: "smooth" });
+      else target.scrollTo({ top: 0, behavior: "smooth" });
     };
-    topBtn.addEventListener("touchstart", goTopNow, { passive: false });
-    topBtn.addEventListener("pointerdown", (e) => {
-      if (e.pointerType === "mouse" && e.button !== 0) return;
-      goTopNow(e);
-    }, { passive: false });
-    topBtn.addEventListener("click", goTopNow);
+    topBtn?.addEventListener("click", goTopNow);
   }
-  $("#floatingAddItemBtn")?.addEventListener("click", () => openAddItem());
+
   window.addEventListener("scroll", updateScrollTopButton, { passive: true });
   updateStickyHeaderOffset();
   window.addEventListener("resize", updateStickyHeaderOffset);
   handleAppBack();
+
   const bt = $("#brandTitle");
-  if (bt) bt.innerHTML = `SpesaSuMisura <span class="small muted">v. ${APP_VERSION}</span>`;
+  if (bt) bt.innerHTML = `SpesaSuMisura <span class="brand-ver">v. ${APP_VERSION}</span>`;
+
   try {
     await render();
   } catch (e) {
@@ -297,9 +265,7 @@ export function initApp() {
 }
 
 if (document.readyState === "loading") {
-  document.addEventListener("DOMContentLoaded", () => {
-    initApp();
-  }, { once: true });
+  document.addEventListener("DOMContentLoaded", () => { initApp(); }, { once: true });
 } else {
   initApp();
 }
