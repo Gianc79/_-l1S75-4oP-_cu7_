@@ -80,7 +80,7 @@ export function fitStoreChipLabels(root = document) {
 
 export function fitSingleLineTitles(root = document) {
   if (!root) return;
-  const targets = [...root.querySelectorAll(".prod-row-title-1line, .list-page-title, .kpi-val-fit")];
+  const targets = [...root.querySelectorAll(".prod-row-title-1line, .list-page-title, .kpi-val-fit, .kpi-lbl-fit")];
   if (!targets.length) return;
   // Pass 1: reset only modified font sizes
   for (const el of targets) {
@@ -95,8 +95,9 @@ export function fitSingleLineTitles(root = document) {
     if (sw > cw) {
       const isListTitle = el.classList.contains("list-page-title");
       const isKpiFit = el.classList.contains("kpi-val-fit");
-      const minSize = isListTitle ? 11 : (isKpiFit ? 9.5 : 6);
-      const baseFs = parseFloat(getComputedStyle(el).fontSize) || (isListTitle ? 16.5 : (isKpiFit ? 15.5 : 14));
+      const isKpiLblFit = el.classList.contains("kpi-lbl-fit");
+      const minSize = isListTitle ? 11 : (isKpiFit ? 9.5 : (isKpiLblFit ? 8.5 : 6));
+      const baseFs = parseFloat(getComputedStyle(el).fontSize) || (isListTitle ? 16.5 : (isKpiFit ? 15.5 : (isKpiLblFit ? 11.5 : 14)));
       const est = Math.max(minSize, Math.min(baseFs, Math.floor((baseFs * (cw / sw) * 0.99) * 4) / 4));
       overflowItems.push({ el, fs: est, minSize });
     }
@@ -549,6 +550,23 @@ export function productSearchText(p) {
   const dp = productDisplayParts(p);
   const cleanTitle = dp.title.replace(/\s*\u00B7\s*/g, " ");
   return dp.brand ? `${cleanTitle} ${dp.brand}` : cleanTitle;
+}
+
+export function productAutocompleteCandidates(productsList) {
+  const seen = new Map();
+  const add = (val) => {
+    const t = String(val || "").trim();
+    if (!t) return;
+    const k = searchNorm(t);
+    if (k && !seen.has(k)) seen.set(k, t);
+  };
+  for (const p of (productsList || [])) {
+    const f = extractProductFields(p);
+    const dp = productDisplayParts(p);
+    add(f.itemName || dp.title);
+    if (dp.brand) add(dp.brand.toLocaleUpperCase("it"));
+  }
+  return [...seen.values()].sort((a, b) => a.localeCompare(b, "it", { sensitivity: "base" }));
 }
 
 export function extractProductFields(p) {

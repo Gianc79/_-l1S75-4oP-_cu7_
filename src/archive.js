@@ -1455,8 +1455,8 @@ export async function renderReceiptDetail(receiptId) {
             <strong class="kpi-mini-val tnum kpi-val-fit">${money(tot.itemsSubtotalMinor)}</strong>
           </div>
           <div class="kpi-mini">
-            <span class="kpi-mini-lbl">Risparmio</span>
-            <strong class="kpi-mini-val savings-green tnum kpi-val-fit">${money(savingsMinor)} (${savingsPctStr}%)</strong>
+            <span class="kpi-mini-lbl kpi-lbl-fit">Risparmio (${savingsPctStr}%)</span>
+            <strong class="kpi-mini-val savings-green tnum kpi-val-fit">${money(savingsMinor)}</strong>
           </div>
         </div>
         ${(tot.additionsMinor > 0 || tot.deductionsMinor > 0) ? `
@@ -1489,6 +1489,7 @@ export async function renderReceiptDetail(receiptId) {
 
           <div class="adj-amount-action-row">
             <div class="input-clear-wrap adj-amt-wrap">
+              <span class="adj-amt-sign ${adjType === "add" ? "is-add" : "is-deduct"} is-disabled" id="adjAmtSign" aria-hidden="true">${adjType === "add" ? "+" : "\u2212"}</span>
               <input id="adjAmtInput" type="text" inputmode="decimal" enterkeyhint="done" class="tnum has-fixed-clear adj-amt-input" data-no-global-undo="1" placeholder="0,00" autocomplete="off" disabled>
               <button type="button" class="input-clear-btn is-always-visible" id="adjClearAmtBtn" aria-label="Cancella importo" title="Cancella importo" disabled>\u00D7</button>
             </div>
@@ -1563,6 +1564,11 @@ export async function renderReceiptDetail(receiptId) {
   `;
 
   fitSingleLineTitles($("#appMain"));
+  const heroKpiVals = [...document.querySelectorAll(".receipt-hero-card .kpi-mini-val")];
+  if (heroKpiVals.length > 1) {
+    const minFs = Math.min(...heroKpiVals.map((el) => parseFloat(getComputedStyle(el).fontSize) || 15.5));
+    heroKpiVals.forEach((el) => { el.style.fontSize = `${minFs}px`; });
+  }
 
   const fmtEurVal = (minor) => (minor / 100).toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false });
 
@@ -1617,6 +1623,7 @@ export async function renderReceiptDetail(receiptId) {
 
   // Menu a tendina voci (non modificabile manualmente) + importo + Aggiungi/Detrai
   const selectWrap = $("#adjSelectWrap");
+  const adjAmtSign = $("#adjAmtSign");
   const adjAmtInp = $("#adjAmtInput");
   const adjClearBtn = $("#adjClearAmtBtn");
   const adjAddBtn = $("#adjAddBtn");
@@ -1670,6 +1677,7 @@ export async function renderReceiptDetail(receiptId) {
       adjAmtInp.disabled = !hasSel;
       if (!hasSel) adjAmtInp.value = "";
     }
+    if (adjAmtSign) adjAmtSign.classList.toggle("is-disabled", !hasSel);
     if (adjClearBtn) adjClearBtn.disabled = !hasSel;
   };
 
@@ -1684,6 +1692,11 @@ export async function renderReceiptDetail(receiptId) {
     wireCustomDropdown("adjPresetSelect");
     $("#adjPresetSelect")?.addEventListener("change", syncAdjInputEnabled);
     syncAdjInputEnabled();
+    if (adjAmtSign) {
+      adjAmtSign.textContent = adjType === "add" ? "+" : "\u2212";
+      adjAmtSign.classList.toggle("is-add", adjType === "add");
+      adjAmtSign.classList.toggle("is-deduct", adjType === "deduct");
+    }
     if (adjAddBtn) {
       adjAddBtn.textContent = adjType === "add" ? "Aggiungi" : "Detrai";
       adjAddBtn.classList.toggle("btn-adj-add", adjType === "add");

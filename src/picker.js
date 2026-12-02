@@ -1,8 +1,8 @@
 // Picker unificato riutilizzabile per selezionare o creare articoli (Lista, Sostituzione, Reparto)
 import { ICONS, SVG_FILTER_CLEAR } from "./data.js";
-import { $, buildPriceLookup, computeListItemPricing, displayUnit, esc, filterBySearch, fitSingleLineTitles, moneyPerUnit, productDisplayParts, productSearchText, storeChipHtml, storeHasColors } from "./calculations.js";
+import { $, buildPriceLookup, computeListItemPricing, displayUnit, esc, filterBySearch, fitSingleLineTitles, moneyPerUnit, productAutocompleteCandidates, productDisplayParts, productSearchText, storeChipHtml, storeHasColors } from "./calculations.js";
 import { activeItems, allCategoriesSorted, allProductsSorted, allStoresSorted, getAll, settings } from "./storage.js";
-import { attachSearchClear, closeModal, modal, singleFilterHtml, updateSingleFilterUI, wireSingleFilter } from "./ui.js";
+import { attachSearchAutocomplete, attachSearchClear, closeModal, modal, singleFilterHtml, updateSingleFilterUI, wireSingleFilter } from "./ui.js";
 
 export async function openProductPickerModal(opts = {}) {
   const {
@@ -97,7 +97,7 @@ export async function openProductPickerModal(opts = {}) {
   const createLbl = $("#pickerCreateLabel");
   const resetBtn = $("#resetPickerFiltersBtn");
 
-  const getFiltered = () => {
+  const getBaseProducts = () => {
     let list = products.filter((p) => !excludeProductIds.has(p.id));
     if (showStoreFilter && selectedStore !== "all") {
       list = selectedStore === "__none__"
@@ -108,6 +108,11 @@ export async function openProductPickerModal(opts = {}) {
       if (selectedCat === "__none__") list = list.filter((p) => !p.categoryId || !cMap[p.categoryId]);
       else list = list.filter((p) => p.categoryId === selectedCat);
     }
+    return list;
+  };
+
+  const getFiltered = () => {
+    let list = getBaseProducts();
     if (query.trim()) {
       list = filterBySearch(list, query, productSearchText);
     }
@@ -194,12 +199,15 @@ export async function openProductPickerModal(opts = {}) {
     });
   };
 
+  let pickerAc = { hide() {} };
+
   if (showStoreFilter) {
     wireSingleFilter("pickerStoreFilter", {
       searchUppercase: true,
       onSelect: (val) => {
         selectedStore = val || "all";
         updateSingleFilterUI("pickerStoreFilter", { allLabel: "Tutti i negozi", options: storeOpts, selectedValue: selectedStore });
+        pickerAc.hide();
         paint();
       }
     });
@@ -211,6 +219,7 @@ export async function openProductPickerModal(opts = {}) {
       onSelect: (val) => {
         selectedCat = val || "all";
         updateSingleFilterUI("pickerCatFilter", { allLabel: "Tutti i reparti", options: catOpts, selectedValue: selectedCat });
+        pickerAc.hide();
         paint();
       }
     });
@@ -225,6 +234,7 @@ export async function openProductPickerModal(opts = {}) {
       const clr = searchInp.parentElement?.querySelector(".search-clear");
       if (clr) clr.hidden = true;
     }
+    pickerAc.hide();
     if (showStoreFilter) updateSingleFilterUI("pickerStoreFilter", { allLabel: "Tutti i negozi", options: storeOpts, selectedValue: "all" });
     if (showCategoryFilter) updateSingleFilterUI("pickerCatFilter", { allLabel: "Tutti i reparti", options: catOpts, selectedValue: "all" });
     paint();
@@ -232,11 +242,20 @@ export async function openProductPickerModal(opts = {}) {
 
   attachSearchClear(searchInp, () => {
     query = "";
+    pickerAc.hide();
     paint();
   });
   searchInp.addEventListener("input", () => {
     query = searchInp.value.slice(0, 25);
     paint();
+  });
+  pickerAc = attachSearchAutocomplete(searchInp, {
+    maxLength: 25,
+    getCandidates: () => productAutocompleteCandidates(getBaseProducts()),
+    onApply: (val) => {
+      query = val;
+      paint();
+    }
   });
 
   createBtn?.addEventListener("click", async () => {

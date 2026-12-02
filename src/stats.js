@@ -3,7 +3,7 @@ import { state } from "./state.js";
 import { ICONS } from "./data.js";
 import { $, displayUnit, esc, filterBySearch, money, moneyPerUnit, norm, searchNorm, storeChipHtml, storeHasColors } from "./calculations.js";
 import { getAll } from "./storage.js";
-import { attachSearchClear, singleFilterHtml, updateHeader, wireSingleFilter } from "./ui.js";
+import { attachSearchAutocomplete, attachSearchClear, singleFilterHtml, updateHeader, wireSingleFilter } from "./ui.js";
 import { computeReceiptTotals, fmtIsoDate, openReceiptDetailWindow, receiptIsoDate, resolveReceiptItem, resolveReceiptStore } from "./archive.js";
 
 function periodBounds(period) {
@@ -141,6 +141,7 @@ export async function renderStatsSection(host) {
       if (!archivedProductMap.has(pk)) {
         archivedProductMap.set(pk, {
           key: pk,
+          itemName: res.resolvedItemName || res.resolvedTitle,
           title: res.resolvedTitle,
           titleHtml: res.resolvedTitleHtml,
           brand: res.resolvedBrand,
@@ -373,9 +374,26 @@ export async function renderStatsSection(host) {
     });
   };
 
+  const getStatsSearchCandidates = () => {
+    const seen = new Map();
+    const add = (val) => {
+      const t = String(val || "").trim();
+      if (!t) return;
+      const k = searchNorm(t);
+      if (k && !seen.has(k)) seen.set(k, t);
+    };
+    for (const item of archivedProductsList) {
+      add(item.itemName || item.title);
+      if (item.brand) add(item.brand.toLocaleUpperCase("it"));
+    }
+    return [...seen.values()].sort((a, b) => a.localeCompare(b, "it", { sensitivity: "base" }));
+  };
+
+  let statsAc = { hide() {} };
   attachSearchClear(qInp, () => {
     sf.queryProductSearch = "";
     sf.queryProductId = "";
+    statsAc.hide();
     renderQueryList();
     renderSelectedProductHistory();
   });
@@ -384,6 +402,15 @@ export async function renderStatsSection(host) {
     if (sf.queryProductId) sf.queryProductId = "";
     renderQueryList();
     renderSelectedProductHistory();
+  });
+  statsAc = attachSearchAutocomplete(qInp, {
+    getCandidates: getStatsSearchCandidates,
+    onApply: (val) => {
+      sf.queryProductSearch = val;
+      if (sf.queryProductId) sf.queryProductId = "";
+      renderQueryList();
+      renderSelectedProductHistory();
+    }
   });
 
   renderQueryList();

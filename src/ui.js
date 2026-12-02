@@ -523,7 +523,7 @@ function bindBackdropScrollGuard(backdropEl) {
   if (!backdropEl || backdropEl.dataset.scrollGuardBound) return;
   backdropEl.dataset.scrollGuardBound = "1";
   backdropEl.addEventListener("touchmove", (e) => {
-    const scrollable = e.target?.closest?.(".modal-scroll-body, .modal-body, .custom-dropdown-menu, .store-filter-menu, .chip-scroll");
+    const scrollable = e.target?.closest?.(".modal-scroll-body, .modal-body, .custom-dropdown-menu, .store-filter-menu, .chip-scroll, .arch-search-suggest");
     if (!scrollable) {
       if (e.cancelable) e.preventDefault();
       return;
@@ -830,6 +830,158 @@ export function attachSearchClear(inp, cb) {
   });
 }
 
+function highlightAutocompleteMatch(val, rawQuery) {
+  const lowerVal = val.toLocaleLowerCase("it");
+  const lowerRaw = rawQuery.toLocaleLowerCase("it");
+  let pos = lowerVal.indexOf(lowerRaw);
+  let matchLen = rawQuery.length;
+  if (pos < 0) {
+    const qNorm = searchNorm(rawQuery);
+    if (qNorm) {
+      let normStr = "";
+      const idxMap = [];
+      for (let i = 0; i < val.length; i++) {
+        const ch = val[i].normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("it");
+        for (let j = 0; j < ch.length; j++) {
+          normStr += ch[j];
+          idxMap.push(i);
+        }
+      }
+      const nPos = normStr.indexOf(qNorm);
+      if (nPos >= 0) {
+        pos = idxMap[nPos];
+        const endOrigIdx = idxMap[Math.min(idxMap.length - 1, nPos + qNorm.length - 1)];
+        matchLen = endOrigIdx - pos + 1;
+      }
+    }
+  }
+  if (pos >= 0 && matchLen > 0) {
+    return `${esc(val.slice(0, pos))}<strong>${esc(val.slice(pos, pos + matchLen))}</strong>${esc(val.slice(pos + matchLen))}`;
+  }
+  return esc(val);
+}
+
+export function attachSearchAutocomplete(inp, opts = {}) {
+  const noop = { hide() {}, refresh() {} };
+  if (!inp) return noop;
+  const getCandidates = typeof opts.getCandidates === "function" ? opts.getCandidates : () => [];
+  const onApply = typeof opts.onApply === "function" ? opts.onApply : null;
+  const checkUpper = typeof opts.isUppercase === "function" ? opts.isUppercase : () => !!opts.isUppercase;
+  const maxLen = Number.isInteger(opts.maxLength) && opts.maxLength > 0
+    ? opts.maxLength
+    : (inp.maxLength > 0 ? inp.maxLength : 0);
+  const limit = Number.isInteger(opts.limit) && opts.limit > 0 ? opts.limit : 6;
+
+  let suggestEl = opts.suggestEl || null;
+  if (!suggestEl) {
+    const hostBox = inp.closest(".search-box") || inp.parentElement;
+    if (!hostBox) return noop;
+    suggestEl = document.createElement("div");
+    suggestEl.className = "arch-search-suggest search-suggest-list";
+    suggestEl.setAttribute("role", "listbox");
+    suggestEl.hidden = true;
+    hostBox.appendChild(suggestEl);
+  }
+
+  let activeIdx = -1;
+  const hide = () => {
+    activeIdx = -1;
+    if (suggestEl) {
+      suggestEl.hidden = true;
+      suggestEl.innerHTML = "";
+    }
+  };
+
+  const renderSuggestions = () => {
+    if (!suggestEl || !inp.isConnected) return;
+    const raw = (inp.value || "").trim();
+    const qNorm = searchNorm(raw);
+    if (!qNorm || document.activeElement !== inp) {
+      hide();
+      return;
+    }
+    const candidates = getCandidates() || [];
+    const matches = filterBySearch(candidates, raw, (x) => x)
+      .filter((x) => searchNorm(x) !== qNorm)
+      .slice(0, limit);
+    if (!matches.length) {
+      hide();
+      return;
+    }
+    activeIdx = -1;
+    suggestEl.innerHTML = matches.map((val, idx) => (
+      `<button type="button" class="arch-suggest-item" role="option" data-suggest-idx="${idx}" data-suggest-val="${esc(val)}">${highlightAutocompleteMatch(val, raw)}</button>`
+    )).join("");
+    suggestEl.hidden = false;
+  };
+
+  const applySuggestion = (val) => {
+    let finalVal = checkUpper() ? String(val || "").toLocaleUpperCase("it") : String(val || "");
+    if (maxLen > 0) finalVal = finalVal.slice(0, maxLen);
+    inp.value = finalVal;
+    const clr = inp.parentElement?.querySelector(".search-clear");
+    if (clr) clr.hidden = !finalVal;
+    hide();
+    if (onApply) onApply(finalVal);
+    else inp.dispatchEvent(new Event("input", { bubbles: true }));
+    inp.blur();
+    releaseModalKeyboard();
+  };
+
+  inp.addEventListener("input", renderSuggestions);
+  inp.addEventListener("compositionend", renderSuggestions);
+  inp.addEventListener("focus", () => {
+    if ((inp.value || "").trim()) renderSuggestions();
+  });
+  inp.addEventListener("blur", () => {
+    setTimeout(() => {
+      if (document.activeElement !== inp) hide();
+    }, 150);
+  });
+  inp.addEventListener("keydown", (e) => {
+    if (!suggestEl || suggestEl.hidden) {
+      if (e.key === "Enter" || e.keyCode === 13) {
+        e.preventDefault();
+        inp.blur();
+        releaseModalKeyboard();
+      }
+      return;
+    }
+    const items = [...suggestEl.querySelectorAll(".arch-suggest-item")];
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      activeIdx = (activeIdx + 1) % items.length;
+      items.forEach((el, i) => el.classList.toggle("is-active", i === activeIdx));
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      activeIdx = (activeIdx - 1 + items.length) % items.length;
+      items.forEach((el, i) => el.classList.toggle("is-active", i === activeIdx));
+    } else if (e.key === "Enter" || e.keyCode === 13) {
+      e.preventDefault();
+      if (activeIdx >= 0 && items[activeIdx]) {
+        applySuggestion(items[activeIdx].dataset.suggestVal);
+      } else {
+        hide();
+        inp.blur();
+        releaseModalKeyboard();
+      }
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      hide();
+    }
+  });
+
+  suggestEl.addEventListener("pointerdown", (e) => {
+    const item = e.target.closest(".arch-suggest-item");
+    if (!item) return;
+    e.preventDefault();
+    e.stopPropagation();
+    applySuggestion(item.dataset.suggestVal);
+  });
+
+  return { hide, refresh: renderSuggestions };
+}
+
 export function setDropdownValue(id, val) {
   const f = $("#" + id), l = $("#" + id + "Label");
   if (!f) return;
@@ -966,6 +1118,7 @@ export function updateScrollTopButton(ev) {
   if (!btn) return;
   const modalEl = $("#modalRoot .modal-backdrop:not(.modal-closing) .modal");
   let eligible;
+  btn.style.top = "";
   btn.style.bottom = "";
   if (modalEl) {
     const scrollTarget = modalEl.querySelector(".modal-scroll-body") || modalEl;
@@ -1249,7 +1402,7 @@ export function initGlobalInputUndo() {
   btn.setAttribute("title", "Annulla modifica");
   btn.tabIndex = -1;
   btn.hidden = true;
-  btn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 7.5l9 9M16.5 7.5l-9 9" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>';
+  btn.innerHTML = ICONS.closeX;
   document.body.appendChild(btn);
 
   let activeInput = null;

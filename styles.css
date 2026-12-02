@@ -1,4 +1,4 @@
-/* SpesaSuMisura v. 1.97 — Foglio di stile unico, moderno, mobile-first */
+/* SpesaSuMisura v. 1.98 — Foglio di stile unico, moderno, mobile-first */
 :root {
   --bg: #f4f6f8;
   --surface: #ffffff;
@@ -200,10 +200,18 @@ input.force-upper::placeholder {
   background: rgba(255, 255, 255, 0.24);
 }
 
+/* Icone vettoriali multi-colore stile Microsoft Office 365 / Fluent UI */
+.office-ico {
+  display: inline-block;
+  vertical-align: middle;
+  flex-shrink: 0;
+  filter: drop-shadow(0 1px 1.25px rgba(15, 23, 42, 0.22));
+}
+
 .header-back-btn svg,
 .header-icon svg {
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
 }
 
 .brand-box {
@@ -277,9 +285,9 @@ body.is-subpage #appMain {
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   border: 1.5px solid #cbd9e8;
-  border-radius: 20px;
+  border-radius: 18px;
   box-shadow: 0 6px 20px rgba(15, 23, 42, 0.16);
-  padding: 10px 14px 12px;
+  padding: 7px 14px 9px;
   overflow: hidden;
 }
 
@@ -328,22 +336,28 @@ body.is-subpage #appMain {
 .footer-counter {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   background: #174372;
   color: #ffffff;
   font-weight: 600;
-  font-size: 16px;
-  padding: 6px 14px;
+  font-size: 15px;
+  padding: 5px 12px;
   border-radius: 999px;
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
   box-shadow: 0 2px 6px rgba(23, 67, 114, 0.28);
 }
 
+.counter-ico-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
 .counter-ico {
-  width: 19px;
-  height: 19px;
-  color: #ffd447;
+  width: 20px;
+  height: 20px;
 }
 
 .footer-total-col {
@@ -356,7 +370,7 @@ body.is-subpage #appMain {
 }
 
 .footer-total-label {
-  font-size: 11px;
+  font-size: 9.5px;
   font-weight: 600;
   letter-spacing: 0.06em;
   color: #334155;
@@ -366,7 +380,7 @@ body.is-subpage #appMain {
 }
 
 .total-value {
-  font-size: 19px;
+  font-size: 16.5px;
   font-weight: 700;
   color: #123e6b;
   font-variant-numeric: tabular-nums;
@@ -385,7 +399,7 @@ body.is-subpage #appMain {
 }
 
 .total-missing {
-  font-size: 11.5px;
+  font-size: 10.5px;
   font-weight: 600;
   color: var(--amber);
 }
@@ -394,7 +408,7 @@ body.is-subpage #appMain {
 .floating-add-btn {
   position: fixed;
   right: 16px;
-  bottom: calc(var(--nav-h) + 92px + env(safe-area-inset-bottom));
+  bottom: calc(var(--nav-h) + 82px + env(safe-area-inset-bottom));
   z-index: 23;
   width: 54px;
   height: 54px;
@@ -405,8 +419,8 @@ body.is-subpage #appMain {
 }
 
 .floating-add-btn svg {
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
 }
 
 .circle-icon-btn {
@@ -422,8 +436,8 @@ body.is-subpage #appMain {
 }
 
 .circle-icon-btn svg {
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
 }
 
 .btn-create-new {
@@ -479,16 +493,17 @@ body.is-subpage #appMain {
 }
 
 .nav-btn .nav-icon {
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
 }
 
 .nav-btn .nav-icon svg {
-  width: 22px;
-  height: 22px;
+  width: 25px;
+  height: 25px;
+  transition: transform 0.14s ease, filter 0.14s ease;
 }
 
 .nav-btn.active {
@@ -500,11 +515,15 @@ body.is-subpage #appMain {
 }
 
 .nav-btn.active .nav-icon {
-  color: #ffd447;
   background: transparent;
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
   border-radius: 0;
+}
+
+.nav-btn.active .nav-icon svg {
+  transform: scale(1.06);
+  filter: drop-shadow(0 2px 3px rgba(10, 26, 48, 0.36));
 }
 
 /* Extra space under shopping list because of floating footer + floating add button */
@@ -586,8 +605,8 @@ body.is-subpage #appMain {
 }
 
 .btn svg {
-  width: 18px;
-  height: 18px;
+  width: 22px;
+  height: 22px;
   flex-shrink: 0;
 }
 
@@ -677,8 +696,8 @@ body.is-subpage #appMain {
 }
 
 .icon-btn-subtle svg {
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
 }
 
 .icon-btn-subtle:active:not(:disabled) {
@@ -1005,7 +1024,7 @@ input.input-discount-green:disabled {
   height: 24px;
   border-radius: 50%;
   border: 0;
-  background: #e2e8f0;
+  background: transparent;
   color: var(--text-2);
   font-size: 16px;
   font-weight: 700;
@@ -1014,11 +1033,15 @@ input.input-discount-green:disabled {
   align-items: center;
   justify-content: center;
   padding: 0;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12);
+}
+
+.input-undo-x svg {
+  width: 22px;
+  height: 22px;
 }
 
 .input-undo-x:active {
-  background: #cbd5e1;
+  transform: scale(0.92);
 }
 
 .search-box,
@@ -1672,8 +1695,8 @@ input[type="checkbox"].cb-3d:disabled {
 }
 
 .swipe-bg-icon svg {
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
 }
 
 .swipe-item {
@@ -1940,8 +1963,8 @@ input[type="checkbox"].cb-3d:disabled {
 }
 
 .row-edit-inline svg {
-  width: 18px;
-  height: 18px;
+  width: 22px;
+  height: 22px;
 }
 
 .row-actions-inline {
@@ -2446,15 +2469,22 @@ input[type="checkbox"].cb-3d:disabled {
 }
 
 .shop-check-box svg {
-  width: 15px;
-  height: 15px;
+  width: 24px;
+  height: 24px;
+  opacity: 0;
+  transform: scale(0.65);
+  transition: opacity 0.14s ease, transform 0.14s ease;
 }
 
 .shop-check-input:checked + .shop-check-box {
-  background: linear-gradient(180deg, #98a8b9 0%, #7d8fa2 100%);
-  border-color: #6b7d90;
-  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.25), 0 1px 0 rgba(255, 255, 255, 0.7);
-  color: #ffffff;
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.shop-check-input:checked + .shop-check-box svg {
+  opacity: 1;
+  transform: scale(1);
 }
 
 .shop-row-body {
@@ -2641,8 +2671,8 @@ input[type="checkbox"].cb-3d:disabled {
 }
 
 .store-star-btn svg {
-  width: 21px;
-  height: 21px;
+  width: 24px;
+  height: 24px;
 }
 
 .store-name-row {
@@ -2689,8 +2719,8 @@ input[type="checkbox"].cb-3d:disabled {
 }
 
 .route-grip svg {
-  width: 18px;
-  height: 18px;
+  width: 22px;
+  height: 22px;
 }
 
 .route-pos-badge {
@@ -2722,7 +2752,7 @@ input[type="checkbox"].cb-3d:disabled {
   height: 34px;
   border-radius: 50%;
   border: 0;
-  background: var(--primary-soft);
+  background: transparent;
   color: var(--primary);
   display: inline-flex;
   align-items: center;
@@ -2731,8 +2761,8 @@ input[type="checkbox"].cb-3d:disabled {
 }
 
 .circle-add svg {
-  width: 18px;
-  height: 18px;
+  width: 24px;
+  height: 24px;
 }
 
 .route-row.placeholder {
@@ -3297,9 +3327,9 @@ input[type="checkbox"].cb-3d:disabled {
 }
 
 .action-sheet-ico {
-  width: 34px;
-  height: 34px;
-  border-radius: 9px;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -3307,8 +3337,8 @@ input[type="checkbox"].cb-3d:disabled {
 }
 
 .action-sheet-ico svg {
-  width: 18px;
-  height: 18px;
+  width: 24px;
+  height: 24px;
 }
 
 .action-sheet-txt {
@@ -3424,18 +3454,18 @@ input[type="checkbox"].cb-3d:disabled {
 }
 
 .saved-rename-ico-btn.is-confirm {
-  background: linear-gradient(180deg, #16a34a 0%, #15803d 100%);
-  border-color: #15803d;
+  background: transparent;
+  border-color: transparent;
   color: #ffffff;
 }
 
 .saved-rename-ico-btn.is-confirm:active {
-  background: #166534;
+  transform: scale(0.92);
 }
 
 .saved-rename-ico-btn svg {
-  width: 18px;
-  height: 18px;
+  width: 26px;
+  height: 26px;
 }
 
 /* Guide & About */
@@ -3613,6 +3643,12 @@ input[type="checkbox"].cb-3d:disabled {
   gap: 2px;
 }
 
+.search-suggest-list {
+  left: 0;
+  right: 0;
+  z-index: 45;
+}
+
 .arch-suggest-item {
   width: 100%;
   border: 0;
@@ -3649,8 +3685,9 @@ input[type="checkbox"].cb-3d:disabled {
 }
 
 .archive-box-header {
+  position: -webkit-sticky;
   position: sticky;
-  top: calc(var(--header-h) + env(safe-area-inset-top));
+  top: calc(var(--header-h) + 2px);
   z-index: 15;
   background: linear-gradient(180deg, #cfe6ff 0%, #b8d8fb 100%);
   border-bottom: 1px solid #9cc7f4;
@@ -3861,14 +3898,20 @@ input[type="checkbox"].cb-3d:disabled {
   background: rgba(255, 255, 255, 0.86);
   border-color: #c5dcf3;
   align-items: center;
+  justify-content: center;
   text-align: center;
   min-width: 0;
   padding: 9px 6px;
 }
 
 .receipt-hero-card .kpi-mini-lbl {
+  display: block;
+  width: 100%;
   text-align: center;
   white-space: nowrap;
+  overflow: hidden;
+  height: 17px;
+  line-height: 17px;
 }
 
 .receipt-hero-card .kpi-mini-val {
@@ -3877,8 +3920,8 @@ input[type="checkbox"].cb-3d:disabled {
   text-align: center;
   white-space: nowrap;
   overflow: hidden;
-  line-height: 1.3;
-  min-height: 20px;
+  height: 21px;
+  line-height: 21px;
 }
 
 .receipt-adj-summary {
@@ -3908,8 +3951,9 @@ input[type="checkbox"].cb-3d:disabled {
 }
 
 .receipt-items-band-head {
+  position: -webkit-sticky;
   position: sticky;
-  top: calc(var(--header-h) + env(safe-area-inset-top));
+  top: calc(var(--header-h) + 2px);
   z-index: 15;
 }
 
@@ -4053,9 +4097,35 @@ input[type="checkbox"].cb-3d:disabled {
   min-width: 0;
 }
 
+.adj-amt-sign {
+  position: absolute;
+  left: 11px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1;
+  user-select: none;
+  z-index: 1;
+}
+
+.adj-amt-sign.is-add {
+  color: #dc2626;
+}
+
+.adj-amt-sign.is-deduct {
+  color: #548235;
+}
+
+.adj-amt-sign.is-disabled {
+  opacity: 0.45;
+}
+
 .adj-amt-input {
   width: 100%;
   min-height: 42px !important;
+  padding-left: 26px !important;
   font-weight: 700;
   text-align: left;
   background: #ffffff;
@@ -4169,8 +4239,8 @@ input[type="checkbox"].cb-3d:disabled {
 }
 
 .adj-edit-pencil-btn svg {
-  width: 15px;
-  height: 15px;
+  width: 20px;
+  height: 20px;
 }
 
 .adj-summary-amt {
@@ -4330,8 +4400,8 @@ input[type="checkbox"].cb-3d:disabled {
 }
 
 .wiz-date-cal-btn svg {
-  width: 23px;
-  height: 23px;
+  width: 24px;
+  height: 24px;
   pointer-events: none;
 }
 
@@ -4832,11 +4902,11 @@ input[type="checkbox"].cb-3d:disabled {
   font-size: 13px;
 }
 
-/* Scroll Top FAB — stessa posizione su tutte le schermate e finestre, appena sopra il pulsante "+" della Lista */
+/* Scroll Top FAB — posizione fissa in alto a destra, 75px sotto la fascia superiore fissa, identica su tutte le schermate e finestre */
 .scroll-top-btn {
   position: fixed;
-  right: 21px;
-  bottom: calc(var(--nav-h) + 156px + env(safe-area-inset-bottom));
+  top: calc(var(--header-h) + 75px);
+  right: 16px;
   z-index: 24;
   width: 44px;
   height: 44px;
@@ -4850,7 +4920,7 @@ input[type="checkbox"].cb-3d:disabled {
   justify-content: center;
   opacity: 0;
   pointer-events: none;
-  transform: translateY(10px);
+  transform: translateY(-8px);
   transition: opacity 0.18s ease, transform 0.18s ease;
 }
 
@@ -4861,8 +4931,8 @@ input[type="checkbox"].cb-3d:disabled {
 }
 
 .scroll-top-btn svg {
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
 }
 
 /* Startup Splash Screen (immagine Carrello grande stile v. 1.90) */

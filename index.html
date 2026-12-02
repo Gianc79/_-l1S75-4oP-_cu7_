@@ -6,9 +6,9 @@
 <meta name="screen-orientation" content="portrait">
 <meta name="theme-color" content="#174372">
 <meta name="description" content="SpesaSuMisura — Il gestionale per la tua spesa quotidiana: percorsi personalizzati per negozio, catalogo prezzi, lista in corsia, archivio spese e statistiche.">
-<meta property="og:title" content="SpesaSuMisura v. 1.97 — La tua spesa, come la vuoi tu">
+<meta property="og:title" content="SpesaSuMisura v. 1.98 — La tua spesa, come la vuoi tu">
 <meta property="og:description" content="Pianifica la spesa, monitora il budget in corsia, archivia gli scontrini e consulta le statistiche.">
-<title>SpesaSuMisura v. 1.97 — La tua spesa, come la vuoi tu</title>
+<title>SpesaSuMisura v. 1.98 — La tua spesa, come la vuoi tu</title>
 <link rel="manifest" href="./manifest.webmanifest" />
 <link rel="apple-touch-icon" href="./icon-192.png" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -19,22 +19,16 @@
 <body>
 <header class="app-header">
   <div class="header-row">
-    <button type="button" class="header-back-btn hidden" id="headerBackBtn" aria-label="Torna indietro" title="Indietro">
-      <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
-    </button>
+    <button type="button" class="header-back-btn hidden" id="headerBackBtn" aria-label="Torna indietro" title="Indietro" data-office-icon="chevronLeft"></button>
     <div class="brand-box">
       <div class="header-title-wrap">
-        <div class="brand" id="brandTitle"><span class="brand-name">SpesaSuMisura</span> <span class="brand-ver">v. 1.97</span></div>
+        <div class="brand" id="brandTitle"><span class="brand-name">SpesaSuMisura</span> <span class="brand-ver">v. 1.98</span></div>
         <div class="tagline" id="headerTagline">La tua spesa, come la vuoi tu.</div>
       </div>
     </div>
     <div class="header-actions">
-      <button type="button" class="header-icon" id="utilityMenuBtn" aria-label="Menu app e impostazioni" title="Menu e backup">
-        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="19" r="1.4" fill="currentColor" stroke="none"/></svg>
-      </button>
-      <button type="button" class="header-icon" id="headerExitBtn" aria-label="Esci dall'app" title="Esci dall'app">
-        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
-      </button>
+      <button type="button" class="header-icon" id="utilityMenuBtn" aria-label="Menu app e impostazioni" title="Menu e backup" data-office-icon="dotsVertical"></button>
+      <button type="button" class="header-icon" id="headerExitBtn" aria-label="Esci dall'app" title="Esci dall'app" data-office-icon="logout"></button>
     </div>
   </div>
 </header>
@@ -46,7 +40,7 @@
   <div class="footer-progress-bar" id="listProgressBar" aria-hidden="true"></div>
   <div class="footer-inner">
     <div class="footer-counter">
-      <svg class="counter-ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="20" r="1.4" fill="currentColor" stroke="none"/><circle cx="17.5" cy="20" r="1.4" fill="currentColor" stroke="none"/><path d="M2.5 4h2.8l2.2 10.6a1.4 1.4 0 0 0 1.4 1.1h8.8a1.4 1.4 0 0 0 1.35-1.05L20.8 8H6.3"/></svg>
+      <span class="counter-ico-wrap" data-office-icon="cart" data-office-class="counter-ico" aria-hidden="true"></span>
       <span class="counter" id="listCounter">0/0</span>
     </div>
     <div class="footer-total-col">
@@ -57,37 +51,33 @@
   </div>
 </div>
 
-<button type="button" class="btn btn-primary floating-add-btn hidden" id="footerAddItemBtn" aria-label="Aggiungi articolo alla lista" title="Aggiungi articolo">
-  <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-</button>
+<button type="button" class="btn btn-primary floating-add-btn hidden" id="footerAddItemBtn" aria-label="Aggiungi articolo alla lista" title="Aggiungi articolo" data-office-icon="plusFab"></button>
 
 <nav class="bottom-nav" id="bottomNav" aria-label="Navigazione principale">
   <button type="button" class="nav-btn active" data-page="list">
-    <span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="m7.5 9 1.5 1.5L11.5 8M13.5 9h3.5M7.5 15l1.5 1.5L11.5 14M13.5 15h3.5"/></svg></span>
+    <span class="nav-icon" data-office-icon="listCheck"></span>
     <span>Lista</span>
   </button>
   <button type="button" class="nav-btn" data-page="catalog">
-    <span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h18l-2-5H5L3 9Z"/><path d="M5 9v11h14V9"/><path d="M9 20v-6h6v6"/></svg></span>
+    <span class="nav-icon" data-office-icon="store"></span>
     <span>Catalogo</span>
   </button>
   <button type="button" class="nav-btn" data-page="archive">
-    <span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-2-1.4-2 1.4-2-1.4-2 1.4-2-1.4L6 21V3Z"/><path d="M9 8.5h6M9 12.5h6M9 16.5h3.5"/></svg></span>
+    <span class="nav-icon" data-office-icon="receipt"></span>
     <span>Archivio</span>
   </button>
   <button type="button" class="nav-btn" data-page="stats">
-    <span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16"/><rect x="6" y="12" width="3" height="8" rx="0.8"/><rect x="10.5" y="7" width="3" height="13" rx="0.8"/><rect x="15" y="4" width="3" height="16" rx="0.8"/></svg></span>
+    <span class="nav-icon" data-office-icon="chart"></span>
     <span>Stats</span>
   </button>
 </nav>
 
 <div id="modalRoot"></div>
 <div id="toastRoot" class="toast hidden"></div>
-<button type="button" id="productsTopBtn" class="scroll-top-btn" aria-label="Torna in cima" title="Torna in cima">
-  <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h14M12 20V7M6.5 12.5 12 7l5.5 5.5"/></svg>
-</button>
+<button type="button" id="productsTopBtn" class="scroll-top-btn" aria-label="Torna in cima" title="Torna in cima" data-office-icon="scrollTop"></button>
 
 <div id="orientationLockOverlay" class="orientation-lock-overlay" role="alert" aria-live="assertive" aria-hidden="true">
-  <div class="orientation-lock-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M10 18.5h4"/></svg></div>
+  <div class="orientation-lock-icon" aria-hidden="true" data-office-icon="phonePortrait"></div>
   <h2 class="orientation-lock-title">Usa il telefono in verticale</h2>
   <p class="orientation-lock-desc">SpesaSuMisura è progettata per la visualizzazione verticale su smartphone. Ruota il dispositivo per continuare.</p>
 </div>
@@ -99,7 +89,7 @@
 </div>
 
 <div id="appExitOverlay" class="app-exit-overlay" role="dialog" aria-modal="true" aria-hidden="true" aria-label="Uscita dall'app">
-  <div class="orientation-lock-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg></div>
+  <div class="orientation-lock-icon" aria-hidden="true" data-office-icon="logout"></div>
   <h2 class="orientation-lock-title">Arrivederci!</h2>
   <p class="orientation-lock-desc">Hai chiuso SpesaSuMisura. Ora puoi chiudere questa scheda del browser.</p>
   <button type="button" class="btn btn-secondary" id="reopenAppBtn">Riapri SpesaSuMisura</button>

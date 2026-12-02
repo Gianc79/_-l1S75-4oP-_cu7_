@@ -524,11 +524,11 @@ export async function openListMenu(opts = {}) {
   const body = `<div class="action-sheet-groups">
     <div class="action-sheet-group">
       <button type="button" class="action-sheet-item" id="lmSave"${hasItems ? "" : " disabled"}>
-        <span class="action-sheet-ico is-blue">${ICONS.folder}</span>
+        <span class="action-sheet-ico is-blue">${ICONS.saveEdit}</span>
         <span class="action-sheet-txt"><strong>Salva lista con nome</strong><span class="muted small">Salva questa spesa come modello riutilizzabile</span></span>
       </button>
       <button type="button" class="action-sheet-item" id="lmLoad"${savedLists.length ? "" : " disabled"}>
-        <span class="action-sheet-ico is-green">${ICONS.listCheck}</span>
+        <span class="action-sheet-ico is-green">${ICONS.folder}</span>
         <span class="action-sheet-txt"><strong>Elenco liste salvate</strong><span class="muted small">${savedLists.length} ${savedLists.length === 1 ? "lista disponibile" : "liste disponibili"}</span></span>
       </button>
     </div>

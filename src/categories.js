@@ -1,9 +1,9 @@
 // Gestione reparti (categorie) e dettaglio a piena pagina con picker unificato (v. 1.96)
 import { state } from "./state.js";
 import { ICONS, TRASH_OFFICE } from "./data.js";
-import { $, buildPriceLookup, computeListItemPricing, displayUnit, esc, filterBySearch, fitSingleLineTitles, moneyPerUnit, norm, now, productDisplayParts, productSearchText, uuid } from "./calculations.js";
+import { $, buildPriceLookup, computeListItemPricing, displayUnit, esc, filterBySearch, fitSingleLineTitles, moneyPerUnit, norm, now, productAutocompleteCandidates, productDisplayParts, productSearchText, uuid } from "./calculations.js";
 import { activeItems, allCategoriesSorted, allProductsSorted, categoryMap, getAll, getOne, putOne, settings, txDone } from "./storage.js";
-import { attachSearchClear, bindSwipeDelete, closeModal, confirmDialog, forceUppercaseInput, goBack, modal, releaseModalKeyboard, resetGlobalInputUndoBaseline, selectAllOnFocus, setPage, showToast, showUndoToast, swipeWrap, updateHeader } from "./ui.js";
+import { attachSearchAutocomplete, attachSearchClear, bindSwipeDelete, closeModal, confirmDialog, forceUppercaseInput, goBack, modal, releaseModalKeyboard, resetGlobalInputUndoBaseline, selectAllOnFocus, setPage, showToast, showUndoToast, swipeWrap, updateHeader } from "./ui.js";
 import { openProductForm } from "./products.js";
 import { openProductPickerModal } from "./picker.js";
 import { countArchivedReceiptsForCategory, deleteStaleTombstonesInTx, findOrphanCategoryMatch, prepareFrozenReceiptsForCategoryDelete, promptArchiveRelink, unifyOrphanCategoryIdsInTx } from "./archive.js";
@@ -89,8 +89,15 @@ export async function renderCategoriesSection(host, preloaded = null) {
   };
 
   inp.value = String(state.catsSearchQuery || "").toLocaleUpperCase("it").slice(0, 25);
+  let catsAc = { hide() {} };
   inp.addEventListener("input", paint);
-  attachSearchClear(inp, paint);
+  attachSearchClear(inp, () => { catsAc.hide(); paint(); });
+  catsAc = attachSearchAutocomplete(inp, {
+    maxLength: 25,
+    isUppercase: true,
+    getCandidates: () => cats.map((c) => c.name),
+    onApply: () => paint()
+  });
   paint();
 
   $("#newCategoryBtn")?.addEventListener("click", () => openNewCategoryWindow(() => renderCatalog()));
@@ -373,8 +380,14 @@ export async function renderCategoryDetail(id) {
     });
   };
 
-  attachSearchClear(ms, paint);
+  let catMemAc = { hide() {} };
+  attachSearchClear(ms, () => { catMemAc.hide(); paint(); });
   ms.addEventListener("input", paint);
+  catMemAc = attachSearchAutocomplete(ms, {
+    maxLength: 25,
+    getCandidates: () => productAutocompleteCandidates(all),
+    onApply: () => paint()
+  });
   paint();
 
   const openAssignPicker = async (pickerOpts = {}) => {

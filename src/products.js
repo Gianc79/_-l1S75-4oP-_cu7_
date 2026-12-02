@@ -1,9 +1,9 @@
 // Gestione articoli (catalogo) e scheda anagrafica completa a piena pagina (v. 1.95)
 import { state } from "./state.js";
 import { ICONS, PROD_BRAND_MAX, PROD_CONFEZIONE_UNITS, PROD_NAME_MAX, PROD_SFUSO_UNITS, SVG_FILTER_CLEAR, TRASH_OFFICE } from "./data.js";
-import { $, bindNumericValidation, buildPriceLookup, composeProductDescription, computeListItemPricing, displayUnit, esc, eurosFromInput, extractProductFields, filterBySearch, fitSingleLineTitles, fitStoreChipLabels, fmtQtyUnit, formatPackQtyValue, formatProductNetParts, formatTitleWithNetHtml, isConfezionePackaging, isLengthPackUnit, isPiecePackUnit, isVolumePackUnit, moneyPerUnit, norm, now, packQtyPlaceholderFor, packQtyValid, parsePackPieces, parseQty, productDisplayParts, productInStore, productSearchText, qtyValid, quantityStepValue, salesUnitForPackaging, storeChipHtml, storeHasColors, storesDescFor, uuid } from "./calculations.js";
+import { $, bindNumericValidation, buildPriceLookup, composeProductDescription, computeListItemPricing, displayUnit, esc, eurosFromInput, extractProductFields, filterBySearch, fitSingleLineTitles, fitStoreChipLabels, fmtQtyUnit, formatPackQtyValue, formatProductNetParts, formatTitleWithNetHtml, isConfezionePackaging, isLengthPackUnit, isPiecePackUnit, isVolumePackUnit, moneyPerUnit, norm, now, packQtyPlaceholderFor, packQtyValid, parsePackPieces, parseQty, productAutocompleteCandidates, productDisplayParts, productInStore, productSearchText, qtyValid, quantityStepValue, salesUnitForPackaging, storeChipHtml, storeHasColors, storesDescFor, uuid } from "./calculations.js";
 import { activeItems, allCategoriesSorted, allProductsSorted, allStoresSorted, getAll, getOne, putOne, settings, txDone } from "./storage.js";
-import { attachSearchClear, bindSwipeDelete, closeModal, confirmDialog, customDropdown, forceUppercaseInput, goBack, modal, releaseModalKeyboard, selectAllOnFocus, setDropdownValue, setPage, showToast, singleFilterHtml, swipeWrap, updateHeader, updateSingleFilterUI, wireCustomDropdown, wireSingleFilter } from "./ui.js";
+import { attachSearchAutocomplete, attachSearchClear, bindSwipeDelete, closeModal, confirmDialog, customDropdown, forceUppercaseInput, goBack, modal, releaseModalKeyboard, selectAllOnFocus, setDropdownValue, setPage, showToast, singleFilterHtml, swipeWrap, updateHeader, updateSingleFilterUI, wireCustomDropdown, wireSingleFilter } from "./ui.js";
 import { createCategoryRecord } from "./categories.js";
 import { countArchivedReceiptsForProduct, deleteStaleTombstonesInTx, findOrphanProductMatch, prepareFrozenReceiptsForProductDelete, promptArchiveRelink, unifyOrphanProductIdsInTx } from "./archive.js";
 import { actuallyAddItem, openNewListItemEditor } from "./shoppingList.js";
@@ -124,7 +124,7 @@ export async function renderProductsSection(host, preloaded = null, isStillActiv
     showToast("Articolo eliminato");
   };
 
-  const getFiltered = () => {
+  const getBaseProducts = () => {
     let list = products;
     const stFilter = state.productsView.store;
     if (stFilter !== "all") {
@@ -137,6 +137,11 @@ export async function renderProductsSection(host, preloaded = null, isStillActiv
       if (catFilter === "__none__") list = list.filter((p) => !p.categoryId || !cMap[p.categoryId]);
       else list = list.filter((p) => p.categoryId === catFilter);
     }
+    return list;
+  };
+
+  const getFiltered = () => {
+    let list = getBaseProducts();
     if ((state.productsView.q || "").trim()) {
       list = filterBySearch(list, state.productsView.q, productSearchText);
     }
@@ -240,11 +245,14 @@ export async function renderProductsSection(host, preloaded = null, isStillActiv
     chunkRaf = requestAnimationFrame(appendChunk);
   };
 
+  let prodAc = { hide() {} };
+
   wireSingleFilter("prodStoreFilter", {
     searchUppercase: true,
     onSelect: (val) => {
       state.productsView.store = val || "all";
       updateSingleFilterUI("prodStoreFilter", { allLabel: "Tutti i negozi", options: storeOpts, selectedValue: state.productsView.store });
+      prodAc.hide();
       paint();
     }
   });
@@ -253,18 +261,28 @@ export async function renderProductsSection(host, preloaded = null, isStillActiv
     onSelect: (val) => {
       state.productsView.cat = val || "all";
       updateSingleFilterUI("prodCatFilter", { allLabel: "Tutti i reparti", options: catOpts, selectedValue: state.productsView.cat });
+      prodAc.hide();
       paint();
     }
   });
 
-  attachSearchClear(searchInp, () => { state.productsView.q = ""; paint(); });
+  attachSearchClear(searchInp, () => { state.productsView.q = ""; prodAc.hide(); paint(); });
   searchInp.addEventListener("input", () => { state.productsView.q = searchInp.value.slice(0, 25); paint(); });
+  prodAc = attachSearchAutocomplete(searchInp, {
+    maxLength: 25,
+    getCandidates: () => productAutocompleteCandidates(getBaseProducts()),
+    onApply: (val) => {
+      state.productsView.q = val;
+      paint();
+    }
+  });
 
   resetBtn?.addEventListener("click", () => {
     state.productsView = { q: "", cat: "all", store: "all" };
     searchInp.value = "";
     const clr = searchInp.parentElement?.querySelector(".search-clear");
     if (clr) clr.hidden = true;
+    prodAc.hide();
     updateSingleFilterUI("prodStoreFilter", { allLabel: "Tutti i negozi", options: storeOpts, selectedValue: "all" });
     updateSingleFilterUI("prodCatFilter", { allLabel: "Tutti i reparti", options: catOpts, selectedValue: "all" });
     paint();

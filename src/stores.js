@@ -3,7 +3,7 @@ import { state } from "./state.js";
 import { HEX_CHROMATIC_ROWS, HEX_GRAY_ROWS, ICONS, TRASH_OFFICE } from "./data.js";
 import { $, autoTextColor, esc, filterBySearch, norm, normHex6, now, storeChipHtml, storeHasColors, uuid } from "./calculations.js";
 import { allCategoriesSorted, allStoresSorted, getAll, getOne, putOne, setDefaultStore, settings, txDone } from "./storage.js";
-import { attachSearchClear, bindSwipeDelete, closeModal, confirmDialog, customDropdown, forceUppercaseInput, goBack, modal, releaseModalKeyboard, resetGlobalInputUndoBaseline, selectAllOnFocus, setPage, showToast, showUndoToast, swipeWrap, updateHeader, wireCustomDropdown } from "./ui.js";
+import { attachSearchAutocomplete, attachSearchClear, bindSwipeDelete, closeModal, confirmDialog, customDropdown, forceUppercaseInput, goBack, modal, releaseModalKeyboard, resetGlobalInputUndoBaseline, selectAllOnFocus, setPage, showToast, showUndoToast, swipeWrap, updateHeader, wireCustomDropdown } from "./ui.js";
 import { openNewCategoryWindow } from "./categories.js";
 import { countArchivedReceiptsForStore, deleteStaleTombstonesInTx, findOrphanStoreMatch, prepareFrozenReceiptsForStoreDelete, promptArchiveRelink, unifyOrphanStoreIdsInTx } from "./archive.js";
 import { renderCatalog } from "./catalog.js";
@@ -116,8 +116,15 @@ export async function renderStoresSection(host, preloaded = null) {
   };
 
   searchInp.value = String(state.storesSearchQuery || "").toLocaleUpperCase("it").slice(0, 20);
+  let storesAc = { hide() {} };
   searchInp.addEventListener("input", paint);
-  attachSearchClear(searchInp, paint);
+  attachSearchClear(searchInp, () => { storesAc.hide(); paint(); });
+  storesAc = attachSearchAutocomplete(searchInp, {
+    maxLength: 20,
+    isUppercase: true,
+    getCandidates: () => ss.map((s) => s.name),
+    onApply: () => paint()
+  });
   paint();
 
   $("#newStoreBtn")?.addEventListener("click", () => openStoreForm());

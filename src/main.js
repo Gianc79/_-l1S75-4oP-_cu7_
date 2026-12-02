@@ -8,11 +8,13 @@ import { activeList, getOne, openDB, putOne } from "./storage.js";
 import { bindToastSwipe, confirmDialog, goBack, handleAppBack, initGlobalInputUndo, isInstalledPwa, setPage, updateScrollTopButton, updateStickyHeaderOffset } from "./ui.js";
 import { openAddItem } from "./shoppingList.js";
 import { importBackup, openUtilityMenu } from "./history.js";
+import { mountStaticOfficeIcons } from "./components/OfficeIcons.tsx";
 import { render } from "./router.js";
 
 export { render };
 
 export async function init() {
+  mountStaticOfficeIcons();
   const splashStartedAt = performance.now();
   const splashEl = $("#appSplashOverlay");
   const hideSplash = () => {
