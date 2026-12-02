@@ -1,14 +1,28 @@
-// Archivio spese (Scontrini), dettaglio scontrino a piena pagina, aggiunte/detrazioni cassa e wizard archiviazione (v. 1.96)
+// Archivio spese (Scontrini), dettaglio scontrino a piena pagina, aggiunte/detrazioni cassa e wizard archiviazione (v. 1.97)
 import { state } from "./state.js";
 import { ICONS, PENCIL_SVG, SVG_FILTER_CLEAR, TRASH_OFFICE } from "./data.js";
-import { $, assignUnit, bindNumericValidation, buildPriceLookup, computeListItemPricing, esc, eurosFromInput, extractProductFields, fitSingleLineTitles, fmtQtyUnit, formatProductNetParts, formatTitleWithNetHtml, isConfezionePackaging, isPiecePackUnit, money, moneyPerUnit, norm, now, parsePackPieces, parseQty, productDisplayParts, searchNorm, storeChipHtml, storeHasColors, uuid } from "./calculations.js";
+import { $, assignUnit, bindNumericValidation, buildPriceLookup, computeListItemPricing, esc, eurosFromInput, extractProductFields, filterBySearch, fitSingleLineTitles, fmtQtyUnit, formatProductNetParts, formatTitleWithNetHtml, isConfezionePackaging, isPiecePackUnit, money, moneyPerUnit, norm, now, parsePackPieces, parseQty, productDisplayParts, searchNorm, storeChipHtml, storeHasColors, uuid } from "./calculations.js";
 import { activeItems, delOne, getAll, getOne, putOne, txDone } from "./storage.js";
 import { attachSearchClear, bindSwipeDelete, closeModal, confirmDialog, customDropdown, goBack, modal, releaseModalKeyboard, resetGlobalInputUndoBaseline, selectAllOnFocus, setPage, showToast, showUndoToast, singleFilterHtml, swipeWrap, updateHeader, updateSingleFilterUI, wireCustomDropdown, wireSingleFilter } from "./ui.js";
 import { currentSavedListId } from "./history.js";
 
 const ADJUSTMENT_PRESETS = {
-  add: ["Sacchetti BIO", "Borse spesa", "Cauzioni", "Contributo premi", "Arrotondamento", "Consegna"],
-  deduct: ["Buoni fedelt\xE0", "Buoni pasto", "Resi", "Sconto generale", "Arrotondamento"]
+  add: [
+    "Arrotondamento in eccesso",
+    "Borse/Sacchetti spesa",
+    "Cauzioni",
+    "Consegna a domicilio",
+    "Contributo per ritiro premi",
+    "Sacchetti ortofrutta",
+    "Servizi extra"
+  ],
+  deduct: [
+    "Arrotondamento in difetto",
+    "Buoni Fedelt\xE0",
+    "Buoni Pasto",
+    "Resi",
+    "Sconto generale"
+  ]
 };
 
 const IT_MONTHS = [
@@ -802,8 +816,13 @@ export async function renderArchive() {
 
   const SCOPE_LABELS = { receipt: "Spesa", item: "Articolo", brand: "Marca", category: "Reparto" };
   if (!SCOPE_LABELS[af.searchField]) af.searchField = "receipt";
+  const isUpperScope = () => af.searchField === "brand" || af.searchField === "category";
+  if (isUpperScope() && af.searchQuery) af.searchQuery = af.searchQuery.toLocaleUpperCase("it");
 
   host.innerHTML = `
+    <div class="archive-page-head">
+      <h1 class="archive-page-title">Archivio Spese</h1>
+    </div>
     ${receipts.length ? `
       <div class="filters-box-stacked archive-filters-box">
         <div class="archive-filters-top">
@@ -823,8 +842,9 @@ export async function renderArchive() {
             `).join("")}
           </div>
           <div class="search-wrap arch-search-input-wrap">
-            <input type="search" id="archSearchInput" class="search-input" maxlength="25" placeholder="Cerca per ${esc(SCOPE_LABELS[af.searchField].toLowerCase())}\u2026" autocomplete="off" value="${esc(af.searchQuery || "")}">
+            <input type="search" id="archSearchInput" class="search-input${isUpperScope() ? " force-upper" : ""}" maxlength="25" placeholder="Cerca per ${esc(SCOPE_LABELS[af.searchField].toLowerCase())}\u2026" autocomplete="off" autocapitalize="${isUpperScope() ? "characters" : "sentences"}" value="${esc(af.searchQuery || "")}">
           </div>
+          <div class="arch-search-suggest" id="archSearchSuggest" role="listbox" hidden></div>
         </div>
       </div>
 
@@ -845,34 +865,217 @@ export async function renderArchive() {
   const listEl = $("#archReceiptsList");
   const summaryEl = $("#archSummaryStrip");
   const searchInp = $("#archSearchInput");
+  const suggestEl = $("#archSearchSuggest");
   const resetBtn = $("#archResetFiltersBtn");
+
+  const getBaseReceipts = () => receipts.filter((r) => {
+    if (af.storeFilter !== "all" && receiptStoreKey(r) !== af.storeFilter) return false;
+    if (!matchesDate(r)) return false;
+    return true;
+  });
+
+  const getAutocompleteCandidates = () => {
+    const base = getBaseReceipts();
+    const seen = new Map();
+    const addVal = (val) => {
+      const trimmed = String(val || "").trim();
+      if (!trimmed) return;
+      const display = isUpperScope() ? trimmed.toLocaleUpperCase("it") : trimmed;
+      const k = searchNorm(display);
+      if (k && !seen.has(k)) seen.set(k, display);
+    };
+    if (af.searchField === "receipt") {
+      for (const r of base) {
+        addVal(r.note || r.sourceListName || "");
+      }
+    } else {
+      for (const r of base) {
+        for (const rawIt of (r.items || [])) {
+          const res = resolveReceiptItem(rawIt, pMap, cMap);
+          if (af.searchField === "item") addVal(res.resolvedItemName || res.resolvedTitle);
+          else if (af.searchField === "brand") addVal(res.resolvedBrand);
+          else if (af.searchField === "category") {
+            if (!res.categoryIsNone) addVal(res.resolvedCategoryName);
+          }
+        }
+      }
+    }
+    return [...seen.values()].sort((a, b) => a.localeCompare(b, "it", { sensitivity: "base" }));
+  };
+
+  let activeSuggestIdx = -1;
+  const hideSuggestions = () => {
+    activeSuggestIdx = -1;
+    if (suggestEl) {
+      suggestEl.hidden = true;
+      suggestEl.innerHTML = "";
+    }
+  };
+
+  const renderSuggestions = () => {
+    if (!suggestEl || !searchInp) return;
+    const raw = (searchInp.value || "").trim();
+    const qNorm = searchNorm(raw);
+    if (!qNorm || document.activeElement !== searchInp) {
+      hideSuggestions();
+      return;
+    }
+    const candidates = getAutocompleteCandidates();
+    const matches = filterBySearch(candidates, raw, (x) => x)
+      .filter((x) => searchNorm(x) !== qNorm)
+      .slice(0, 6);
+    if (!matches.length) {
+      hideSuggestions();
+      return;
+    }
+    activeSuggestIdx = -1;
+    suggestEl.innerHTML = matches.map((val, idx) => {
+      const lowerVal = val.toLocaleLowerCase("it");
+      const lowerRaw = raw.toLocaleLowerCase("it");
+      const pos = lowerVal.indexOf(lowerRaw);
+      let labelHtml = esc(val);
+      if (pos >= 0) {
+        labelHtml = `${esc(val.slice(0, pos))}<strong>${esc(val.slice(pos, pos + raw.length))}</strong>${esc(val.slice(pos + raw.length))}`;
+      }
+      return `<button type="button" class="arch-suggest-item" role="option" data-suggest-idx="${idx}" data-suggest-val="${esc(val)}">${labelHtml}</button>`;
+    }).join("");
+    suggestEl.hidden = false;
+  };
+
+  const applySuggestion = (val) => {
+    const finalVal = (isUpperScope() ? val.toLocaleUpperCase("it") : val).slice(0, 25);
+    searchInp.value = finalVal;
+    af.searchQuery = finalVal;
+    const clr = searchInp.parentElement?.querySelector(".search-clear");
+    if (clr) clr.hidden = !finalVal;
+    hideSuggestions();
+    paint();
+    searchInp.blur();
+    releaseModalKeyboard();
+  };
 
   const filterReceipts = () => {
     const q = searchNorm(af.searchQuery || "");
-    return receipts.filter((r) => {
-      if (af.storeFilter !== "all" && receiptStoreKey(r) !== af.storeFilter) return false;
-      if (!matchesDate(r)) return false;
+    return getBaseReceipts().filter((r) => {
       if (!q) return true;
-      if (af.searchField === "receipt") {
-        const hay = searchNorm(`${r.note || ""} ${r.sourceListName || ""}`);
-        return hay.includes(q);
-      }
-      return (r.items || []).some((rawIt) => {
-        const res = resolveReceiptItem(rawIt, pMap, cMap);
-        if (af.searchField === "item") return searchNorm(res.resolvedTitle).includes(q);
-        if (af.searchField === "brand") return searchNorm(res.resolvedBrand).includes(q);
-        if (af.searchField === "category") return searchNorm(res.resolvedCategoryName).includes(q);
-        return false;
-      });
+      const hay = searchNorm(`${r.note || ""} ${r.sourceListName || ""}`);
+      return hay.includes(q);
     });
   };
 
+  const filterArchivedItems = () => {
+    const q = searchNorm(af.searchQuery || "");
+    const base = getBaseReceipts();
+    const matched = [];
+    for (const r of base) {
+      const rs = resolveReceiptStore(r, sMap);
+      for (const rawIt of (r.items || [])) {
+        const res = resolveReceiptItem(rawIt, pMap, cMap);
+        let hit = false;
+        if (af.searchField === "item") hit = searchNorm(res.resolvedTitle).includes(q);
+        else if (af.searchField === "brand") hit = searchNorm(res.resolvedBrand).includes(q);
+        else if (af.searchField === "category") hit = searchNorm(res.resolvedCategoryName).includes(q);
+        if (hit) matched.push({ receipt: r, rs, item: res });
+      }
+    }
+    return matched;
+  };
+
   const paint = () => {
-    const hasFilter = af.storeFilter !== "all" || isDateActive() || !!(af.searchQuery || "").trim();
+    const hasQuery = !!(af.searchQuery || "").trim();
+    const hasFilter = af.storeFilter !== "all" || isDateActive() || hasQuery;
     if (resetBtn) {
       resetBtn.disabled = !hasFilter;
       resetBtn.classList.toggle("dim", !hasFilter);
     }
+
+    const showItemMode = hasQuery && af.searchField !== "receipt";
+
+    if (showItemMode) {
+      const matchedItems = filterArchivedItems();
+      let totalMinor = 0;
+      let totalSavings = 0;
+      for (const { item: it } of matchedItems) {
+        const lineTotal = Number.isFinite(it.lineTotalMinor) ? it.lineTotalMinor : 0;
+        totalMinor += lineTotal;
+        if (!it.priceMissing && it.listUnitPriceMinor !== null && it.listUnitPriceMinor !== undefined && it.effectiveUnitPriceMinor !== null && it.effectiveUnitPriceMinor !== undefined) {
+          const listLine = Number.isFinite(it.listLineTotalMinor) ? it.listLineTotalMinor : Math.round(it.listUnitPriceMinor * (Number(it.quantity) || 0));
+          if (listLine > lineTotal) totalSavings += (listLine - lineTotal);
+        }
+      }
+
+      summaryEl.innerHTML = `
+        <div class="archive-box-head-left">
+          <span class="archive-box-title">Articoli</span>
+          <span class="count-pill-circle tnum">${matchedItems.length}</span>
+        </div>
+        <div class="archive-box-totals tnum">
+          <strong class="archive-box-subtotal">${money(totalMinor)}</strong>
+          ${totalSavings > 0 ? `<span class="archive-box-savings savings-green">-${money(totalSavings)}</span>` : ""}
+        </div>
+      `;
+
+      if (!matchedItems.length) {
+        listEl.innerHTML = `<div class="empty">Nessun articolo corrisponde ai filtri applicati.</div>`;
+        return;
+      }
+
+      listEl.innerHTML = matchedItems.map(({ receipt: r, rs, item: it }) => {
+        const du = receiptItemDisplayUnit(it);
+        const qtyStr = `${fmtQtyUnit(it.quantity, it.unitSnapshot || "pz")} ${du}`;
+        const hasEff = !it.priceMissing && it.effectiveUnitPriceMinor !== null && it.effectiveUnitPriceMinor !== undefined;
+        let unitPriceHtml = "";
+        if (!hasEff) {
+          unitPriceHtml = `<span class="is-nd-txt">N/D \u20AC/${esc(du)}</span>`;
+        } else if (it.effectiveUnitPriceMinor === 0) {
+          unitPriceHtml = '<span class="promo-price-badge">Gratis</span>';
+        } else if (it.isPromo) {
+          unitPriceHtml = `<span class="promo-price-badge tnum">${esc(moneyPerUnit(it.effectiveUnitPriceMinor, du))}</span>`;
+        } else {
+          unitPriceHtml = `<span class="tnum">${esc(moneyPerUnit(it.effectiveUnitPriceMinor, du))}</span>`;
+        }
+        const totalHtml = !hasEff
+          ? '<span class="is-nd-txt">N/D</span>'
+          : `<span class="tnum${it.isPromo ? " is-promo-txt" : ""}">${money(it.lineTotalMinor)}</span>`;
+        const recName = (r.note || r.sourceListName || "Spesa").trim();
+        const recDate = fmtIsoDate(receiptIsoDate(r), r.archivedAt);
+        const storeTag = rs.isNone ? '<span class="it">Senza negozio</span>' : storeChipHtml(rs, { defaultBold: true });
+
+        return `
+          <div class="list-row prod-card-row rec-prod-card-row arch-item-card-row">
+            <button type="button" class="row-button prod-card-btn" data-receipt-open="${r.id}">
+              <div class="prod-card-body-row prod-card-head-row">
+                <div class="row-main-line prod-row-title-1line">${it.resolvedTitleHtml}</div>
+                <div class="shop-row-qty tnum">${esc(qtyStr)}</div>
+              </div>
+              <div class="prod-card-body-row">
+                <div class="prod-row-brand brand-bold-blue">${it.resolvedBrand ? esc(it.resolvedBrand) : "&nbsp;"}</div>
+                <div class="shop-row-unitprice">${unitPriceHtml}</div>
+              </div>
+              <div class="prod-card-body-row">
+                <div class="prod-row-cat${it.categoryIsNone ? " it" : ""}">${it.categoryIsNone ? "Senza reparto" : esc(it.resolvedCategoryName)}</div>
+                <div class="shop-row-total">${totalHtml}</div>
+              </div>
+              <div class="arch-item-ref-row">
+                <span class="arch-item-ref-left">
+                  <span class="arch-item-ref-name">${esc(recName)}</span>
+                  <span class="meta-sep">\u00B7</span>
+                  <span class="arch-item-ref-store">${storeTag}</span>
+                </span>
+                <span class="arch-item-ref-date tnum">${recDate}</span>
+              </div>
+            </button>
+          </div>
+        `;
+      }).join("");
+
+      listEl.querySelectorAll("[data-receipt-open]").forEach((btn) => {
+        btn.addEventListener("click", () => openReceiptDetailWindow(btn.dataset.receiptOpen));
+      });
+      fitSingleLineTitles(listEl);
+      return;
+    }
+
     const filtered = filterReceipts();
     let totalMinor = 0;
     let totalSavings = 0;
@@ -884,12 +1087,12 @@ export async function renderArchive() {
 
     summaryEl.innerHTML = `
       <div class="archive-box-head-left">
-        <span class="archive-box-title">Archivio Spese</span>
+        <span class="archive-box-title">Scontrini</span>
         <span class="count-pill-circle tnum">${filtered.length}</span>
       </div>
       <div class="archive-box-totals tnum">
-        ${totalSavings > 0 ? `<span class="savings-green">-${money(totalSavings)}</span>` : ""}
         <strong class="archive-box-subtotal">${money(totalMinor)}</strong>
+        ${totalSavings > 0 ? `<span class="archive-box-savings savings-green">-${money(totalSavings)}</span>` : ""}
       </div>
     `;
 
@@ -903,12 +1106,9 @@ export async function renderArchive() {
       const tot = computeReceiptTotals(r);
       const titleText = (r.note || r.sourceListName || "Spesa").trim();
       const dateStr = fmtIsoDate(receiptIsoDate(r), r.archivedAt);
-      const metaParts = [
-        `<span class="tnum">${dateStr}</span>`,
-        `<span class="tnum">${tot.itemsCount} ${tot.itemsCount === 1 ? "articolo" : "articoli"}</span>`
-      ];
+      const leftMetaParts = [`<span class="tnum">${dateStr}</span>`];
       if (tot.missingPricesCount > 0) {
-        metaParts.push(`<span class="is-nd-txt tnum">${tot.missingPricesCount} N/D</span>`);
+        leftMetaParts.push(`<span class="is-nd-txt tnum">${tot.missingPricesCount} N/D</span>`);
       }
       return swipeWrap(`
         <div class="list-row receipt-card-row" data-receipt-del="${r.id}">
@@ -921,7 +1121,10 @@ export async function renderArchive() {
               <div class="receipt-card-title">${esc(titleText)}</div>
               ${tot.totalSavingsMinor > 0 ? `<span class="receipt-card-savings savings-green tnum">-${money(tot.totalSavingsMinor)}</span>` : ""}
             </div>
-            <div class="row-meta-line">${metaParts.join(' <span class="meta-sep">\u00B7</span> ')}</div>
+            <div class="receipt-card-bot row-meta-line">
+              <span class="receipt-card-meta-left">${leftMetaParts.join(' <span class="meta-sep">\u00B7</span> ')}</span>
+              <span class="receipt-card-items-count tnum">${tot.itemsCount} ${tot.itemsCount === 1 ? "articolo" : "articoli"}</span>
+            </div>
           </button>
         </div>
       `, "swipe-compact");
@@ -956,11 +1159,23 @@ export async function renderArchive() {
     onSelect: (val) => {
       af.storeFilter = val || "all";
       updateSingleFilterUI("archStoreFilter", { allLabel: "Tutti i negozi", options: storeFilterOptions, selectedValue: af.storeFilter });
+      hideSuggestions();
       paint();
     }
   });
 
   $("#archDateBtn")?.addEventListener("click", () => openDateFilterSheet(receipts, df, () => renderArchive()));
+
+  const syncSearchInputCase = () => {
+    const up = isUpperScope();
+    searchInp.classList.toggle("force-upper", up);
+    searchInp.setAttribute("autocapitalize", up ? "characters" : "sentences");
+    if (up && searchInp.value) {
+      const upper = searchInp.value.toLocaleUpperCase("it");
+      if (searchInp.value !== upper) searchInp.value = upper;
+      af.searchQuery = upper.slice(0, 25);
+    }
+  };
 
   host.querySelectorAll("[data-arch-scope]").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -971,12 +1186,95 @@ export async function renderArchive() {
         b.setAttribute("aria-selected", isAct ? "true" : "false");
       });
       searchInp.placeholder = `Cerca per ${SCOPE_LABELS[af.searchField].toLowerCase()}\u2026`;
+      syncSearchInputCase();
+      hideSuggestions();
       paint();
     });
   });
 
-  attachSearchClear(searchInp, () => { af.searchQuery = ""; paint(); });
-  searchInp.addEventListener("input", () => { af.searchQuery = searchInp.value.slice(0, 25); paint(); });
+  attachSearchClear(searchInp, () => { af.searchQuery = ""; hideSuggestions(); paint(); });
+
+  let searchComposing = false;
+  searchInp.addEventListener("compositionstart", () => { searchComposing = true; });
+  searchInp.addEventListener("compositionend", () => {
+    searchComposing = false;
+    if (isUpperScope()) {
+      const start = searchInp.selectionStart, end = searchInp.selectionEnd;
+      const upper = searchInp.value.toLocaleUpperCase("it");
+      if (searchInp.value !== upper) {
+        searchInp.value = upper;
+        try { if (start !== null && end !== null) searchInp.setSelectionRange(start, end); } catch (_) {}
+      }
+    }
+    af.searchQuery = searchInp.value.slice(0, 25);
+    renderSuggestions();
+    paint();
+  });
+
+  searchInp.addEventListener("input", () => {
+    if (!searchComposing && isUpperScope()) {
+      const start = searchInp.selectionStart, end = searchInp.selectionEnd;
+      const upper = searchInp.value.toLocaleUpperCase("it");
+      if (searchInp.value !== upper) {
+        searchInp.value = upper;
+        try { if (start !== null && end !== null) searchInp.setSelectionRange(start, end); } catch (_) {}
+      }
+    }
+    af.searchQuery = searchInp.value.slice(0, 25);
+    renderSuggestions();
+    paint();
+  });
+
+  searchInp.addEventListener("focus", () => {
+    if ((searchInp.value || "").trim()) renderSuggestions();
+  });
+
+  searchInp.addEventListener("blur", () => {
+    setTimeout(() => {
+      if (document.activeElement !== searchInp) hideSuggestions();
+    }, 150);
+  });
+
+  searchInp.addEventListener("keydown", (e) => {
+    if (!suggestEl || suggestEl.hidden) {
+      if (e.key === "Enter" || e.keyCode === 13) {
+        e.preventDefault();
+        searchInp.blur();
+        releaseModalKeyboard();
+      }
+      return;
+    }
+    const items = [...suggestEl.querySelectorAll(".arch-suggest-item")];
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      activeSuggestIdx = (activeSuggestIdx + 1) % items.length;
+      items.forEach((el, i) => el.classList.toggle("is-active", i === activeSuggestIdx));
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      activeSuggestIdx = (activeSuggestIdx - 1 + items.length) % items.length;
+      items.forEach((el, i) => el.classList.toggle("is-active", i === activeSuggestIdx));
+    } else if (e.key === "Enter" || e.keyCode === 13) {
+      e.preventDefault();
+      if (activeSuggestIdx >= 0 && items[activeSuggestIdx]) {
+        applySuggestion(items[activeSuggestIdx].dataset.suggestVal);
+      } else {
+        hideSuggestions();
+        searchInp.blur();
+        releaseModalKeyboard();
+      }
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      hideSuggestions();
+    }
+  });
+
+  suggestEl?.addEventListener("pointerdown", (e) => {
+    const item = e.target.closest(".arch-suggest-item");
+    if (!item) return;
+    e.preventDefault();
+    e.stopPropagation();
+    applySuggestion(item.dataset.suggestVal);
+  });
 
   resetBtn?.addEventListener("click", () => {
     af.storeFilter = "all";
@@ -991,6 +1289,7 @@ export async function renderArchive() {
       const clearBtn = searchInp.parentElement?.querySelector(".search-clear");
       if (clearBtn) clearBtn.hidden = true;
     }
+    hideSuggestions();
     updateSingleFilterUI("archStoreFilter", { allLabel: "Tutti i negozi", options: storeFilterOptions, selectedValue: "all" });
     const dateBtn = $("#archDateBtn");
     if (dateBtn) {
@@ -1129,7 +1428,11 @@ export async function renderReceiptDetail(receiptId) {
   const adjustments = Array.isArray(receipt.adjustments) ? receipt.adjustments : [];
   let adjType = state.detailReceiptState?.adjType === "deduct" ? "deduct" : "add";
   let adjOpen = Boolean(state.detailReceiptState?.adjOpen);
-  const adjNetMinor = tot.additionsMinor - tot.deductionsMinor;
+  const savingsMinor = Math.max(0, tot.totalSavingsMinor);
+  const savingsPct = tot.listTotalMinor > 0 && savingsMinor > 0
+    ? Math.round((savingsMinor / tot.listTotalMinor) * 1000) / 10
+    : 0;
+  const savingsPctStr = savingsPct.toLocaleString("it-IT", { maximumFractionDigits: 1 });
 
   $("#appMain").innerHTML = `
     <div class="subpage-layout">
@@ -1145,20 +1448,20 @@ export async function renderReceiptDetail(receiptId) {
         <div class="home-month-kpis">
           <div class="kpi-mini">
             <span class="kpi-mini-lbl">Totale cassa</span>
-            <strong class="kpi-mini-val tnum">${money(tot.finalTotalMinor)}</strong>
+            <strong class="kpi-mini-val tnum kpi-val-fit">${money(tot.finalTotalMinor)}</strong>
           </div>
           <div class="kpi-mini">
             <span class="kpi-mini-lbl">Articoli (${tot.itemsCount})</span>
-            <strong class="kpi-mini-val tnum">${money(tot.itemsSubtotalMinor)}</strong>
+            <strong class="kpi-mini-val tnum kpi-val-fit">${money(tot.itemsSubtotalMinor)}</strong>
           </div>
           <div class="kpi-mini">
             <span class="kpi-mini-lbl">Risparmio</span>
-            <strong class="kpi-mini-val savings-green tnum">${money(Math.max(0, tot.totalSavingsMinor))}</strong>
+            <strong class="kpi-mini-val savings-green tnum kpi-val-fit">${money(savingsMinor)} (${savingsPctStr}%)</strong>
           </div>
         </div>
         ${(tot.additionsMinor > 0 || tot.deductionsMinor > 0) ? `
           <div class="receipt-adj-summary muted small tnum">
-            ${tot.additionsMinor > 0 ? `<span>Aggiunte: +${money(tot.additionsMinor)}</span>` : ""}
+            ${tot.additionsMinor > 0 ? `<span class="adj-amt-add">Aggiunte: +${money(tot.additionsMinor)}</span>` : ""}
             ${tot.additionsMinor > 0 && tot.deductionsMinor > 0 ? '<span class="meta-sep">\u00B7</span>' : ""}
             ${tot.deductionsMinor > 0 ? `<span class="savings-green">Detrazioni: \u2212${money(tot.deductionsMinor)}</span>` : ""}
           </div>
@@ -1166,19 +1469,18 @@ export async function renderReceiptDetail(receiptId) {
       </section>
 
       <section class="card form-card blue-card receipt-section-card${adjOpen ? "" : " is-collapsed"}" id="recAdjSection">
-        <div class="receipt-band-head">
+        <div class="receipt-band-head receipt-adj-band-head" id="recAdjHead" role="button" tabindex="0" aria-expanded="${adjOpen ? "true" : "false"}">
           <div class="receipt-band-left">
-            <h2 class="section-title">Aggiunte e detrazioni cassa</h2>
+            <h2 class="section-title">Aggiunte e detrazioni</h2>
             <span class="count-pill-circle tnum">${adjustments.length}</span>
           </div>
           <div class="receipt-band-right">
-            ${adjustments.length ? `<span class="adj-net-pill tnum ${adjNetMinor > 0 ? "is-add" : (adjNetMinor < 0 ? "is-deduct" : "")}">${adjNetMinor > 0 ? "+" : (adjNetMinor < 0 ? "\u2212" : "")}${money(Math.abs(adjNetMinor))}</span>` : ""}
-            <input type="checkbox" class="toggle-switch" id="recAdjToggle" aria-label="Espandi o comprimi aggiunte e detrazioni"${adjOpen ? " checked" : ""}>
+            <button type="button" class="receipt-collapse-btn${adjOpen ? " is-open" : ""}" id="recAdjToggle" aria-expanded="${adjOpen ? "true" : "false"}" aria-label="${adjOpen ? "Comprimi" : "Espandi"} aggiunte e detrazioni" title="${adjOpen ? "Comprimi" : "Espandi"}">${ICONS.chevronDown}</button>
           </div>
         </div>
 
         <div id="recAdjBody" class="receipt-band-body${adjOpen ? "" : " hidden"}">
-          <div class="seg-control compact-seg" id="adjTypeSeg" style="margin-bottom:10px">
+          <div class="seg-control compact-seg adj-type-seg" id="adjTypeSeg" style="margin-bottom:10px">
             <button type="button" class="seg-btn${adjType === "add" ? " active" : ""}" data-adj-type="add">+ Aggiunta</button>
             <button type="button" class="seg-btn${adjType === "deduct" ? " active" : ""}" data-adj-type="deduct">\u2212 Detrazione</button>
           </div>
@@ -1285,15 +1587,32 @@ export async function renderReceiptDetail(receiptId) {
     }
   });
 
-  // Switch espandi/comprimi aggiunte e detrazioni
+  // Pulsante espandi/comprimi aggiunte e detrazioni
   const adjSection = $("#recAdjSection");
+  const adjHead = $("#recAdjHead");
   const adjToggle = $("#recAdjToggle");
   const adjBody = $("#recAdjBody");
-  adjToggle?.addEventListener("change", () => {
-    adjOpen = !!adjToggle.checked;
+  const toggleAdjOpen = () => {
+    adjOpen = !adjOpen;
     adjBody?.classList.toggle("hidden", !adjOpen);
     adjSection?.classList.toggle("is-collapsed", !adjOpen);
+    adjToggle?.classList.toggle("is-open", adjOpen);
+    adjToggle?.setAttribute("aria-expanded", String(adjOpen));
+    adjToggle?.setAttribute("aria-label", `${adjOpen ? "Comprimi" : "Espandi"} aggiunte e detrazioni`);
+    adjToggle?.setAttribute("title", adjOpen ? "Comprimi" : "Espandi");
+    adjHead?.setAttribute("aria-expanded", String(adjOpen));
     state.detailReceiptState = { ...state.detailReceiptState, adjOpen };
+  };
+  adjToggle?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    toggleAdjOpen();
+  });
+  adjHead?.addEventListener("click", toggleAdjOpen);
+  adjHead?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      toggleAdjOpen();
+    }
   });
 
   // Menu a tendina voci (non modificabile manualmente) + importo + Aggiungi/Detrai
@@ -1612,8 +1931,7 @@ export async function renderArchiveWizard() {
       <section class="card form-card blue-card">
         <label class="switch-row" style="padding:0">
           <div>
-            <strong>Rimuovi dalla lista corrente gli articoli archiviati</strong>
-            <div class="muted small">Pulisce la lista attiva dopo il salvataggio dello scontrino</div>
+            <strong>Rimuovi dalla lista corrente<br>gli articoli archiviati</strong>
           </div>
           <input type="checkbox" class="toggle-switch" id="wizRemoveArchived">
         </label>
@@ -1635,9 +1953,60 @@ export async function renderArchiveWizard() {
 
   if (dateTextInp) {
     dateTextInp.dataset.undoInitial = fmtIsoDate(todayIso);
-    dateTextInp.addEventListener("input", () => {
-      dateTextInp.classList.remove("invalid");
+    selectAllOnFocus(dateTextInp);
+    dateTextInp.addEventListener("click", () => {
+      if (dateTextInp.value.length && dateTextInp.selectionStart === dateTextInp.selectionEnd) {
+        try { dateTextInp.select(); } catch (_) {}
+        try { dateTextInp.setSelectionRange(0, dateTextInp.value.length); } catch (_) {}
+      }
     });
+
+    let lastDateDelete = false;
+    dateTextInp.addEventListener("beforeinput", (e) => {
+      lastDateDelete = (e.inputType || "").startsWith("delete");
+    });
+
+    const formatDateMask = (raw, isDel) => {
+      const digits = String(raw || "").replace(/\D/g, "").slice(0, 8);
+      if (digits.length < 2) return digits;
+      if (digits.length === 2) return isDel ? digits : `${digits}/`;
+      if (digits.length < 4) return `${digits.slice(0, 2)}/${digits.slice(2)}`;
+      if (digits.length === 4) return isDel ? `${digits.slice(0, 2)}/${digits.slice(2)}` : `${digits.slice(0, 2)}/${digits.slice(2)}/`;
+      return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
+    };
+
+    const caretPosForDigitCount = (formatted, digitCount) => {
+      if (digitCount <= 0) return 0;
+      let seen = 0;
+      for (let i = 0; i < formatted.length; i++) {
+        if (/\d/.test(formatted[i])) {
+          seen++;
+          if (seen === digitCount) {
+            return formatted[i + 1] === "/" ? i + 2 : i + 1;
+          }
+        }
+      }
+      return formatted.length;
+    };
+
+    dateTextInp.addEventListener("input", () => {
+      const raw = dateTextInp.value;
+      const selStart = dateTextInp.selectionStart ?? raw.length;
+      const digitsBeforeCaret = raw.slice(0, selStart).replace(/\D/g, "").length;
+      const formatted = formatDateMask(raw, lastDateDelete);
+      if (dateTextInp.value !== formatted) {
+        dateTextInp.value = formatted;
+        const nextPos = lastDateDelete
+          ? Math.min(formatted.length, selStart)
+          : caretPosForDigitCount(formatted, digitsBeforeCaret);
+        try { dateTextInp.setSelectionRange(nextPos, nextPos); } catch (_) {}
+      }
+      lastDateDelete = false;
+      dateTextInp.classList.remove("invalid");
+      const iso = parseItDateToIso(dateTextInp.value);
+      if (iso && datePicker) datePicker.value = iso;
+    });
+
     const syncDateTextCommit = (updateBaseline = false) => {
       const iso = parseItDateToIso(dateTextInp.value);
       if (iso) {

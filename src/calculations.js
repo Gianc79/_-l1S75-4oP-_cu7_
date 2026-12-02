@@ -80,7 +80,7 @@ export function fitStoreChipLabels(root = document) {
 
 export function fitSingleLineTitles(root = document) {
   if (!root) return;
-  const targets = [...root.querySelectorAll(".prod-row-title-1line, .list-page-title")];
+  const targets = [...root.querySelectorAll(".prod-row-title-1line, .list-page-title, .kpi-val-fit")];
   if (!targets.length) return;
   // Pass 1: reset only modified font sizes
   for (const el of targets) {
@@ -94,8 +94,9 @@ export function fitSingleLineTitles(root = document) {
     const sw = el.scrollWidth;
     if (sw > cw) {
       const isListTitle = el.classList.contains("list-page-title");
-      const minSize = isListTitle ? 11 : 6;
-      const baseFs = parseFloat(getComputedStyle(el).fontSize) || (isListTitle ? 18 : 14);
+      const isKpiFit = el.classList.contains("kpi-val-fit");
+      const minSize = isListTitle ? 11 : (isKpiFit ? 9.5 : 6);
+      const baseFs = parseFloat(getComputedStyle(el).fontSize) || (isListTitle ? 16.5 : (isKpiFit ? 15.5 : 14));
       const est = Math.max(minSize, Math.min(baseFs, Math.floor((baseFs * (cw / sw) * 0.99) * 4) / 4));
       overflowItems.push({ el, fs: est, minSize });
     }

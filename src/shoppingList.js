@@ -892,7 +892,7 @@ async function openUnifiedItemSheet({ mode, product, categoryName = "", item, st
 
   const quickToolsHtml = !isAdd ? `
     <div class="aisle-quick-tools">
-      <button type="button" class="btn btn-secondary btn-small" id="aisleEditProductBtn">${ICONS.pencil}<span>Anagrafica</span></button>
+      <button type="button" class="btn btn-secondary btn-small" id="aisleEditProductBtn">${ICONS.pencil}<span>Modifica</span></button>
       <button type="button" class="btn btn-secondary btn-small" id="aisleReplaceBtn">${ICONS.replace}<span>Sostituisci</span></button>
     </div>
   ` : "";

@@ -19,14 +19,14 @@ export async function renderProducts() {
 }
 
 export async function renderProductsSection(host, preloaded = null, isStillActive = () => true) {
-  const [products, cats, storesList, assoc, prices, stg, listItems] = await Promise.all([
+  const [products, cats, storesList, assoc, prices, stg, archivedReceipts] = await Promise.all([
     preloaded ? Promise.resolve(preloaded.products) : allProductsSorted(),
     preloaded ? Promise.resolve(preloaded.cats) : allCategoriesSorted(),
     preloaded ? Promise.resolve(preloaded.storesList) : allStoresSorted(),
     getAll("productStores"),
     getAll("productPrices"),
     settings(),
-    activeItems()
+    getAll("archivedReceipts")
   ]);
 
   if (!isStillActive() || !host.isConnected) return;
@@ -39,11 +39,30 @@ export async function renderProductsSection(host, preloaded = null, isStillActiv
     if (!set) { set = new Set(); storeSetByProduct.set(a.productId, set); }
     set.add(a.storeId);
   }
-  const listItemsByProduct = new Map();
-  for (const it of listItems) {
-    let arr = listItemsByProduct.get(it.productId);
-    if (!arr) { arr = []; listItemsByProduct.set(it.productId, arr); }
-    arr.push(it);
+
+  // Mappa prezzo scontato dalla spesa archiviata più recente per coppia (prodotto, negozio)
+  const sortedReceipts = [...archivedReceipts].sort((a, b) => {
+    const da = String(a.purchaseDate || (a.archivedAt || "").slice(0, 10));
+    const db = String(b.purchaseDate || (b.archivedAt || "").slice(0, 10));
+    if (da !== db) return db.localeCompare(da);
+    return String(b.archivedAt || "").localeCompare(String(a.archivedAt || ""));
+  });
+  const latestPromoByStoreProduct = new Map();
+  for (const r of sortedReceipts) {
+    if (!r.storeId) continue;
+    for (const it of (r.items || [])) {
+      if (!it.productId) continue;
+      const key = `${it.productId}|${r.storeId}`;
+      if (latestPromoByStoreProduct.has(key)) continue;
+      const hasPromo = Boolean(
+        it.isPromo &&
+        !it.priceMissing &&
+        it.effectiveUnitPriceMinor !== null &&
+        it.effectiveUnitPriceMinor !== undefined &&
+        Number.isFinite(Number(it.effectiveUnitPriceMinor))
+      );
+      latestPromoByStoreProduct.set(key, hasPromo ? Number(it.effectiveUnitPriceMinor) : null);
+    }
   }
 
   if (state.productsView.store !== "all" && state.productsView.store !== "__none__" && !storesList.some((s) => s.id === state.productsView.store)) {
@@ -131,21 +150,8 @@ export async function renderProductsSection(host, preloaded = null, isStillActiv
     const pr = effectiveStoreId ? priceLookup.get(`${p.id}|${effectiveStoreId}`) : null;
     const listPriceText = pr ? moneyPerUnit(pr.amountMinor, p) : "N/D";
 
-    const prodItems = listItemsByProduct.get(p.id) || [];
-    let promoUnitMinor = null;
-    if (prodItems.length) {
-      const matchingItems = effectiveStoreId
-        ? prodItems.filter((it) => it.storeId === effectiveStoreId)
-        : prodItems;
-      const checkItems = matchingItems.length ? matchingItems : prodItems;
-      for (const it of checkItems) {
-        const pricing = computeListItemPricing(it, priceLookup);
-        if (pricing.isPromo && pricing.effectiveUnitPriceMinor !== null) {
-          promoUnitMinor = pricing.effectiveUnitPriceMinor;
-          break;
-        }
-      }
-    }
+    const rawPromo = effectiveStoreId ? latestPromoByStoreProduct.get(`${p.id}|${effectiveStoreId}`) : null;
+    const promoUnitMinor = rawPromo !== undefined && rawPromo !== null ? rawPromo : null;
 
     return swipeWrap(`
       <div class="list-row prod-card-row" data-prod-delete="${p.id}">
@@ -160,7 +166,7 @@ export async function renderProductsSection(host, preloaded = null, isStillActiv
           <div class="prod-card-body-row">
             <div class="prod-row-cat">${cat ? esc(cat.name) : '<span class="it">Senza reparto</span>'}</div>
             <div class="prod-right-price-wrap">
-              ${promoUnitMinor !== null ? `<span class="promo-price-badge tnum">${esc(moneyPerUnit(promoUnitMinor, p))}</span>` : ""}
+              ${promoUnitMinor !== null ? `<span class="promo-price-badge tnum">${promoUnitMinor === 0 ? "Gratis" : esc(moneyPerUnit(promoUnitMinor, p))}</span>` : ""}
               <span class="prod-right-price tnum${pr ? "" : " is-nd"}${promoUnitMinor !== null ? " is-struck" : ""}">${esc(listPriceText)}</span>
             </div>
           </div>

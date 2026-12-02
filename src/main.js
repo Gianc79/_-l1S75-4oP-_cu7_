@@ -201,32 +201,79 @@ export async function init() {
     }
   });
 
-  // Pulsante Torna in cima (reattivo istantaneamente anche durante scroll inerziale)
+  // Pulsante Torna in cima (reattivo al primo tocco ma con risalita fluida e graduale)
   {
     const topBtn = $("#productsTopBtn");
     let lastTopTap = 0;
-    const scrollToTopNow = () => {
+    let scrollTopAnimId = 0;
+    let cancelAnimListeners = null;
+    const stopScrollTopAnim = () => {
+      if (scrollTopAnimId) {
+        cancelAnimationFrame(scrollTopAnimId);
+        scrollTopAnimId = 0;
+      }
+      if (cancelAnimListeners) {
+        cancelAnimListeners();
+        cancelAnimListeners = null;
+      }
+    };
+    const scrollToTopSmooth = () => {
+      stopScrollTopAnim();
       const modalEl = $("#modalRoot .modal-backdrop:not(.modal-closing) .modal");
       const target = modalEl ? (modalEl.querySelector(".modal-scroll-body") || modalEl) : null;
-      if (target) {
+      const isWindow = !target;
+      const getY = () => isWindow
+        ? (window.scrollY || document.documentElement.scrollTop || document.body.scrollTop || 0)
+        : target.scrollTop;
+      const setY = (y) => {
+        if (isWindow) window.scrollTo(0, y);
+        else target.scrollTop = y;
+      };
+      const startY = getY();
+      if (startY <= 0) return;
+
+      // Interrompe eventuale scroll inerziale alla posizione corrente senza saltare di colpo in cima
+      if (!isWindow) {
         const prevOverflow = target.style.overflowY;
         target.style.overflowY = "hidden";
-        target.scrollTop = 0;
-        requestAnimationFrame(() => {
-          target.style.overflowY = prevOverflow;
-          target.scrollTop = 0;
-          target.scrollTo({ top: 0, behavior: "auto" });
-        });
+        target.scrollTop = startY;
+        void target.offsetHeight;
+        target.style.overflowY = prevOverflow;
       } else {
-        window.scrollTo({ top: 0, behavior: "auto" });
-        document.documentElement.scrollTop = 0;
-        document.body.scrollTop = 0;
-        requestAnimationFrame(() => {
-          window.scrollTo({ top: 0, behavior: "auto" });
-          document.documentElement.scrollTop = 0;
-          document.body.scrollTop = 0;
-        });
+        window.scrollTo({ top: startY, behavior: "auto" });
       }
+
+      const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+      if (reducedMotion) {
+        setY(0);
+        return;
+      }
+
+      const duration = Math.min(650, Math.max(280, Math.round(startY * 0.36)));
+      const startTime = performance.now();
+      const onUserInteract = () => stopScrollTopAnim();
+      window.addEventListener("wheel", onUserInteract, { passive: true, once: true });
+      const touchBindTimer = setTimeout(() => {
+        if (scrollTopAnimId) window.addEventListener("touchstart", onUserInteract, { passive: true, once: true });
+      }, 80);
+      cancelAnimListeners = () => {
+        clearTimeout(touchBindTimer);
+        window.removeEventListener("wheel", onUserInteract);
+        window.removeEventListener("touchstart", onUserInteract);
+      };
+
+      const step = (nowTs) => {
+        const progress = Math.min(1, (nowTs - startTime) / duration);
+        const eased = 1 - Math.pow(1 - progress, 3);
+        setY(Math.round(startY * (1 - eased)));
+        if (progress < 1) {
+          scrollTopAnimId = requestAnimationFrame(step);
+        } else {
+          setY(0);
+          stopScrollTopAnim();
+        }
+      };
+      scrollTopAnimId = requestAnimationFrame(step);
     };
     const goTopNow = (e) => {
       if (e.type === "pointerdown" && e.pointerType === "mouse" && e.button !== 0) return;
@@ -237,7 +284,7 @@ export async function init() {
       lastTopTap = nowTs;
       clearTimeout(state.topBtnTimer);
       topBtn.classList.remove("visible");
-      scrollToTopNow();
+      scrollToTopSmooth();
     };
     topBtn?.addEventListener("touchstart", goTopNow, { passive: false });
     topBtn?.addEventListener("pointerdown", goTopNow);

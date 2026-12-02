@@ -966,16 +966,13 @@ export function updateScrollTopButton(ev) {
   if (!btn) return;
   const modalEl = $("#modalRoot .modal-backdrop:not(.modal-closing) .modal");
   let eligible;
+  btn.style.bottom = "";
   if (modalEl) {
     const scrollTarget = modalEl.querySelector(".modal-scroll-body") || modalEl;
-    btn.style.zIndex = "45";
-    btn.style.bottom = "calc(88px + env(safe-area-inset-bottom))";
+    btn.style.zIndex = "55";
     eligible = scrollTarget.scrollTop > 260;
   } else {
-    btn.style.zIndex = "18";
-    btn.style.bottom = state.page === "list"
-      ? "calc(206px + env(safe-area-inset-bottom))"
-      : "calc(88px + env(safe-area-inset-bottom))";
+    btn.style.zIndex = "24";
     eligible = window.scrollY > 280;
   }
   clearTimeout(state.topBtnTimer);
