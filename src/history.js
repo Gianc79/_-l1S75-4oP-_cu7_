@@ -1,4 +1,4 @@
-// Storico liste salvate, menu utilità (backup/ripristino/guida/info/esci) e import/export dati (v. 1.94)
+// Storico liste salvate, menu utilità (backup/ripristino/guida/info) e import/export dati (v. 1.95)
 import { Capacitor, registerPlugin } from "@capacitor/core";
 import { Directory, Encoding, Filesystem } from "@capacitor/filesystem";
 import { Share } from "@capacitor/share";
@@ -145,15 +145,16 @@ export async function openSavedListsWindow(mode = "load", opts = {}) {
       <button type="button" class="icon-btn-subtle${lists.length ? "" : " dim"}" id="delAllSavedBtn" ${lists.length ? "" : "disabled"} aria-label="Elimina tutte le liste salvate" title="Elimina tutte">${TRASH_OFFICE}</button>
     </div>
     <div class="list-stack" id="savedListsContainer">${rows}</div>
-    ${!save && lists.length ? `
-      <div class="check-line-wrap" style="margin-top:12px">
-        <label class="check-line check-line-fit">
-          <input type="checkbox" class="cb-3d" id="clearPromosOnLoad">
-          <span>Rimuovi eventuali prezzi scontati salvati</span>
-        </label>
-      </div>
-    ` : ""}
   </div>`;
+
+  const stickyFooterHtml = (!save && lists.length)
+    ? `<div class="saved-load-footer-opt">
+        <label class="check-line check-line-fit saved-load-promo-check">
+          <input type="checkbox" class="cb-3d" id="clearPromosOnLoad">
+          <span>Rimuovi eventuali prezzi SCONTATI</span>
+        </label>
+      </div>`
+    : "";
 
   let selId = null;
 
@@ -198,7 +199,16 @@ export async function openSavedListsWindow(mode = "load", opts = {}) {
         { label: "Chiudi", class: "btn-plain", action: () => closeModal(true) },
         { label: "Carica", class: "btn-primary", id: "savedLoadConfirmBtn", disabled: true, action: doLoad }
       ],
-    { alignTop: true, blueHeader: true, stickyFooter: true, closeButton: true, backdropClose: false, onClose: onCloseMother }
+    {
+      alignTop: true,
+      blueHeader: true,
+      stickyFooter: true,
+      stickyFooterHtml,
+      closeButton: true,
+      backdropClose: false,
+      keepModalOnClose: !!onCloseMother,
+      onClose: onCloseMother
+    }
   );
 
   const root = $("#modalRoot");
@@ -230,38 +240,41 @@ export async function openSavedListsWindow(mode = "load", opts = {}) {
     });
   }
 
-  let activeRenameRow = null;
-  let activeRenameList = null;
+  let activeRenameOverlay = null;
+  let activeRenameId = null;
 
   const cancelInlineRename = () => {
-    if (!activeRenameRow || !activeRenameList) return;
-    const row = activeRenameRow;
-    const item = activeRenameList;
-    activeRenameRow = null;
-    activeRenameList = null;
-    row.classList.remove("is-renaming");
-    row.innerHTML = renderSavedRowInner(item);
-    bindRenameButton(row.querySelector("[data-saved-ren]"));
+    if (activeRenameOverlay) {
+      activeRenameOverlay.remove();
+      activeRenameOverlay = null;
+    }
+    activeRenameId = null;
   };
 
-  const openInlineRename = (row, l) => {
-    if (activeRenameRow === row) return;
+  const openInlineRename = (_row, l) => {
+    if (activeRenameId === l.id) return;
     cancelInlineRename();
-    activeRenameRow = row;
-    activeRenameList = l;
-    row.classList.add("is-renaming");
-    row.innerHTML = `
-      <div class="saved-rename-inline">
-        <input type="text" class="saved-rename-input" maxlength="20" enterkeyhint="done" value="${esc(l.name)}" autocomplete="off" aria-label="Nuovo nome lista">
-        <div class="saved-rename-actions">
-          <button type="button" class="btn btn-plain btn-small" data-ren-cancel>Annulla</button>
-          <button type="button" class="btn btn-primary btn-small" data-ren-save>Salva</button>
+    const modalEl = root.querySelector(".modal");
+    if (!modalEl) return;
+    activeRenameId = l.id;
+
+    const overlay = document.createElement("div");
+    overlay.className = "saved-rename-overlay";
+    overlay.innerHTML = `
+      <div class="saved-rename-box" role="dialog" aria-label="Rinomina lista salvata">
+        <input type="text" class="saved-rename-input" data-no-global-undo="1" maxlength="20" enterkeyhint="done" value="${esc(l.name)}" autocomplete="off" aria-label="Nuovo nome lista">
+        <div class="saved-rename-icons">
+          <button type="button" class="saved-rename-ico-btn is-cancel" data-ren-cancel aria-label="Annulla" title="Annulla">\u00D7</button>
+          <button type="button" class="saved-rename-ico-btn is-confirm" data-ren-save aria-label="Conferma" title="Conferma">${ICONS.check}</button>
         </div>
       </div>
     `;
-    const renInp = row.querySelector(".saved-rename-input");
-    const saveRenBtn = row.querySelector("[data-ren-save]");
-    const cancelRenBtn = row.querySelector("[data-ren-cancel]");
+    modalEl.appendChild(overlay);
+    activeRenameOverlay = overlay;
+
+    const renInp = overlay.querySelector(".saved-rename-input");
+    const saveRenBtn = overlay.querySelector("[data-ren-save]");
+    const cancelRenBtn = overlay.querySelector("[data-ren-cancel]");
     selectAllOnFocus(renInp);
 
     const commitRename = async () => {
@@ -274,18 +287,29 @@ export async function openSavedListsWindow(mode = "load", opts = {}) {
       }
       if (name === l.name) {
         cancelInlineRename();
+        releaseModalKeyboard();
         return;
       }
       const updated = { ...l, name, nameNormalized: norm(name), updatedAt: now() };
+      cancelInlineRename();
+      releaseModalKeyboard();
       await putOne("savedLists", updated);
       await render();
       await openSavedListsWindow(mode, opts);
       showToast("Nome aggiornato");
     };
 
+    overlay.addEventListener("click", (ev) => {
+      if (ev.target === overlay) {
+        ev.stopPropagation();
+        cancelInlineRename();
+        releaseModalKeyboard();
+      }
+    });
     cancelRenBtn?.addEventListener("click", (ev) => {
       ev.stopPropagation();
       cancelInlineRename();
+      releaseModalKeyboard();
     });
     saveRenBtn?.addEventListener("click", (ev) => {
       ev.stopPropagation();
@@ -301,6 +325,7 @@ export async function openSavedListsWindow(mode = "load", opts = {}) {
         ev.preventDefault();
         ev.stopPropagation();
         cancelInlineRename();
+        releaseModalKeyboard();
       }
     });
     setTimeout(() => {
@@ -321,7 +346,7 @@ export async function openSavedListsWindow(mode = "load", opts = {}) {
   };
 
   root.querySelectorAll("[data-saved-row]").forEach((r) => r.addEventListener("click", (e) => {
-    if (r.classList.contains("is-renaming") || e.target.closest("[data-saved-ren], .saved-rename-inline")) return;
+    if (activeRenameOverlay || e.target.closest("[data-saved-ren]")) return;
     const l = lists.find((x) => x.id === r.dataset.savedRow);
     if (!l) return;
     if (selId === l.id) {
@@ -337,7 +362,7 @@ export async function openSavedListsWindow(mode = "load", opts = {}) {
   root.querySelectorAll("[data-saved-ren]").forEach(bindRenameButton);
 
   bindSwipeDelete($("#savedListsContainer"), "[data-saved-row]", async (row) => {
-    if (row.classList.contains("is-renaming")) return false;
+    if (activeRenameOverlay) return false;
     const l = lists.find((x) => x.id === row.dataset.savedRow);
     if (!l) return false;
     const yes = await confirmDialog("Elimina lista", `La lista \u201C${esc(l.name)}\u201D verr\xE0 rimossa definitivamente.`, "Elimina", { overlay: true, cancelFirst: true, blueHeader: true });
@@ -361,8 +386,8 @@ export async function openSavedListsWindow(mode = "load", opts = {}) {
   });
 }
 
-// Menu utilità unico in alto a destra (⋮): Backup, Ripristino, Guida, Info, Esci
-export function openUtilityMenu(onRequestExit) {
+// Menu utilità unico in alto a destra (⋮): Backup, Ripristino, Guida, Info
+export function openUtilityMenu() {
   const body = `<div class="action-sheet-list">
     <button type="button" class="action-sheet-item" id="umExport">
       <span class="action-sheet-ico is-blue">${ICONS.download}</span>
@@ -379,10 +404,6 @@ export function openUtilityMenu(onRequestExit) {
     <button type="button" class="action-sheet-item" id="umInfo">
       <span class="action-sheet-ico is-slate">${ICONS.info}</span>
       <span class="action-sheet-txt"><strong>Informazioni</strong><span class="muted small">Versione ${APP_VERSION} · Archiviazione locale</span></span>
-    </button>
-    <button type="button" class="action-sheet-item is-danger" id="umExit">
-      <span class="action-sheet-ico is-danger">${ICONS.logout}</span>
-      <span class="action-sheet-txt"><strong>Esci dall'app</strong><span class="muted small">Chiudi ${APP_NAME}</span></span>
     </button>
   </div>`;
 
@@ -403,7 +424,8 @@ export function openUtilityMenu(onRequestExit) {
       stickyFooter: true,
       closeButton: true,
       backdropClose: false,
-      onClose: () => openUtilityMenu(onRequestExit)
+      keepModalOnClose: true,
+      onClose: () => openUtilityMenu()
     });
   });
   $("#umInfo")?.addEventListener("click", () => {
@@ -416,11 +438,8 @@ export function openUtilityMenu(onRequestExit) {
         <p class="muted small">Tutti i dati (negozi, reparti, catalogo articoli, liste e archivio spese) sono salvati esclusivamente in locale su questo dispositivo. Effettua periodicamente un backup JSON per metterli al sicuro.</p>
       </div>`,
       [{ label: "Chiudi", class: "btn-primary", action: () => closeModal(true) }],
-      { center: true, blueHeader: true, closeButton: true, backdropClose: false, onClose: () => openUtilityMenu(onRequestExit) }
+      { center: true, blueHeader: true, closeButton: true, backdropClose: false, keepModalOnClose: true, onClose: () => openUtilityMenu() }
     );
-  });
-  $("#umExit")?.addEventListener("click", () => {
-    onRequestExit?.({ overlay: true });
   });
 }
 

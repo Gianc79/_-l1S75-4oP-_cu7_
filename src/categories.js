@@ -1,4 +1,4 @@
-// Gestione reparti (categorie) e dettaglio a piena pagina con picker unificato (v. 1.94)
+// Gestione reparti (categorie) e dettaglio a piena pagina con picker unificato (v. 1.95)
 import { state } from "./state.js";
 import { ICONS, TRASH_OFFICE } from "./data.js";
 import { $, buildPriceLookup, computeListItemPricing, displayUnit, esc, filterBySearch, fitSingleLineTitles, moneyPerUnit, norm, now, productDisplayParts, productSearchText, uuid } from "./calculations.js";
@@ -8,6 +8,7 @@ import { openProductForm } from "./products.js";
 import { openProductPickerModal } from "./picker.js";
 import { countArchivedReceiptsForCategory, deleteStaleTombstonesInTx, findOrphanCategoryMatch, prepareFrozenReceiptsForCategoryDelete, promptArchiveRelink, unifyOrphanCategoryIdsInTx } from "./archive.js";
 import { renderCatalog } from "./catalog.js";
+import { render } from "./router.js";
 
 export async function renderCategories() {
   if (state.page === "catalog" && state.catalogTab === "categories") {
@@ -404,8 +405,9 @@ export async function renderCategoryDetail(id) {
       onCreateNew: (prefillName) => {
         openProductForm(null, "categoryDetail", id, async () => {
           state.detailCategoryId = id;
-          setPage("categoryDetail", { remember: false });
-          setTimeout(() => openAssignPicker(), 0);
+          state.page = "categoryDetail";
+          await render();
+          await openAssignPicker();
         }, id, [], null, { prefillName });
       }
     });

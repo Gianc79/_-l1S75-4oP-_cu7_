@@ -1,4 +1,4 @@
-// Gestione articoli (catalogo) e scheda anagrafica completa a piena pagina (v. 1.94)
+// Gestione articoli (catalogo) e scheda anagrafica completa a piena pagina (v. 1.95)
 import { state } from "./state.js";
 import { ICONS, PROD_BRAND_MAX, PROD_CONFEZIONE_UNITS, PROD_NAME_MAX, PROD_SFUSO_UNITS, SVG_FILTER_CLEAR, TRASH_OFFICE } from "./data.js";
 import { $, bindNumericValidation, buildPriceLookup, composeProductDescription, computeListItemPricing, displayUnit, esc, eurosFromInput, extractProductFields, filterBySearch, fitSingleLineTitles, fitStoreChipLabels, fmtQtyUnit, formatPackQtyValue, formatProductNetParts, formatTitleWithNetHtml, isConfezionePackaging, isLengthPackUnit, isPiecePackUnit, isVolumePackUnit, moneyPerUnit, norm, now, packQtyPlaceholderFor, packQtyValid, parsePackPieces, parseQty, productDisplayParts, productInStore, productSearchText, qtyValid, quantityStepValue, salesUnitForPackaging, storeChipHtml, storeHasColors, storesDescFor, uuid } from "./calculations.js";
@@ -68,7 +68,7 @@ export async function renderProductsSection(host, preloaded = null, isStillActiv
         <input type="search" id="prodSearch" class="search-input" maxlength="25" placeholder="Cerca articolo o marca\u2026" autocomplete="off" value="${esc(state.productsView.q || "")}">
       </div>
     </div>
-    <div class="filters-box-stacked">
+    <div class="filters-box-stacked prod-filters-box">
       <div class="filters-stack-col">
         ${singleFilterHtml({ id: "prodStoreFilter", allLabel: "Tutti i negozi", options: storeOpts, selectedValue: state.productsView.store, searchUppercase: true })}
         ${singleFilterHtml({ id: "prodCatFilter", allLabel: "Tutti i reparti", options: catOpts, selectedValue: state.productsView.cat, searchUppercase: true })}
@@ -476,7 +476,7 @@ export async function renderProductForm() {
             <label for="prodItemName">Nome articolo <span class="req-star" id="reqItemName">*</span></label>
             <span class="label-hint">max ${PROD_NAME_MAX}</span>
           </div>
-          <input id="prodItemName" type="text" maxlength="${PROD_NAME_MAX}" placeholder="Es. Olio EVO" value="${esc(initFields.itemName)}" autocomplete="off">
+          <input id="prodItemName" type="text" enterkeyhint="done" maxlength="${PROD_NAME_MAX}" placeholder="Es. Olio EVO" value="${esc(initFields.itemName)}" autocomplete="off">
         </div>
         <div class="field">
           <div class="label-row">
@@ -484,7 +484,7 @@ export async function renderProductForm() {
             <span class="label-hint">max ${PROD_BRAND_MAX} · facoltativa</span>
           </div>
           <div class="brand-ac-wrap">
-            <input id="prodBrand" type="text" maxlength="${PROD_BRAND_MAX}" value="${esc(initFields.brand)}" autocomplete="off" autocapitalize="characters">
+            <input id="prodBrand" type="text" enterkeyhint="done" maxlength="${PROD_BRAND_MAX}" value="${esc(initFields.brand)}" autocomplete="off" autocapitalize="characters">
           </div>
         </div>
         <div class="field" style="margin-bottom:0">
@@ -589,9 +589,12 @@ export async function renderProductForm() {
               </div>
             </div>
             <div class="field" style="margin-bottom:0">
-              <div class="inline-field-row">
+              <div class="inline-field-row prod-add-disc-row">
                 <label for="addNewProdDiscount" class="inline-field-lbl">Prezzo Unit.<br>SCONTATO (\u20AC/<span class="new-prod-qty-unit${initialPackaging === "sfuso" ? " sfuso-unit-orange" : ""}">${esc(displayUnit(initialSalesUnit, initialPackaging))}</span>)</label>
-                <input type="text" inputmode="decimal" enterkeyhint="done" class="tnum inline-discount-input prod-add-disc-input" id="addNewProdDiscount" placeholder="0,00" autocomplete="off">
+                <div class="input-clear-wrap prod-add-disc-wrap">
+                  <input type="text" inputmode="decimal" enterkeyhint="done" class="tnum inline-discount-input prod-add-disc-input input-discount-green has-fixed-clear" id="addNewProdDiscount" data-no-global-undo="1" placeholder="0,00" autocomplete="off">
+                  <button type="button" class="input-clear-btn is-always-visible" id="addNewProdClearDiscBtn" aria-label="Annulla prezzo scontato" title="Annulla prezzo scontato">\u00D7</button>
+                </div>
               </div>
               <div class="check-line-wrap">
                 <label class="check-line check-line-fit free-offer-check">
@@ -695,7 +698,12 @@ export async function renderProductForm() {
   });
   brandInp.addEventListener("blur", () => { if (currentSuggestion) commitBrandSuggestion(); });
   brandInp.addEventListener("keydown", (e) => {
-    if ((e.key === "Tab" || e.key === "ArrowRight" || e.key === "Enter") && currentSuggestion) {
+    if (e.key === "Enter" || e.keyCode === 13) {
+      e.preventDefault();
+      if (currentSuggestion) commitBrandSuggestion();
+      brandInp.blur();
+      releaseModalKeyboard();
+    } else if ((e.key === "Tab" || e.key === "ArrowRight") && currentSuggestion) {
       e.preventDefault();
       commitBrandSuggestion();
     } else if (e.key === "Escape" && currentSuggestion) {
@@ -875,15 +883,36 @@ export async function renderProductForm() {
   });
 
   itemNameInp.addEventListener("input", () => { itemNameInp.classList.remove("invalid"); syncPreview(); });
+  itemNameInp.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.keyCode === 13) {
+      e.preventDefault();
+      itemNameInp.blur();
+      releaseModalKeyboard();
+    }
+  });
   packQtyInp.addEventListener("input", () => {
     if (!packQtyInp.disabled) lastConfQty = packQtyInp.value;
     packQtyInp.classList.remove("invalid");
     syncPreview();
   });
+  packQtyInp.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.keyCode === 13) {
+      e.preventDefault();
+      packQtyInp.blur();
+      releaseModalKeyboard();
+    }
+  });
   packPiecesInp.addEventListener("input", () => {
     lastConfPieces = packPiecesInp.value;
     packPiecesInp.classList.remove("invalid");
     syncPreview();
+  });
+  packPiecesInp.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.keyCode === 13) {
+      e.preventDefault();
+      packPiecesInp.blur();
+      releaseModalKeyboard();
+    }
   });
 
   // Inline create new category
@@ -944,7 +973,7 @@ export async function renderProductForm() {
     });
   });
   document.querySelectorAll(".price-input").forEach((inp) => {
-    bindNumericValidation(inp, { type: "decimal", max: 9999, maxDecimals: 2 });
+    bindNumericValidation(inp, { type: "decimal", max: 9999.99, maxDecimals: 2 });
     selectAllOnFocus(inp);
     inp.addEventListener("input", syncPreview);
     inp.addEventListener("blur", () => {
@@ -976,6 +1005,7 @@ export async function renderProductForm() {
     const addStoreInp = $("#addNewProdStore");
     const addQtyInp = $("#addNewProdQty");
     const addDiscInp = $("#addNewProdDiscount");
+    const addClearDiscBtn = $("#addNewProdClearDiscBtn");
     const addFreeCb = $("#addNewProdFreeOffer");
 
     bindNumericValidation(addQtyInp, () => {
@@ -983,7 +1013,7 @@ export async function renderProductForm() {
       const isInt = packInp.value === "confezione" || su === "pz";
       return isInt ? { type: "int", min: 1, max: 9999 } : { type: "decimal", max: 9999, maxDecimals: 3 };
     });
-    bindNumericValidation(addDiscInp, { type: "decimal", max: 9999, maxDecimals: 2 });
+    bindNumericValidation(addDiscInp, { type: "decimal", max: 9999.99, maxDecimals: 2 });
 
     selectAllOnFocus(addQtyInp);
     selectAllOnFocus(addDiscInp);
@@ -1028,8 +1058,26 @@ export async function renderProductForm() {
         releaseModalKeyboard();
       }
     });
+    if (addClearDiscBtn) {
+      let lastClrDisc = 0;
+      const doClearDisc = (e) => {
+        if (e.cancelable) e.preventDefault();
+        e.stopPropagation();
+        if (addFreeCb.checked) return;
+        const t = Date.now();
+        if (t - lastClrDisc < 220) return;
+        lastClrDisc = t;
+        addDiscInp.value = "";
+        syncPreview();
+      };
+      addClearDiscBtn.addEventListener("touchstart", (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+      addClearDiscBtn.addEventListener("mousedown", (e) => e.preventDefault());
+      addClearDiscBtn.addEventListener("pointerdown", doClearDisc);
+      addClearDiscBtn.addEventListener("click", doClearDisc);
+    }
     addFreeCb.addEventListener("change", () => {
       addDiscInp.disabled = addFreeCb.checked;
+      if (addClearDiscBtn) addClearDiscBtn.disabled = addFreeCb.checked;
       if (addFreeCb.checked) addDiscInp.value = "";
       syncPreview();
     });

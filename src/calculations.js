@@ -92,22 +92,26 @@ export function fitSingleLineTitles(root = document) {
     const cw = el.clientWidth;
     if (!cw) continue;
     const sw = el.scrollWidth;
-    if (sw > cw + 1) {
+    if (sw > cw) {
       const isListTitle = el.classList.contains("list-page-title");
-      const minSize = isListTitle ? 12.5 : 10.5;
+      const minSize = isListTitle ? 11 : 6;
       const baseFs = parseFloat(getComputedStyle(el).fontSize) || (isListTitle ? 18 : 14);
-      const est = Math.max(minSize, Math.min(baseFs, Math.floor((baseFs * (cw / sw)) * 2) / 2));
+      const est = Math.max(minSize, Math.min(baseFs, Math.floor((baseFs * (cw / sw) * 0.99) * 4) / 4));
       overflowItems.push({ el, fs: est, minSize });
     }
   }
   if (!overflowItems.length) return;
-  // Pass 3: batch write estimated sizes, then at most 2 refinement passes
+  // Pass 3: batch write estimated sizes, then refine until every title fits completely on 1 line
   for (const item of overflowItems) item.el.style.fontSize = item.fs + "px";
-  for (let pass = 0; pass < 2; pass++) {
+  for (let pass = 0; pass < 16; pass++) {
     let anyChanged = false;
     for (const item of overflowItems) {
-      if (item.fs > item.minSize && item.el.scrollWidth > item.el.clientWidth + 1) {
-        item.fs = Math.max(item.minSize, item.fs - 0.5);
+      const cw = item.el.clientWidth;
+      const sw = item.el.scrollWidth;
+      if (cw > 0 && item.fs > item.minSize && sw > cw) {
+        const ratioFs = Math.floor((item.fs * (cw / sw)) * 4) / 4;
+        const nextFs = Math.min(item.fs - 0.25, ratioFs);
+        item.fs = Math.max(item.minSize, nextFs);
         anyChanged = true;
       }
     }
@@ -326,13 +330,27 @@ export function sanitizeDecimalInput(raw, max = 9999, maxDecimals = 2) {
   let decPart = firstComma === -1 ? null : str.slice(firstComma + 1).replace(/,/g, "");
   if (intPart === "" && decPart !== null) intPart = "0";
   intPart = intPart.replace(/^0+(?=\d)/, "");
-  const maxStr = String(max);
-  if (intPart.length > maxStr.length) intPart = intPart.slice(0, maxStr.length);
-  if (intPart && Number(intPart) > max) intPart = maxStr;
+  const maxInt = Math.floor(max);
+  const maxIntStr = String(maxInt);
+  if (intPart.length > maxIntStr.length) intPart = intPart.slice(0, maxIntStr.length);
+  if (intPart && Number(intPart) > maxInt) intPart = maxIntStr;
   if (decPart !== null) {
     decPart = decPart.slice(0, maxDecimals);
-    if (intPart && Number(intPart) >= max) {
-      decPart = decPart.replace(/[^0]/g, "");
+    if (decPart && Number(`${intPart || 0}.${decPart}`) > max) {
+      const maxDecPart = max > maxInt
+        ? String(Math.round((max - maxInt) * Math.pow(10, maxDecimals))).padStart(maxDecimals, "0")
+        : "0".repeat(maxDecimals);
+      let clamped = "";
+      for (let i = 0; i < decPart.length; i++) {
+        const candidate = clamped + decPart[i];
+        if (Number(`${intPart || 0}.${candidate}`) <= max) clamped = candidate;
+        else {
+          const fallbackDigit = maxDecPart[i] || "0";
+          if (Number(`${intPart || 0}.${clamped}${fallbackDigit}`) <= max) clamped += fallbackDigit;
+          break;
+        }
+      }
+      decPart = clamped;
     }
     return `${intPart},${decPart}`;
   }
@@ -375,7 +393,7 @@ export function eurosFromInput(v) {
   const normalized = s.replace(",", ".");
   if (!/^(?:\d{1,4}(?:\.\d{0,2})?|\.\d{1,2})$/.test(normalized)) return NaN;
   const n = Number(normalized);
-  if (!Number.isFinite(n) || n < 0 || n > 9999) return NaN;
+  if (!Number.isFinite(n) || n < 0 || n > 9999.99) return NaN;
   return Math.round(n * 100);
 }
 

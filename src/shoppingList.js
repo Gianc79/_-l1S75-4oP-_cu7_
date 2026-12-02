@@ -1,4 +1,4 @@
-// Lista della spesa attiva: esperienza in corsia ad una mano, filtri negozio/reparto, editor In corsia, sostituzione e celebrazione cassa (v. 1.94)
+// Lista della spesa attiva: esperienza in corsia ad una mano, filtri negozio/reparto, editor In corsia, sostituzione e celebrazione cassa (v. 1.95)
 import { state } from "./state.js";
 import { ICONS, SVG_FILTER_CLEAR, SWIPE_REPLACE_SVG } from "./data.js";
 import { $, bindNumericValidation, buildPriceLookup, computeListItemPricing, displayUnit, esc, eurosFromInput, fitSingleLineTitles, fitStoreChipLabels, fmtQtyUnit, isConfezionePackaging, money, moneyPerUnit, moneyPlain, now, parseQty, productDisplayParts, qtyValid, quantityStepValue, storeChipHtml, storeHasColors, uuid } from "./calculations.js";
@@ -537,12 +537,18 @@ export async function openListMenu() {
 
   modal("Opzioni lista", body, [], { alignTop: true, blueHeader: true, closeButton: true, backdropClose: false });
 
+  // Uniforma l'altezza di tutte le opzioni della finestra (es. pari a "Salva lista con nome")
+  const menuItems = [...document.querySelectorAll("#modalRoot .action-sheet-groups .action-sheet-item")];
+  if (menuItems.length) {
+    let maxH = 0;
+    for (const el of menuItems) maxH = Math.max(maxH, el.offsetHeight || 0);
+    if (maxH > 0) for (const el of menuItems) el.style.minHeight = `${maxH}px`;
+  }
+
   $("#lmSave")?.addEventListener("click", () => {
-    closeModal(false);
     openSavedListsWindow("save", { onClose: () => openListMenu() });
   });
   $("#lmLoad")?.addEventListener("click", () => {
-    closeModal(false);
     openSavedListsWindow("load", { onClose: () => openListMenu() });
   });
   $("#lmArchive")?.addEventListener("click", () => {
@@ -611,6 +617,7 @@ export async function openAddItem() {
     showCategoryFilter: true,
     inListProductIds: inListSet,
     createNewLabel: "Crea nuovo articolo e aggiungi",
+    keepOpenOnSelect: true,
     onSelect: async (prod, ctx) => {
       await openNewListItemEditor(prod.id, {
         preselectedStoreId: ctx?.selectedStore || null,
@@ -652,6 +659,7 @@ async function openReplaceItemPicker(itemId, returnOpts = {}) {
     excludeProductIds: new Set([activeProd?.id || item.productId]),
     inListProductIds: inListOthers,
     createNewLabel: "Crea nuovo sostituto",
+    keepOpenOnSelect: !!returnOpts.returnToEditor,
     onClose: returnOpts.returnToEditor
       ? () => reopenEditorIfNeeded({
         draftItem: returnOpts.draftItem,
@@ -871,7 +879,7 @@ async function openUnifiedItemSheet({ mode, product, categoryName = "", item, st
         <div class="aisle-prod-title">${dp.titleHtml}</div>
         ${dp.brand ? `<div class="aisle-prod-brand brand-bold-blue">${esc(dp.brand)}</div>` : ""}
         ${categoryName ? `<div class="aisle-prod-dept">${esc(categoryName)}</div>` : ""}
-        ${hasPendingChanges ? `<div class="aisle-pending-note">Modifiche pronte: premi Salva o Nel carrello per confermarle.</div>` : ""}
+        ${hasPendingChanges ? `<div class="aisle-pending-note">Modifiche pronte: premi Salva o Nel carrello per confermare, o &quot;x&quot; per annullare.</div>` : ""}
         ${quickToolsHtml}
       </div>
 
@@ -897,7 +905,7 @@ async function openUnifiedItemSheet({ mode, product, categoryName = "", item, st
         <div class="field">
           <label for="aislePromoPrice">Scontato (\u20AC/${unitLabelHtml})</label>
           <div class="input-clear-wrap">
-            <input type="text" inputmode="decimal" enterkeyhint="done" class="tnum has-fixed-clear" id="aislePromoPrice" data-no-global-undo="1" value="${initFree ? "" : esc(fmtEurInput(initPromoMinor))}" autocomplete="off"${initFree ? " disabled" : ""}>
+            <input type="text" inputmode="decimal" enterkeyhint="done" class="tnum has-fixed-clear input-discount-green" id="aislePromoPrice" data-no-global-undo="1" value="${initFree ? "" : esc(fmtEurInput(initPromoMinor))}" autocomplete="off"${initFree ? " disabled" : ""}>
             <button type="button" class="input-clear-btn is-always-visible" id="aisleClearPromoBtn" aria-label="Annulla prezzo scontato" title="Annulla prezzo scontato"${initFree ? " disabled" : ""}>\u00D7</button>
           </div>
         </div>
@@ -912,7 +920,7 @@ async function openUnifiedItemSheet({ mode, product, categoryName = "", item, st
 
       <div class="aisle-subtotal-bar">
         <div>
-          <span class="aisle-sub-lbl">SUBTOTALE RIGA</span>
+          <span class="aisle-sub-lbl">SUBTOTALE</span>
           <span class="aisle-sub-save is-green small tnum" id="aisleSaveHint"></span>
         </div>
         <strong class="aisle-sub-val tnum" id="aisleSubtotalVal">0,00 \u20AC</strong>
@@ -1009,8 +1017,8 @@ async function openUnifiedItemSheet({ mode, product, categoryName = "", item, st
     ]
     : (!item.checked
       ? [
-        { label: "Salva", class: "btn-secondary", action: () => saveAction(false) },
-        { label: "Nel carrello", class: "btn-primary", action: () => saveAction(true) }
+        { label: "Salva", class: "btn-primary", action: () => saveAction(false) },
+        { label: "Nel carrello", class: "btn-create-new", action: () => saveAction(true) }
       ]
       : [
         { label: "Annulla", class: "btn-plain", action: () => closeModal(false) },
@@ -1023,6 +1031,7 @@ async function openUnifiedItemSheet({ mode, product, categoryName = "", item, st
     stickyFooter: true,
     closeButton: true,
     backdropClose: false,
+    keepModalOnClose: !!(isAdd && onReturn),
     onClose: isAdd ? onReturn : undefined
   });
 
@@ -1038,8 +1047,8 @@ async function openUnifiedItemSheet({ mode, product, categoryName = "", item, st
   const saveHintEl = $("#aisleSaveHint");
 
   bindNumericValidation(qtyInp, isIntQty ? { type: "int", min: 1, max: 9999 } : { type: "decimal", max: 9999, maxDecimals: 3 });
-  bindNumericValidation(listPrInp, { type: "decimal", max: 9999, maxDecimals: 2 });
-  bindNumericValidation(promoPrInp, { type: "decimal", max: 9999, maxDecimals: 2 });
+  bindNumericValidation(listPrInp, { type: "decimal", max: 9999.99, maxDecimals: 2 });
+  bindNumericValidation(promoPrInp, { type: "decimal", max: 9999.99, maxDecimals: 2 });
 
   selectAllOnFocus(qtyInp);
   selectAllOnFocus(listPrInp);
@@ -1120,9 +1129,6 @@ async function openUnifiedItemSheet({ mode, product, categoryName = "", item, st
       lastClrPromo = t;
       promoPrInp.value = "";
       recalcSubtotal();
-      if (document.activeElement !== promoPrInp) {
-        try { promoPrInp.focus({ preventScroll: true }); } catch (_) {}
-      }
     };
     clearPromoBtn.addEventListener("touchstart", (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
     clearPromoBtn.addEventListener("mousedown", (e) => e.preventDefault());
@@ -1210,7 +1216,6 @@ async function openUnifiedItemSheet({ mode, product, categoryName = "", item, st
 
   $("#aisleReplaceBtn")?.addEventListener("click", () => {
     const draftSnapshot = buildDraftSnapshot();
-    closeModal(false);
     openReplaceItemPicker(item.id, {
       returnToEditor: true,
       draftItem: draftSnapshot,

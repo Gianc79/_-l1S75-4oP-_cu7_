@@ -62,7 +62,7 @@ export async function openProductPickerModal(opts = {}) {
     ? `<div class="filters-box-stacked picker-filters-box">
         <div class="filters-stack-col">
           ${showStoreFilter ? singleFilterHtml({ id: "pickerStoreFilter", allLabel: "Tutti i negozi", options: storeOpts, selectedValue: selectedStore, searchUppercase: true }) : ""}
-          ${showCategoryFilter ? singleFilterHtml({ id: "pickerCatFilter", allLabel: "Tutti i reparti", options: catOpts, selectedValue: selectedCat, searchUppercase: true }) : ""}
+          ${showCategoryFilter ? singleFilterHtml({ id: "pickerCatFilter", allLabel: "Tutti i reparti", options: catOpts, selectedValue: selectedCat, searchMaxLength: 25, searchUppercase: true }) : ""}
         </div>
         <button type="button" class="icon-btn-subtle filters-reset-btn${hasInitFilter ? "" : " dim"}" id="resetPickerFiltersBtn" ${hasInitFilter ? "" : "disabled"} aria-label="Azzera filtri" title="Azzera filtri">${SVG_FILTER_CLEAR}</button>
       </div>`
@@ -85,6 +85,7 @@ export async function openProductPickerModal(opts = {}) {
     stickyFooter: true,
     closeButton: true,
     backdropClose: false,
+    keepModalOnClose: typeof onClose === "function",
     onClose
   });
 
@@ -176,6 +177,7 @@ export async function openProductPickerModal(opts = {}) {
     }).join("");
 
     fitSingleLineTitles(listEl);
+    requestAnimationFrame(() => fitSingleLineTitles(listEl));
 
     listEl.querySelectorAll("[data-pick-id]").forEach((btn) => {
       btn.addEventListener("click", async () => {
@@ -202,6 +204,7 @@ export async function openProductPickerModal(opts = {}) {
   }
   if (showCategoryFilter) {
     wireSingleFilter("pickerCatFilter", {
+      searchMaxLength: 25,
       searchUppercase: true,
       onSelect: (val) => {
         selectedCat = val || "all";

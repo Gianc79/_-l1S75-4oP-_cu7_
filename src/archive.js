@@ -1,9 +1,9 @@
-// Archivio spese (Scontrini), dettaglio scontrino a piena pagina, aggiunte/detrazioni cassa e wizard archiviazione (v. 1.94)
+// Archivio spese (Scontrini), dettaglio scontrino a piena pagina, aggiunte/detrazioni cassa e wizard archiviazione (v. 1.95)
 import { state } from "./state.js";
 import { ICONS, PENCIL_SVG, SVG_FILTER_CLEAR, TRASH_OFFICE } from "./data.js";
-import { $, assignUnit, bindNumericValidation, buildPriceLookup, computeListItemPricing, esc, eurosFromInput, extractProductFields, fmtQtyUnit, formatProductNetParts, formatTitleWithNetHtml, isConfezionePackaging, isPiecePackUnit, money, moneyPerUnit, norm, now, parsePackPieces, parseQty, productDisplayParts, searchNorm, storeChipHtml, storeHasColors, uuid } from "./calculations.js";
+import { $, assignUnit, bindNumericValidation, buildPriceLookup, computeListItemPricing, esc, eurosFromInput, extractProductFields, fitSingleLineTitles, fmtQtyUnit, formatProductNetParts, formatTitleWithNetHtml, isConfezionePackaging, isPiecePackUnit, money, moneyPerUnit, norm, now, parsePackPieces, parseQty, productDisplayParts, searchNorm, storeChipHtml, storeHasColors, uuid } from "./calculations.js";
 import { activeItems, delOne, getAll, getOne, putOne, txDone } from "./storage.js";
-import { attachSearchClear, bindSwipeDelete, closeModal, confirmDialog, goBack, modal, releaseModalKeyboard, selectAllOnFocus, setPage, showToast, showUndoToast, singleFilterHtml, swipeWrap, updateHeader, updateSingleFilterUI, wireSingleFilter } from "./ui.js";
+import { attachSearchClear, bindSwipeDelete, closeModal, confirmDialog, customDropdown, goBack, modal, releaseModalKeyboard, selectAllOnFocus, setPage, showToast, showUndoToast, singleFilterHtml, swipeWrap, updateHeader, updateSingleFilterUI, wireCustomDropdown, wireSingleFilter } from "./ui.js";
 import { currentSavedListId } from "./history.js";
 
 const ADJUSTMENT_PRESETS = {
@@ -1127,7 +1127,7 @@ export async function renderReceiptDetail(receiptId) {
         ` : ""}
       </section>
 
-      <section class="card form-card blue-card receipt-section-card">
+      <section class="card form-card blue-card receipt-section-card${adjOpen ? "" : " is-collapsed"}" id="recAdjSection">
         <div class="receipt-band-head">
           <div class="receipt-band-left">
             <h2 class="section-title">Aggiunte e detrazioni cassa</h2>
@@ -1145,25 +1145,28 @@ export async function renderReceiptDetail(receiptId) {
             <button type="button" class="seg-btn${adjType === "deduct" ? " active" : ""}" data-adj-type="deduct">\u2212 Detrazione</button>
           </div>
 
-          <div class="chip-scroll" id="adjPresetRow" style="margin-bottom:10px"></div>
+          <div id="adjSelectWrap" class="adj-select-wrap"></div>
 
-          <div class="adj-input-row">
-            <input id="adjLabelInput" type="text" maxlength="25" placeholder="Descrizione (es. Sacchetti BIO)" autocomplete="off">
-            <input id="adjAmtInput" type="text" inputmode="decimal" class="tnum adj-amt-in" placeholder="0,00" autocomplete="off">
-            <button type="button" class="btn btn-primary btn-small" id="adjAddBtn">Aggiungi</button>
+          <div class="adj-amount-action-row">
+            <div class="input-clear-wrap adj-amt-wrap">
+              <input id="adjAmtInput" type="text" inputmode="decimal" enterkeyhint="done" class="tnum has-fixed-clear adj-amt-input" data-no-global-undo="1" placeholder="0,00" autocomplete="off">
+              <button type="button" class="input-clear-btn is-always-visible" id="adjClearAmtBtn" aria-label="Cancella importo" title="Cancella importo">\u00D7</button>
+            </div>
+            <button type="button" class="btn ${adjType === "add" ? "btn-adj-add" : "btn-adj-deduct"}" id="adjAddBtn">${adjType === "add" ? "Aggiungi" : "Detrai"}</button>
           </div>
 
-          <div class="list-stack" id="adjList" style="margin-top:10px">
+          ${adjustments.length ? '<div class="adj-list-divider"></div>' : ""}
+
+          <div class="list-stack adj-summary-list" id="adjList">
             ${adjustments.length ? adjustments.map((a) => swipeWrap(`
-              <div class="list-row adj-row" data-adj-del="${a.id}">
-                <div class="row-button">
-                  <div class="row-main-line">${esc(a.label)}</div>
-                  <div class="row-meta-line">${a.type === "add" ? "Aggiunta cassa" : "Detrazione / buono"}</div>
-                </div>
-                <strong class="tnum ${a.type === "add" ? "adj-amt-add" : "savings-green"}" style="margin-right:8px">${a.type === "add" ? "+" : "\u2212"}${money(a.amountMinor)}</strong>
-                <button type="button" class="row-edit-inline" data-adj-edit="${a.id}" aria-label="Modifica voce">${PENCIL_SVG}</button>
+              <div class="adj-summary-row tnum${a.type === "deduct" ? " is-deduct" : " is-add"}" data-adj-del="${a.id}">
+                <span class="adj-summary-lbl">${esc(a.label)}</span>
+                <span class="adj-summary-right">
+                  <button type="button" class="adj-edit-pencil-btn" data-adj-edit="${a.id}" aria-label="Modifica importo ${esc(a.label)}" title="Modifica importo">${PENCIL_SVG}</button>
+                  <span class="adj-summary-amt">${a.type === "add" ? "+" : "\u2212"}${money(a.amountMinor)}</span>
+                </span>
               </div>
-            `, "swipe-compact")).join("") : `<div class="muted small" style="padding:4px 0">Nessuna aggiunta o detrazione registrata.</div>`}
+            `, "swipe-compact")).join("") : `<div class="muted small" style="padding:6px 0 0">Nessuna aggiunta o detrazione registrata.</div>`}
           </div>
         </div>
       </section>
@@ -1179,33 +1182,32 @@ export async function renderReceiptDetail(receiptId) {
         <div class="receipt-band-body receipt-items-list">
           ${resolvedItems.map((it) => {
             const du = receiptItemDisplayUnit(it);
-            const qtyTxt = `${fmtQtyUnit(it.quantity, it.unitSnapshot)} ${esc(du)}`;
-            let priceHtml = "";
-            if (it.priceMissing || it.effectiveUnitPriceMinor === null || it.effectiveUnitPriceMinor === undefined) {
-              priceHtml = '<span class="is-nd-txt">prezzo N/D</span>';
-            } else if (it.isPromo && it.listUnitPriceMinor !== null && it.listUnitPriceMinor > 0 && it.listUnitPriceMinor !== it.effectiveUnitPriceMinor) {
-              const discPct = it.effectiveUnitPriceMinor === 0
-                ? 100
-                : Math.round(((it.listUnitPriceMinor - it.effectiveUnitPriceMinor) / it.listUnitPriceMinor) * 100);
-              const pctHtml = discPct > 0 ? `<span class="rec-disc-pct-badge tnum">-${discPct}%</span>` : "";
-              priceHtml = `<span class="old-price-strike tnum">${esc(moneyPerUnit(it.listUnitPriceMinor, du))}</span> <span class="rec-promo-pill tnum">${esc(moneyPerUnit(it.effectiveUnitPriceMinor, du))}</span>${pctHtml}`;
-            } else {
-              priceHtml = `<span class="rec-unit-price tnum">${esc(moneyPerUnit(it.effectiveUnitPriceMinor, du))}</span>`;
-            }
-            const lineTotalHtml = it.priceMissing ? '<span class="is-nd-txt">N/D</span>' : money(it.lineTotalMinor);
+            const isSfuso = it?.packagingSnapshot === "sfuso"
+              || (!it?.packagingSnapshot && /@(?:kg|g|lt|l|cl|ml|cm|m|pz\.?)(?=\s|$)/i.test(String(it?.productNameSnapshot || "")));
+            const hasList = it.listUnitPriceMinor !== null && it.listUnitPriceMinor !== undefined;
+            const hasEff = !it.priceMissing && it.effectiveUnitPriceMinor !== null && it.effectiveUnitPriceMinor !== undefined;
+            const promoUnitMinor = (it.isPromo && hasEff) ? it.effectiveUnitPriceMinor : null;
+            const listPriceMinor = promoUnitMinor !== null
+              ? (hasList ? it.listUnitPriceMinor : null)
+              : (hasEff ? it.effectiveUnitPriceMinor : (hasList ? it.listUnitPriceMinor : null));
+            const listPriceText = listPriceMinor !== null ? moneyPerUnit(listPriceMinor, du) : "N/D";
             const deptHtml = it.categoryIsNone ? '<span class="it">Senza reparto</span>' : esc(it.resolvedCategoryName);
-            const brandDeptHtml = it.resolvedBrand
-              ? `<span class="rec-item-brand">${esc(it.resolvedBrand)}</span> <span class="meta-sep">\u00B7</span> <span class="rec-item-dept">${deptHtml}</span>`
-              : `<span class="rec-item-dept">${deptHtml}</span>`;
-            return `<div class="rec-item-card">
-              <div class="rec-item-title">${it.resolvedTitleHtml}</div>
-              <div class="rec-item-mid">
-                <div class="rec-item-sub">${brandDeptHtml}</div>
-                <span class="rec-item-qty tnum">${qtyTxt}</span>
-              </div>
-              <div class="rec-item-bot">
-                <div class="rec-item-price-line">${priceHtml}</div>
-                <strong class="rec-item-total tnum">${lineTotalHtml}</strong>
+            return `<div class="list-row prod-card-row rec-prod-card-row">
+              <div class="row-button prod-card-btn">
+                <div class="prod-card-body-row prod-card-head-row">
+                  <div class="row-main-line prod-row-title-1line">${it.resolvedTitleHtml}</div>
+                  <div class="prod-right-unit${isSfuso ? " sfuso-unit-orange" : ""}">${esc(du)}</div>
+                </div>
+                <div class="prod-card-body-row">
+                  <div class="prod-row-brand brand-bold-blue">${it.resolvedBrand ? esc(it.resolvedBrand) : "&nbsp;"}</div>
+                </div>
+                <div class="prod-card-body-row">
+                  <div class="prod-row-cat">${deptHtml}</div>
+                  <div class="prod-right-price-wrap">
+                    ${promoUnitMinor !== null ? `<span class="promo-price-badge tnum">${esc(moneyPerUnit(promoUnitMinor, du))}</span>` : ""}
+                    <span class="prod-right-price tnum${listPriceMinor !== null ? "" : " is-nd"}${promoUnitMinor !== null ? " is-struck" : ""}">${esc(listPriceText)}</span>
+                  </div>
+                </div>
               </div>
             </div>`;
           }).join("")}
@@ -1215,6 +1217,10 @@ export async function renderReceiptDetail(receiptId) {
       <button type="button" class="btn btn-danger-outline btn-block" id="deleteReceiptBtn">${TRASH_OFFICE}<span>Elimina scontrino</span></button>
     </div>
   `;
+
+  fitSingleLineTitles($("#appMain"));
+
+  const fmtEurVal = (minor) => (minor / 100).toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false });
 
   // Salvataggio inline nome spesa
   const noteInp = $("#recNoteInput");
@@ -1238,47 +1244,103 @@ export async function renderReceiptDetail(receiptId) {
   });
 
   // Switch espandi/comprimi aggiunte e detrazioni
+  const adjSection = $("#recAdjSection");
   const adjToggle = $("#recAdjToggle");
   const adjBody = $("#recAdjBody");
   adjToggle?.addEventListener("change", () => {
     adjOpen = !!adjToggle.checked;
     adjBody?.classList.toggle("hidden", !adjOpen);
+    adjSection?.classList.toggle("is-collapsed", !adjOpen);
     state.detailReceiptState = { ...state.detailReceiptState, adjOpen };
   });
 
-  // Preset aggiunte/detrazioni
-  const presetRow = $("#adjPresetRow");
-  const adjLblInp = $("#adjLabelInput");
+  // Menu a tendina voci (non modificabile manualmente) + importo + Aggiungi/Detrai
+  const selectWrap = $("#adjSelectWrap");
   const adjAmtInp = $("#adjAmtInput");
-  selectAllOnFocus(adjAmtInp);
-  bindNumericValidation(adjAmtInp, { type: "decimal", max: 9999, maxDecimals: 2 });
+  const adjClearBtn = $("#adjClearAmtBtn");
+  const adjAddBtn = $("#adjAddBtn");
 
-  const renderPresets = () => {
-    const list = ADJUSTMENT_PRESETS[adjType] || [];
-    presetRow.innerHTML = list.map((lbl) => `<button type="button" class="filter-chip" data-adj-preset="${esc(lbl)}">${esc(lbl)}</button>`).join("");
-    presetRow.querySelectorAll("[data-adj-preset]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        adjLblInp.value = btn.dataset.adjPreset;
-        adjAmtInp.focus();
-      });
-    });
+  selectAllOnFocus(adjAmtInp);
+  bindNumericValidation(adjAmtInp, { type: "decimal", max: 9999.99, maxDecimals: 2 });
+
+  const formatAdjAmtOnCommit = () => {
+    const c = eurosFromInput(adjAmtInp.value);
+    if (c !== null && !Number.isNaN(c)) adjAmtInp.value = fmtEurVal(c);
   };
-  renderPresets();
+  adjAmtInp?.addEventListener("blur", formatAdjAmtOnCommit);
+  adjAmtInp?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.keyCode === 13) {
+      e.preventDefault();
+      formatAdjAmtOnCommit();
+      adjAmtInp.blur();
+      releaseModalKeyboard();
+    }
+  });
+
+  if (adjClearBtn) {
+    let lastClrAdj = 0;
+    const doClearAdj = (e) => {
+      if (e.cancelable) e.preventDefault();
+      e.stopPropagation();
+      const t = Date.now();
+      if (t - lastClrAdj < 220) return;
+      lastClrAdj = t;
+      adjAmtInp.value = "";
+    };
+    adjClearBtn.addEventListener("touchstart", (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+    adjClearBtn.addEventListener("mousedown", (e) => e.preventDefault());
+    adjClearBtn.addEventListener("pointerdown", doClearAdj);
+    adjClearBtn.addEventListener("click", doClearAdj);
+  }
+
+  // Clic/tap su una parte vuota della finestra -> conferma e chiude la tastiera
+  $("#appMain")?.addEventListener("pointerdown", (e) => {
+    const active = document.activeElement;
+    if (active && active.matches("input, textarea") && !e.target.closest("input, textarea, .input-clear-btn, .input-undo-x, button")) {
+      active.blur();
+      releaseModalKeyboard();
+    }
+  });
+
+  const renderAdjDropdown = () => {
+    const defaultLabel = adjType === "add" ? "Aggiungi voce" : "Detrai voce";
+    const usedSet = new Set(adjustments.filter((a) => a.type === adjType).map((a) => norm(a.label)));
+    const presetList = ADJUSTMENT_PRESETS[adjType] || [];
+    const options = [{ id: "", name: defaultLabel }].concat(
+      presetList.map((lbl) => ({ id: lbl, name: lbl, disabled: usedSet.has(norm(lbl)) }))
+    );
+    selectWrap.innerHTML = customDropdown("adjPresetSelect", "", options, false, false, false);
+    wireCustomDropdown("adjPresetSelect");
+    if (adjAddBtn) {
+      adjAddBtn.textContent = adjType === "add" ? "Aggiungi" : "Detrai";
+      adjAddBtn.classList.toggle("btn-adj-add", adjType === "add");
+      adjAddBtn.classList.toggle("btn-adj-deduct", adjType === "deduct");
+    }
+  };
+  renderAdjDropdown();
 
   document.querySelectorAll("[data-adj-type]").forEach((btn) => {
     btn.addEventListener("click", () => {
       adjType = btn.dataset.adjType;
       state.detailReceiptState = { ...state.detailReceiptState, adjType };
       document.querySelectorAll("[data-adj-type]").forEach((b) => b.classList.toggle("active", b === btn));
-      renderPresets();
+      renderAdjDropdown();
     });
   });
 
-  $("#adjAddBtn")?.addEventListener("click", async () => {
-    const label = adjLblInp.value.trim() || (adjType === "add" ? "Aggiunta cassa" : "Detrazione");
+  adjAddBtn?.addEventListener("click", async () => {
+    const label = ($("#adjPresetSelect")?.value || "").trim();
+    if (!label) {
+      showToast(adjType === "add" ? "Seleziona una voce da aggiungere." : "Seleziona una voce da detrarre.");
+      return;
+    }
+    if (adjustments.some((a) => a.type === adjType && norm(a.label) === norm(label))) {
+      showToast("Questa voce \xE8 gi\xE0 stata inserita.");
+      return;
+    }
     const amt = eurosFromInput(adjAmtInp.value);
     if (amt === null || Number.isNaN(amt) || amt <= 0) {
-      showToast("Inserisci un importo valido.");
+      showToast("Inserisci un importo valido (0\u20139999,99).");
       return;
     }
     const nextAdj = { id: uuid(), type: adjType, label, amountMinor: amt, createdAt: now() };
@@ -1306,23 +1368,29 @@ export async function renderReceiptDetail(receiptId) {
   });
 
   document.querySelectorAll("[data-adj-edit]").forEach((btn) => {
-    btn.addEventListener("click", () => {
+    btn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
       const target = adjustments.find((x) => x.id === btn.dataset.adjEdit);
       if (!target) return;
       modal(
-        "Modifica voce cassa",
-        `<div class="field"><label for="editAdjLbl">Descrizione</label><input id="editAdjLbl" type="text" maxlength="25" value="${esc(target.label)}"></div>
-         <div class="field"><label for="editAdjAmt">Importo (\u20AC)</label><input id="editAdjAmt" type="text" inputmode="decimal" class="tnum" value="${(target.amountMinor / 100).toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false })}"></div>`,
+        "Modifica importo",
+        `<div class="adj-edit-readonly-lbl">${esc(target.label)}</div>
+         <div class="field" style="margin-bottom:0">
+           <label for="editAdjAmt">Importo (\u20AC)</label>
+           <div class="input-clear-wrap">
+             <input id="editAdjAmt" type="text" inputmode="decimal" enterkeyhint="done" class="tnum has-fixed-clear" data-no-global-undo="1" value="${fmtEurVal(target.amountMinor)}" autocomplete="off">
+             <button type="button" class="input-clear-btn is-always-visible" id="editAdjClearBtn" aria-label="Cancella importo" title="Cancella importo">\u00D7</button>
+           </div>
+         </div>`,
         [
           { label: "Annulla", class: "btn-plain", action: () => closeModal(false) },
           {
             label: "Salva",
             class: "btn-primary",
             action: async () => {
-              const lbl = ($("#editAdjLbl")?.value || "").trim() || target.label;
               const amt = eurosFromInput($("#editAdjAmt")?.value || "");
-              if (amt === null || Number.isNaN(amt) || amt <= 0) { showToast("Importo non valido."); return; }
-              receipt.adjustments = adjustments.map((x) => (x.id === target.id ? { ...x, label: lbl, amountMinor: amt } : x));
+              if (amt === null || Number.isNaN(amt) || amt <= 0) { showToast("Importo non valido (0\u20139999,99)."); return; }
+              receipt.adjustments = adjustments.map((x) => (x.id === target.id ? { ...x, amountMinor: amt } : x));
               receipt.updatedAt = now();
               state.detailReceiptState = { ...state.detailReceiptState, adjOpen: true };
               await putOne("archivedReceipts", receipt);
@@ -1334,8 +1402,37 @@ export async function renderReceiptDetail(receiptId) {
         { alignTop: true, blueHeader: true, closeButton: true, backdropClose: false }
       );
       const editAmtEl = $("#editAdjAmt");
+      const editClrBtn = $("#editAdjClearBtn");
       selectAllOnFocus(editAmtEl);
-      bindNumericValidation(editAmtEl, { type: "decimal", max: 9999, maxDecimals: 2 });
+      bindNumericValidation(editAmtEl, { type: "decimal", max: 9999.99, maxDecimals: 2 });
+      editAmtEl?.addEventListener("blur", () => {
+        const c = eurosFromInput(editAmtEl.value);
+        if (c !== null && !Number.isNaN(c)) editAmtEl.value = fmtEurVal(c);
+      });
+      editAmtEl?.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.keyCode === 13) {
+          e.preventDefault();
+          const c = eurosFromInput(editAmtEl.value);
+          if (c !== null && !Number.isNaN(c)) editAmtEl.value = fmtEurVal(c);
+          editAmtEl.blur();
+          releaseModalKeyboard();
+        }
+      });
+      if (editClrBtn) {
+        let lastClr = 0;
+        const doClr = (e) => {
+          if (e.cancelable) e.preventDefault();
+          e.stopPropagation();
+          const t = Date.now();
+          if (t - lastClr < 220) return;
+          lastClr = t;
+          editAmtEl.value = "";
+        };
+        editClrBtn.addEventListener("touchstart", (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+        editClrBtn.addEventListener("mousedown", (e) => e.preventDefault());
+        editClrBtn.addEventListener("pointerdown", doClr);
+        editClrBtn.addEventListener("click", doClr);
+      }
     });
   });
 
@@ -1531,7 +1628,7 @@ export async function renderArchiveWizard() {
       `;
       missingCard.querySelectorAll("[data-wiz-qprice]").forEach((inp) => {
         selectAllOnFocus(inp);
-        bindNumericValidation(inp, { type: "decimal", max: 9999, maxDecimals: 2 });
+        bindNumericValidation(inp, { type: "decimal", max: 9999.99, maxDecimals: 2 });
         inp.addEventListener("input", () => {
           const c = eurosFromInput(inp.value);
           if (c !== null && !Number.isNaN(c) && c >= 0) quickPricesMap.set(inp.dataset.wizQprice, c);

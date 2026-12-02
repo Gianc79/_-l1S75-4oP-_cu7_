@@ -3,7 +3,7 @@ import { Capacitor } from "@capacitor/core";
 import { App } from "@capacitor/app";
 import { state } from "./state.js";
 import { APP_VERSION, CART_CELEBRATION_DATA_URI, DB_VERSION } from "./data.js";
-import { $, esc } from "./calculations.js";
+import { $, esc, fitSingleLineTitles } from "./calculations.js";
 import { activeList, getOne, openDB, putOne } from "./storage.js";
 import { bindToastSwipe, confirmDialog, goBack, handleAppBack, initGlobalInputUndo, isInstalledPwa, setPage, updateScrollTopButton, updateStickyHeaderOffset } from "./ui.js";
 import { openAddItem } from "./shoppingList.js";
@@ -146,8 +146,9 @@ export async function init() {
   });
   $("#reopenAppBtn")?.addEventListener("click", hideExitOverlay);
 
-  // Menu utilità unico in alto a destra (⋮)
-  $("#utilityMenuBtn")?.addEventListener("click", () => openUtilityMenu(confirmExitApp));
+  // Menu utilità in alto a destra (⋮) e pulsante dedicato Esci dall'app
+  $("#utilityMenuBtn")?.addEventListener("click", () => openUtilityMenu());
+  $("#headerExitBtn")?.addEventListener("click", () => confirmExitApp({ overlay: true }));
 
   // Input file nascosto per Ripristina backup
   const globalInput = document.createElement("input");
@@ -222,7 +223,17 @@ export async function init() {
 
   window.addEventListener("scroll", updateScrollTopButton, { passive: true });
   updateStickyHeaderOffset();
-  window.addEventListener("resize", updateStickyHeaderOffset);
+  let resizeFitRaf = 0;
+  window.addEventListener("resize", () => {
+    updateStickyHeaderOffset();
+    if (!resizeFitRaf) {
+      resizeFitRaf = requestAnimationFrame(() => {
+        resizeFitRaf = 0;
+        fitSingleLineTitles(document);
+      });
+    }
+  });
+  document.fonts?.ready?.then(() => fitSingleLineTitles(document)).catch(() => {});
   handleAppBack();
 
   const bt = $("#brandTitle");

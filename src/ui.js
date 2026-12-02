@@ -531,6 +531,8 @@ function bindBackdropScrollGuard(backdropEl) {
   }, { passive: false });
 }
 
+let modalSeq = 0;
+
 export function closeModal(runOnClose = true) {
   if (state.activeConfirmOverlayDismiss) {
     const dismissOverlay = state.activeConfirmOverlayDismiss;
@@ -538,17 +540,30 @@ export function closeModal(runOnClose = true) {
     dismissOverlay();
     if (runOnClose) return;
   }
-  if (state.activeModalViewportCleanup) {
-    state.activeModalViewportCleanup();
-    state.activeModalViewportCleanup = null;
-  }
   const onClose = state.currentModal;
   const keepModal = state.currentModalKeep;
   state.currentModal = null;
   state.currentModalKeep = false;
   if (runOnClose && keepModal && typeof onClose === "function") {
-    try { Promise.resolve(onClose()).catch((err) => console.error(err)); } catch (err) { console.error(err); }
+    const seqBefore = modalSeq;
+    Promise.resolve()
+      .then(() => onClose())
+      .then(() => {
+        if (modalSeq === seqBefore && $("#modalBackdrop:not(.modal-closing)")) {
+          closeModal(false);
+        }
+      })
+      .catch((err) => {
+        console.error(err);
+        if (modalSeq === seqBefore && $("#modalBackdrop:not(.modal-closing)")) {
+          closeModal(false);
+        }
+      });
     return;
+  }
+  if (state.activeModalViewportCleanup) {
+    state.activeModalViewportCleanup();
+    state.activeModalViewportCleanup = null;
   }
   clearTimeout(state.activeModalCloseTimer);
   state.activeModalCloseTimer = null;
@@ -588,6 +603,7 @@ export function releaseModalKeyboard() {
 }
 
 export function modal(title, body, buttons = [], opts = {}) {
+  modalSeq++;
   clearTimeout(state.activeModalCloseTimer);
   state.activeModalCloseTimer = null;
   if (state.activeModalViewportCleanup) {
@@ -634,13 +650,7 @@ export function modal(title, body, buttons = [], opts = {}) {
   const closeBtnEl = $("#modalCloseBtn");
   if (closeBtnEl) {
     bindFastTap(closeBtnEl, () => {
-      if (opts.keepModalOnClose && opts.onClose) {
-        state.currentModal = null;
-        state.currentModalKeep = false;
-        opts.onClose();
-      } else {
-        closeModal();
-      }
+      closeModal(true);
     });
   }
   $("#modalRoot").querySelectorAll("[data-modal-action]").forEach((el) => bindFastTap(el, async () => {
