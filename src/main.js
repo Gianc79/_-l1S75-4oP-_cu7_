@@ -201,23 +201,46 @@ export async function init() {
     }
   });
 
-  // Pulsante Torna in cima
+  // Pulsante Torna in cima (reattivo istantaneamente anche durante scroll inerziale)
   {
     const topBtn = $("#productsTopBtn");
     let lastTopTap = 0;
+    const scrollToTopNow = () => {
+      const modalEl = $("#modalRoot .modal-backdrop:not(.modal-closing) .modal");
+      const target = modalEl ? (modalEl.querySelector(".modal-scroll-body") || modalEl) : null;
+      if (target) {
+        const prevOverflow = target.style.overflowY;
+        target.style.overflowY = "hidden";
+        target.scrollTop = 0;
+        requestAnimationFrame(() => {
+          target.style.overflowY = prevOverflow;
+          target.scrollTop = 0;
+          target.scrollTo({ top: 0, behavior: "auto" });
+        });
+      } else {
+        window.scrollTo({ top: 0, behavior: "auto" });
+        document.documentElement.scrollTop = 0;
+        document.body.scrollTop = 0;
+        requestAnimationFrame(() => {
+          window.scrollTo({ top: 0, behavior: "auto" });
+          document.documentElement.scrollTop = 0;
+          document.body.scrollTop = 0;
+        });
+      }
+    };
     const goTopNow = (e) => {
+      if (e.type === "pointerdown" && e.pointerType === "mouse" && e.button !== 0) return;
+      if (e && e.cancelable) e.preventDefault();
+      e?.stopPropagation?.();
       const nowTs = Date.now();
       if (nowTs - lastTopTap < 350) return;
       lastTopTap = nowTs;
-      if (e && e.cancelable) e.preventDefault();
-      e?.stopPropagation?.();
       clearTimeout(state.topBtnTimer);
       topBtn.classList.remove("visible");
-      const modalEl = $("#modalRoot .modal");
-      const target = modalEl ? (modalEl.querySelector(".modal-scroll-body") || modalEl) : window;
-      if (target === window) window.scrollTo({ top: 0, behavior: "smooth" });
-      else target.scrollTo({ top: 0, behavior: "smooth" });
+      scrollToTopNow();
     };
+    topBtn?.addEventListener("touchstart", goTopNow, { passive: false });
+    topBtn?.addEventListener("pointerdown", goTopNow);
     topBtn?.addEventListener("click", goTopNow);
   }
 

@@ -17,7 +17,8 @@ export async function openProductPickerModal(opts = {}) {
     keepOpenOnSelect = false,
     onSelect,
     onCreateNew,
-    onClose
+    onClose,
+    instant = false
   } = opts;
 
   const [products, storesList, cats, assoc, prices, stg, listItems] = await Promise.all([
@@ -86,7 +87,8 @@ export async function openProductPickerModal(opts = {}) {
     closeButton: true,
     backdropClose: false,
     keepModalOnClose: typeof onClose === "function",
-    onClose
+    onClose,
+    instant: !!instant
   });
 
   const searchInp = $("#pickerSearch");
@@ -239,11 +241,11 @@ export async function openProductPickerModal(opts = {}) {
 
   createBtn?.addEventListener("click", async () => {
     const prefillName = query.trim();
-    closeModal(false);
     await onCreateNew(prefillName, {
       selectedStore: selectedStore !== "all" && selectedStore !== "__none__" ? selectedStore : null,
       selectedCategory: selectedCat !== "all" && selectedCat !== "__none__" ? selectedCat : null
     });
+    closeModal(false, { immediate: true, skipScrollRestore: true });
   });
 
   paint();

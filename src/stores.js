@@ -265,9 +265,9 @@ export function openStoreForm() {
     const name = await check();
     if (!name) return;
     const { store, relinked } = await create(name);
-    closeModal(false);
     state.manageStoreId = store.id;
-    setPage("storeDetail");
+    await setPage("storeDetail");
+    closeModal(false, { immediate: true, skipScrollRestore: true });
     showToast(relinked ? "Negozio aggiunto e ricollegato allo storico" : "Negozio aggiunto");
   };
 

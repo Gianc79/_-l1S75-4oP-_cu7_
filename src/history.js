@@ -1,4 +1,4 @@
-// Storico liste salvate, menu utilità (backup/ripristino/guida/info) e import/export dati (v. 1.95)
+// Storico liste salvate, menu utilità (backup/ripristino/guida/info) e import/export dati (v. 1.96)
 import { Capacitor, registerPlugin } from "@capacitor/core";
 import { Directory, Encoding, Filesystem } from "@capacitor/filesystem";
 import { Share } from "@capacitor/share";
@@ -184,11 +184,11 @@ export async function openSavedListsWindow(mode = "load", opts = {}) {
     if (!l) return;
     const clearPromos = !!$("#clearPromosOnLoad")?.checked;
     await loadSavedList(l, { clearPromos });
-    closeModal(true);
+    closeModal(false);
   };
 
   modal(
-    save ? "Salva lista con nome" : "Carica lista salvata",
+    save ? "Salva lista con nome" : "Elenco liste salvate",
     body,
     save
       ? [
@@ -299,11 +299,16 @@ export async function openSavedListsWindow(mode = "load", opts = {}) {
       showToast("Nome aggiornato");
     };
 
+    overlay.addEventListener("pointerdown", (ev) => {
+      if (ev.target === overlay) {
+        ev.preventDefault();
+        ev.stopPropagation();
+      }
+    });
     overlay.addEventListener("click", (ev) => {
       if (ev.target === overlay) {
+        ev.preventDefault();
         ev.stopPropagation();
-        cancelInlineRename();
-        releaseModalKeyboard();
       }
     });
     cancelRenBtn?.addEventListener("click", (ev) => {
@@ -368,7 +373,10 @@ export async function openSavedListsWindow(mode = "load", opts = {}) {
     const yes = await confirmDialog("Elimina lista", `La lista \u201C${esc(l.name)}\u201D verr\xE0 rimossa definitivamente.`, "Elimina", { overlay: true, cancelFirst: true, blueHeader: true });
     if (!yes) return false;
     await delOne("savedLists", l.id);
-    if (l.id === curId) await setCurrentSavedList(null);
+    if (l.id === curId) {
+      await replaceItems([]);
+      await setCurrentSavedList(null);
+    }
     await render();
     await openSavedListsWindow(mode, opts);
     showToast("Lista eliminata");
@@ -379,7 +387,10 @@ export async function openSavedListsWindow(mode = "load", opts = {}) {
     const yes = await confirmDialog("Elimina tutte le liste", "Tutte le liste salvate verranno rimosse definitivamente.", "Elimina tutte", { overlay: true, cancelFirst: true, blueHeader: true });
     if (!yes) return;
     for (const l of lists) await delOne("savedLists", l.id);
-    if (curId) await setCurrentSavedList(null);
+    if (curId) {
+      await replaceItems([]);
+      await setCurrentSavedList(null);
+    }
     await render();
     await openSavedListsWindow(mode, opts);
     showToast("Liste eliminate");

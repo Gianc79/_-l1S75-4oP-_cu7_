@@ -343,7 +343,7 @@ export async function openProductForm(
     presetStore: extraOpts.presetStore || null,
     defaultAddToList: !!extraOpts.defaultAddToList
   };
-  setPage("productForm");
+  return setPage("productForm");
 }
 
 function buildCoreDescKey(itemNameVal, brandVal, packQtyVal, packUnitVal, packagingVal, packPiecesVal) {
@@ -1248,10 +1248,10 @@ async function saveProductForm({ productId, returnPage, returnCategoryId, return
     $("#prodCategoryTrigger")?.classList.toggle("invalid", catMiss);
     $("#prodPackQty")?.classList.toggle("invalid", packQtyBad);
     $("#prodPackPieces")?.classList.toggle("invalid", packPiecesBad);
-    if (itemNameMiss) showToast(`Inserisci il nome (max ${PROD_NAME_MAX} caratteri).`);
+    if (itemNameMiss) showToast("Inserisci il nome.");
     else if (catMiss) showToast("Seleziona un reparto.");
-    else if (packQtyBad) showToast("Inserisci un contenuto netto valido (max 9999, 3 decimali).");
-    else if (packPiecesBad) showToast("Nr. Pezzi/Confezione non valido (intero 1\u20139999).");
+    else if (packQtyBad) showToast("Inserisci un contenuto netto valido.");
+    else if (packPiecesBad) showToast("Nr. Pezzi/Confezione non valido.");
     else showToast("Controlla i campi evidenziati.");
     return;
   }
@@ -1266,14 +1266,14 @@ async function saveProductForm({ productId, returnPage, returnCategoryId, return
     addQty = parseQty(rawQty);
     const isIntAdd = isConfezionePackaging(packaging, unit) || unit === "pz";
     if (!qtyValid(addQty, unit, packaging)) {
-      showToast(isIntAdd ? "Quantit\xE0 lista: numero intero da 1 a 9999." : "Quantit\xE0 lista non valida (max 9999, 3 decimali).");
+      showToast(isIntAdd ? "Quantit\xE0 lista: numero intero da 1 a 9999." : "Quantit\xE0 lista non valida.");
       return;
     }
     if ($("#addNewProdFreeOffer")?.checked) {
       addDiscountUnitMinor = 0;
     } else {
       const discMinor = eurosFromInput(($("#addNewProdDiscount")?.value || "").trim());
-      if (Number.isNaN(discMinor)) { showToast("Controlla il prezzo scontato (0\u20139999, max 2 decimali)."); return; }
+      if (Number.isNaN(discMinor)) { showToast("Controlla il prezzo scontato."); return; }
       addDiscountUnitMinor = discMinor !== null && discMinor >= 0 ? discMinor : null;
     }
   }

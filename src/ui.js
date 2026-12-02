@@ -501,7 +501,14 @@ function lockBackgroundScroll() {
   document.body.style.top = `-${lockedScrollY}px`;
 }
 
-function unlockBackgroundScroll() {
+export function syncLockedScrollY(y) {
+  lockedScrollY = Math.max(0, Number(y) || 0);
+  if (isBgScrollLocked) {
+    document.body.style.top = `-${lockedScrollY}px`;
+  }
+}
+
+function unlockBackgroundScroll(skipScrollRestore = false) {
   if ($("#modalBackdrop:not(.modal-closing), #confirmOverlayBackdrop")) return;
   if (!isBgScrollLocked) return;
   isBgScrollLocked = false;
@@ -509,7 +516,7 @@ function unlockBackgroundScroll() {
   document.documentElement.classList.remove("modal-open");
   document.body.classList.remove("modal-open");
   document.body.style.top = "";
-  window.scrollTo({ top: y, behavior: "auto" });
+  window.scrollTo({ top: skipScrollRestore ? 0 : y, behavior: "auto" });
 }
 
 function bindBackdropScrollGuard(backdropEl) {
@@ -533,7 +540,7 @@ function bindBackdropScrollGuard(backdropEl) {
 
 let modalSeq = 0;
 
-export function closeModal(runOnClose = true) {
+export function closeModal(runOnClose = true, closeOpts = {}) {
   if (state.activeConfirmOverlayDismiss) {
     const dismissOverlay = state.activeConfirmOverlayDismiss;
     state.activeConfirmOverlayDismiss = null;
@@ -568,25 +575,27 @@ export function closeModal(runOnClose = true) {
   clearTimeout(state.activeModalCloseTimer);
   state.activeModalCloseTimer = null;
   const bd = $("#modalBackdrop");
+  const immediate = !!closeOpts?.immediate;
+  const skipScrollRestore = !!closeOpts?.skipScrollRestore;
   const finishClose = () => {
     clearTimeout(state.activeModalCloseTimer);
     state.activeModalCloseTimer = null;
     if (bd && bd.isConnected && bd.classList.contains("modal-closing")) {
       bd.remove();
     }
-    unlockBackgroundScroll();
+    unlockBackgroundScroll(skipScrollRestore);
     updateScrollTopButton();
   };
   const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
-  if (bd && !bd.classList.contains("modal-closing") && !reducedMotion) {
+  if (bd && !bd.classList.contains("modal-closing") && !reducedMotion && !immediate) {
     bd.classList.remove("modal-opening");
     bd.classList.add("modal-closing");
-    unlockBackgroundScroll();
+    unlockBackgroundScroll(skipScrollRestore);
     updateScrollTopButton();
     state.activeModalCloseTimer = setTimeout(finishClose, 180);
   } else {
     if (bd && bd.isConnected) bd.remove();
-    unlockBackgroundScroll();
+    unlockBackgroundScroll(skipScrollRestore);
     updateScrollTopButton();
   }
   if (runOnClose && typeof onClose === "function") {
@@ -620,7 +629,7 @@ export function modal(title, body, buttons = [], opts = {}) {
   if (existingBackdrop && existingBackdrop.classList.contains("modal-closing")) {
     existingBackdrop.remove();
   }
-  const modalClasses = ["modal", isSwitch ? "modal-switch" : "modal-enter"];
+  const modalClasses = ["modal", (isSwitch || opts.instant) ? "modal-switch" : "modal-enter"];
   if (opts.sheet) modalClasses.push("modal-sheet");
   if (opts.stickyFooter) modalClasses.push("modal-has-sticky-footer");
   if (opts.wide) modalClasses.push("modal-wide");
@@ -637,9 +646,11 @@ export function modal(title, body, buttons = [], opts = {}) {
     backdrop.className = backdropClass;
     backdrop.innerHTML = sectionHtml;
   } else {
-    $("#modalRoot").innerHTML = `<div class="${backdropClass} modal-opening" id="modalBackdrop">${sectionHtml}</div>`;
+    $("#modalRoot").innerHTML = `<div class="${backdropClass}${opts.instant ? "" : " modal-opening"}" id="modalBackdrop">${sectionHtml}</div>`;
     backdrop = $("#modalBackdrop");
-    backdrop.addEventListener("animationend", () => backdrop.classList.remove("modal-opening"), { once: true });
+    if (!opts.instant) {
+      backdrop.addEventListener("animationend", () => backdrop.classList.remove("modal-opening"), { once: true });
+    }
   }
   const modalEl = backdrop.querySelector(".modal");
   if (modalEl) {
@@ -837,7 +848,9 @@ export function setDropdownValue(id, val) {
 }
 
 export function setPage(p, opts = {}) {
-  if (state.page === "list" && p !== "list") state.listScrollY = window.scrollY;
+  if (state.page === "list" && p !== "list") {
+    state.listScrollY = isBgScrollLocked ? lockedScrollY : window.scrollY;
+  }
   const returningToList = p === "list" && state.page !== "list";
   const remember = opts.remember !== false;
   if (p !== state.page && remember) {
@@ -855,10 +868,16 @@ export function setPage(p, opts = {}) {
   state.page = p;
   state.pendingScrollTop = !returningToList;
   if (returningToList) state.restoreListScroll = true;
-  render();
+  return render();
 }
 
 export function goBack(fallbackPage = "list") {
+  const fixedOverlay = document.querySelector(".saved-rename-overlay.is-fixed-overlay");
+  if (fixedOverlay) {
+    fixedOverlay.remove();
+    releaseModalKeyboard();
+    return;
+  }
   if ($("#modalRoot .modal-backdrop:not(.modal-closing) .modal")) {
     closeModal();
     return;

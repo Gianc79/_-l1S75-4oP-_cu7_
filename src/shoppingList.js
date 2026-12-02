@@ -1,10 +1,10 @@
-// Lista della spesa attiva: esperienza in corsia ad una mano, filtri negozio/reparto, editor In corsia, sostituzione e celebrazione cassa (v. 1.95)
+// Lista della spesa attiva: esperienza in corsia ad una mano, filtri negozio/reparto, editor In corsia, sostituzione e celebrazione cassa (v. 1.96)
 import { state } from "./state.js";
 import { ICONS, SVG_FILTER_CLEAR, SWIPE_REPLACE_SVG } from "./data.js";
 import { $, bindNumericValidation, buildPriceLookup, computeListItemPricing, displayUnit, esc, eurosFromInput, fitSingleLineTitles, fitStoreChipLabels, fmtQtyUnit, isConfezionePackaging, money, moneyPerUnit, moneyPlain, now, parseQty, productDisplayParts, qtyValid, quantityStepValue, storeChipHtml, storeHasColors, uuid } from "./calculations.js";
 import { activeItems, activeList, allCategoriesSorted, allStoresSorted, delOne, getAll, getOne, putOne, replaceItems, settings, snapshotItems, txDone } from "./storage.js";
-import { bindSwipeDelete, closeModal, confirmDialog, customDropdown, modal, releaseModalKeyboard, resetGlobalInputUndoBaseline, selectAllOnFocus, setPage, showToast, showUndoToast, singleFilterHtml, swipeWrap, updateHeader, updateSingleFilterUI, wireCustomDropdown, wireSingleFilter } from "./ui.js";
-import { currentSavedListId, isSavedListModified, openSavedListsWindow, setCurrentSavedList } from "./history.js";
+import { bindSwipeDelete, closeModal, confirmDialog, customDropdown, modal, releaseModalKeyboard, resetGlobalInputUndoBaseline, selectAllOnFocus, setPage, showToast, showUndoToast, singleFilterHtml, swipeWrap, syncLockedScrollY, updateHeader, updateSingleFilterUI, wireCustomDropdown, wireSingleFilter } from "./ui.js";
+import { currentSavedListId, isSavedListModified, openSavedListsWindow, saveListAs, setCurrentSavedList } from "./history.js";
 import { openArchiveCurrentListModal } from "./archive.js";
 import { commitProductPayload, openProductForm } from "./products.js";
 import { openProductPickerModal } from "./picker.js";
@@ -94,9 +94,9 @@ function showCheckoutCelebration(storeLabel = "", summary = null) {
       {
         label: "Archivia spesa",
         class: "btn-primary",
-        action: () => {
-          closeModal(false);
-          openArchiveCurrentListModal({ returnPage: "list" });
+        action: async () => {
+          await openArchiveCurrentListModal({ returnPage: "list" });
+          closeModal(false, { immediate: true, skipScrollRestore: true });
         }
       }
     ],
@@ -211,7 +211,7 @@ export async function renderList() {
     ? `${allValidItems.length} ${allValidItems.length === 1 ? "articolo" : "articoli"}${listStores.length ? ` \u00B7 ${listStores.length} ${listStores.length === 1 ? "negozio" : "negozi"}` : ""}`
     : "";
   const subtitleHtml = (subtitleStatsText || isMod)
-    ? `<div class="list-subtitle-row muted small tnum">${subtitleStatsText ? `<span>${subtitleStatsText}</span>` : ""}${isMod ? '<span class="list-mod-badge">modificata</span>' : ""}</div>`
+    ? `<div class="list-subtitle-row muted small tnum">${subtitleStatsText ? `<span>${subtitleStatsText}</span>` : ""}${isMod ? '<button type="button" class="list-mod-badge list-save-badge-btn" id="quickSaveListBtn">salva</button>' : ""}</div>`
     : "";
 
   const listStoreOpts = (hasNoStore ? [{ id: "__none__", label: "Senza negozio", html: '<span class="it">Senza negozio</span>' }] : [])
@@ -442,6 +442,21 @@ export async function renderList() {
 
   // Event wiring
   $("#listMenuBtn")?.addEventListener("click", () => openListMenu());
+  $("#quickSaveListBtn")?.addEventListener("click", async () => {
+    if (!curSavedList) return;
+    if (!allValidItems.length) { showToast("La lista \xE8 vuota."); return; }
+    const prevSavedList = {
+      ...curSavedList,
+      items: Array.isArray(curSavedList.items) ? curSavedList.items.map((x) => ({ ...x })) : []
+    };
+    await saveListAs(curSavedList.name, curSavedList);
+    await renderList();
+    showUndoToast("Lista salvata", async () => {
+      await putOne("savedLists", prevSavedList);
+      await setCurrentSavedList(prevSavedList.id);
+      if (state.page === "list") await renderList();
+    });
+  });
 
   if (allValidItems.length > 0) {
     wireSingleFilter("listStoreFilter", {
@@ -478,7 +493,7 @@ export async function renderList() {
 }
 
 // Menu compatto opzioni lista (Salva, Carica, Nuova sessione/rimuovi spunte, Svuota)
-export async function openListMenu() {
+export async function openListMenu(opts = {}) {
   const [items, savedLists, products, storesList, cats] = await Promise.all([
     activeItems(),
     getAll("savedLists"),
@@ -514,7 +529,7 @@ export async function openListMenu() {
       </button>
       <button type="button" class="action-sheet-item" id="lmLoad"${savedLists.length ? "" : " disabled"}>
         <span class="action-sheet-ico is-green">${ICONS.listCheck}</span>
-        <span class="action-sheet-txt"><strong>Carica lista salvata</strong><span class="muted small">${savedLists.length} ${savedLists.length === 1 ? "lista disponibile" : "liste disponibili"}</span></span>
+        <span class="action-sheet-txt"><strong>Elenco liste salvate</strong><span class="muted small">${savedLists.length} ${savedLists.length === 1 ? "lista disponibile" : "liste disponibili"}</span></span>
       </button>
     </div>
     <div class="action-sheet-group">
@@ -535,7 +550,7 @@ export async function openListMenu() {
     </div>
   </div>`;
 
-  modal("Opzioni lista", body, [], { alignTop: true, blueHeader: true, closeButton: true, backdropClose: false });
+  modal("Opzioni lista", body, [], { alignTop: true, blueHeader: true, closeButton: true, backdropClose: false, instant: !!opts?.instant });
 
   // Uniforma l'altezza di tutte le opzioni della finestra (es. pari a "Salva lista con nome")
   const menuItems = [...document.querySelectorAll("#modalRoot .action-sheet-groups .action-sheet-item")];
@@ -551,15 +566,18 @@ export async function openListMenu() {
   $("#lmLoad")?.addEventListener("click", () => {
     openSavedListsWindow("load", { onClose: () => openListMenu() });
   });
-  $("#lmArchive")?.addEventListener("click", () => {
-    closeModal(false);
-    openArchiveCurrentListModal({
+  $("#lmArchive")?.addEventListener("click", async () => {
+    await openArchiveCurrentListModal({
       returnPage: "list",
-      onCancel: () => {
-        setPage("list", { clearStack: true });
-        setTimeout(() => openListMenu(), 0);
+      onCancel: async () => {
+        await openListMenu({ instant: true });
+        syncLockedScrollY(state.listScrollY || 0);
+        state.page = "list";
+        state.pageStack = [];
+        await render();
       }
     });
+    closeModal(false, { immediate: true, skipScrollRestore: true });
   });
   $("#lmUncheck")?.addEventListener("click", async () => {
     closeModal(false);
@@ -605,7 +623,7 @@ export async function openListMenu() {
 }
 
 // Aggiungi articolo alla lista (Picker unificato + creazione rapida)
-export async function openAddItem() {
+export async function openAddItem(opts = {}) {
   const curItems = await activeItems();
   const inListSet = new Set(curItems.map((i) => i.productId));
   const initStore = state.selectedStore && state.selectedStore !== "__none__" ? state.selectedStore : "all";
@@ -618,6 +636,7 @@ export async function openAddItem() {
     inListProductIds: inListSet,
     createNewLabel: "Crea nuovo articolo e aggiungi",
     keepOpenOnSelect: true,
+    instant: !!opts?.instant,
     onSelect: async (prod, ctx) => {
       await openNewListItemEditor(prod.id, {
         preselectedStoreId: ctx?.selectedStore || null,
@@ -625,11 +644,12 @@ export async function openAddItem() {
       });
     },
     onCreateNew: (prefillName, ctx) => {
-      openProductForm(null, "list", null, async () => {
+      return openProductForm(null, "list", null, async () => {
+        await openAddItem({ instant: true });
+        syncLockedScrollY(state.listScrollY || 0);
         state.page = "list";
         state.pageStack = [];
         await render();
-        await openAddItem();
       }, ctx?.selectedCategory || null, [], null, {
         prefillName,
         presetStore: ctx?.selectedStore || (initStore !== "all" ? initStore : null),
@@ -660,6 +680,7 @@ async function openReplaceItemPicker(itemId, returnOpts = {}) {
     inListProductIds: inListOthers,
     createNewLabel: "Crea nuovo sostituto",
     keepOpenOnSelect: !!returnOpts.returnToEditor,
+    instant: !!returnOpts?.instant,
     onClose: returnOpts.returnToEditor
       ? () => reopenEditorIfNeeded({
         draftItem: returnOpts.draftItem,
@@ -701,12 +722,13 @@ async function openReplaceItemPicker(itemId, returnOpts = {}) {
       });
     },
     onCreateNew: (prefillName, ctx) => {
-      openProductForm(null, returnOpts.returnToEditor ? "editor" : "replaceItem", null, async (res) => {
-        state.page = "list";
-        state.pageStack = [];
-        await render();
+      return openProductForm(null, returnOpts.returnToEditor ? "editor" : "replaceItem", null, async (res) => {
         if (!res?.saved || !res.product) {
-          await openReplaceItemPicker(item.id, returnOpts);
+          await openReplaceItemPicker(item.id, { ...returnOpts, instant: true });
+          syncLockedScrollY(state.listScrollY || 0);
+          state.page = "list";
+          state.pageStack = [];
+          await render();
           return;
         }
         const baseQty = Number(returnOpts.draftItem?.quantity ?? item.quantity) || 1;
@@ -722,8 +744,13 @@ async function openReplaceItemPicker(itemId, returnOpts = {}) {
           await openItemEditor(item.id, {
             draftItem: nextDraft,
             pendingReplaceProduct: res.product,
-            pendingProductSave: res.pendingProductSave || null
+            pendingProductSave: res.pendingProductSave || null,
+            instant: true
           });
+          syncLockedScrollY(state.listScrollY || 0);
+          state.page = "list";
+          state.pageStack = [];
+          await render();
           return;
         }
         await putOne("shoppingListItems", {
@@ -734,7 +761,9 @@ async function openReplaceItemPicker(itemId, returnOpts = {}) {
           manualUnitPriceMinor: null,
           updatedAt: now()
         });
-        await renderList();
+        state.page = "list";
+        state.pageStack = [];
+        await render();
       }, ctx?.selectedCategory || activeProd?.categoryId || null, [], null, {
         prefillName,
         presetStore: (returnOpts.draftItem?.storeId ?? item.storeId) || ctx?.selectedStore || null
@@ -823,11 +852,12 @@ async function openItemEditor(itemId, extra = {}) {
     storesList,
     priceLookup,
     pendingProductSave: extra.pendingProductSave || null,
-    pendingReplaceProduct: extra.pendingReplaceProduct || null
+    pendingReplaceProduct: extra.pendingReplaceProduct || null,
+    instant: !!extra.instant
   });
 }
 
-async function openUnifiedItemSheet({ mode, product, categoryName = "", item, storesList, priceLookup, pendingProductSave = null, pendingReplaceProduct = null, onReturn = undefined }) {
+async function openUnifiedItemSheet({ mode, product, categoryName = "", item, storesList, priceLookup, pendingProductSave = null, pendingReplaceProduct = null, onReturn = undefined, instant = false }) {
   const isAdd = mode === "add";
   const dp = productDisplayParts(product);
   const du = displayUnit(product);
@@ -879,7 +909,7 @@ async function openUnifiedItemSheet({ mode, product, categoryName = "", item, st
         <div class="aisle-prod-title">${dp.titleHtml}</div>
         ${dp.brand ? `<div class="aisle-prod-brand brand-bold-blue">${esc(dp.brand)}</div>` : ""}
         ${categoryName ? `<div class="aisle-prod-dept">${esc(categoryName)}</div>` : ""}
-        ${hasPendingChanges ? `<div class="aisle-pending-note">Modifiche pronte: premi Salva o Nel carrello per confermare, o &quot;x&quot; per annullare.</div>` : ""}
+        ${hasPendingChanges ? `<div class="aisle-pending-note">Modifiche pronte: premi Salva o Metti nel carrello per confermare, o &quot;x&quot; per annullare.</div>` : ""}
         ${quickToolsHtml}
       </div>
 
@@ -973,9 +1003,10 @@ async function openUnifiedItemSheet({ mode, product, categoryName = "", item, st
     const manualAmountMinor = promoUnitMinor !== null ? Math.round(promoUnitMinor * qty) : null;
 
     if (isAdd) {
-      await actuallyAddItem(targetProductId, storeId, qty, manualAmountMinor, manualUnitPriceMinor);
+      const checkedOnAdd = markChecked === true;
+      await actuallyAddItem(targetProductId, storeId, qty, manualAmountMinor, manualUnitPriceMinor, checkedOnAdd);
       await renderList();
-      showToast("Articolo aggiunto alla lista");
+      showToast(checkedOnAdd ? "Articolo messo nel carrello" : "Articolo aggiunto alla lista");
       closeModal(true);
     } else {
       const nextChecked = markChecked !== null ? markChecked : !!item.checked;
@@ -1012,13 +1043,13 @@ async function openUnifiedItemSheet({ mode, product, categoryName = "", item, st
 
   const buttons = isAdd
     ? [
-      { label: "Annulla", class: "btn-plain", action: () => closeModal(true) },
-      { label: "Aggiungi alla lista", class: "btn-primary", action: () => saveAction(false) }
+      { label: "Metti nel carrello", labelHtml: "Metti nel<br>carrello", class: "btn-create-new", action: () => saveAction(true) },
+      { label: "Aggiungi alla lista", labelHtml: "Aggiungi alla<br>lista", class: "btn-primary", action: () => saveAction(false) }
     ]
     : (!item.checked
       ? [
         { label: "Salva", class: "btn-primary", action: () => saveAction(false) },
-        { label: "Nel carrello", class: "btn-create-new", action: () => saveAction(true) }
+        { label: "Metti nel carrello", labelHtml: "Metti nel<br>carrello", class: "btn-create-new", action: () => saveAction(true) }
       ]
       : [
         { label: "Annulla", class: "btn-plain", action: () => closeModal(false) },
@@ -1032,7 +1063,8 @@ async function openUnifiedItemSheet({ mode, product, categoryName = "", item, st
     closeButton: true,
     backdropClose: false,
     keepModalOnClose: !!(isAdd && onReturn),
-    onClose: isAdd ? onReturn : undefined
+    onClose: isAdd ? onReturn : undefined,
+    instant: !!instant
   });
 
   wireCustomDropdown("aisleStore");
@@ -1183,35 +1215,38 @@ async function openUnifiedItemSheet({ mode, product, categoryName = "", item, st
   });
 
   // Azioni rapide "Anagrafica" e "Sostituisci" -> tornano sempre a "In corsia"
-  $("#aisleEditProductBtn")?.addEventListener("click", () => {
+  $("#aisleEditProductBtn")?.addEventListener("click", async () => {
     const draftSnapshot = buildDraftSnapshot();
-    closeModal(false);
-    openProductForm(
+    await openProductForm(
       product.id,
       "editor",
       null,
       async (res) => {
-        state.page = "list";
-        state.pageStack = [];
-        await render();
         if (res?.saved && res.pendingProductSave) {
           await openItemEditor(item.id, {
             pendingProductSave: res.pendingProductSave,
             pendingReplaceProduct,
-            draftItem: draftSnapshot
+            draftItem: draftSnapshot,
+            instant: true
           });
         } else {
           await openItemEditor(item.id, {
             pendingProductSave,
             pendingReplaceProduct,
-            draftItem: draftSnapshot
+            draftItem: draftSnapshot,
+            instant: true
           });
         }
+        syncLockedScrollY(state.listScrollY || 0);
+        state.page = "list";
+        state.pageStack = [];
+        await render();
       },
       null,
       pendingProductSave?.pendingCategories || [],
       pendingProductSave || null
     );
+    closeModal(false, { immediate: true, skipScrollRestore: true });
   });
 
   $("#aisleReplaceBtn")?.addEventListener("click", () => {

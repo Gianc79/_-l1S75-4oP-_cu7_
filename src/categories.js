@@ -1,4 +1,4 @@
-// Gestione reparti (categorie) e dettaglio a piena pagina con picker unificato (v. 1.95)
+// Gestione reparti (categorie) e dettaglio a piena pagina con picker unificato (v. 1.96)
 import { state } from "./state.js";
 import { ICONS, TRASH_OFFICE } from "./data.js";
 import { $, buildPriceLookup, computeListItemPricing, displayUnit, esc, filterBySearch, fitSingleLineTitles, moneyPerUnit, norm, now, productDisplayParts, productSearchText, uuid } from "./calculations.js";
@@ -377,7 +377,7 @@ export async function renderCategoryDetail(id) {
   ms.addEventListener("input", paint);
   paint();
 
-  const openAssignPicker = async () => {
+  const openAssignPicker = async (pickerOpts = {}) => {
     const [cmap, latestProds] = await Promise.all([categoryMap(), allProductsSorted()]);
     const currentLinked = new Set(latestProds.filter((p) => p.categoryId === id).map((p) => p.id));
     await openProductPickerModal({
@@ -387,6 +387,7 @@ export async function renderCategoryDetail(id) {
       excludeProductIds: currentLinked,
       createNewLabel: "Crea nuovo articolo",
       keepOpenOnSelect: true,
+      instant: !!pickerOpts?.instant,
       onSelect: async (pr) => {
         if (pr.categoryId && pr.categoryId !== id && cmap[pr.categoryId]) {
           const yes = await confirmDialog(
@@ -403,17 +404,17 @@ export async function renderCategoryDetail(id) {
         showToast("Articolo abbinato al reparto");
       },
       onCreateNew: (prefillName) => {
-        openProductForm(null, "categoryDetail", id, async () => {
+        return openProductForm(null, "categoryDetail", id, async () => {
+          await openAssignPicker({ instant: true });
           state.detailCategoryId = id;
           state.page = "categoryDetail";
           await render();
-          await openAssignPicker();
         }, id, [], null, { prefillName });
       }
     });
   };
 
-  $("#catAddProduct")?.addEventListener("click", openAssignPicker);
+  $("#catAddProduct")?.addEventListener("click", () => openAssignPicker());
 }
 
 export async function openCategoryForm(id) {
