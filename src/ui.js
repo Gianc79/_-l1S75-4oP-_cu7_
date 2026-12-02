@@ -489,6 +489,48 @@ export function bindFastTap(el, handler) {
   });
 }
 
+let lockedScrollY = 0;
+let isBgScrollLocked = false;
+
+function lockBackgroundScroll() {
+  if (isBgScrollLocked) return;
+  lockedScrollY = window.scrollY || document.documentElement.scrollTop || 0;
+  isBgScrollLocked = true;
+  document.documentElement.classList.add("modal-open");
+  document.body.classList.add("modal-open");
+  document.body.style.top = `-${lockedScrollY}px`;
+}
+
+function unlockBackgroundScroll() {
+  if ($("#modalBackdrop:not(.modal-closing), #confirmOverlayBackdrop")) return;
+  if (!isBgScrollLocked) return;
+  isBgScrollLocked = false;
+  const y = lockedScrollY;
+  document.documentElement.classList.remove("modal-open");
+  document.body.classList.remove("modal-open");
+  document.body.style.top = "";
+  window.scrollTo({ top: y, behavior: "auto" });
+}
+
+function bindBackdropScrollGuard(backdropEl) {
+  if (!backdropEl || backdropEl.dataset.scrollGuardBound) return;
+  backdropEl.dataset.scrollGuardBound = "1";
+  backdropEl.addEventListener("touchmove", (e) => {
+    const scrollable = e.target?.closest?.(".modal-scroll-body, .modal-body, .custom-dropdown-menu, .store-filter-menu, .chip-scroll");
+    if (!scrollable) {
+      if (e.cancelable) e.preventDefault();
+      return;
+    }
+    const isHoriz = scrollable.classList.contains("chip-scroll");
+    const canScroll = isHoriz
+      ? (scrollable.scrollWidth > scrollable.clientWidth + 1)
+      : (scrollable.scrollHeight > scrollable.clientHeight + 1);
+    if (!canScroll && e.cancelable) {
+      e.preventDefault();
+    }
+  }, { passive: false });
+}
+
 export function closeModal(runOnClose = true) {
   if (state.activeConfirmOverlayDismiss) {
     const dismissOverlay = state.activeConfirmOverlayDismiss;
@@ -517,16 +559,19 @@ export function closeModal(runOnClose = true) {
     if (bd && bd.isConnected && bd.classList.contains("modal-closing")) {
       bd.remove();
     }
+    unlockBackgroundScroll();
     updateScrollTopButton();
   };
   const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
   if (bd && !bd.classList.contains("modal-closing") && !reducedMotion) {
     bd.classList.remove("modal-opening");
     bd.classList.add("modal-closing");
+    unlockBackgroundScroll();
     updateScrollTopButton();
     state.activeModalCloseTimer = setTimeout(finishClose, 180);
   } else {
     if (bd && bd.isConnected) bd.remove();
+    unlockBackgroundScroll();
     updateScrollTopButton();
   }
   if (runOnClose && typeof onClose === "function") {
@@ -631,6 +676,8 @@ export function modal(title, body, buttons = [], opts = {}) {
 
   const scrollTarget = modalEl.querySelector(".modal-scroll-body") || modalEl;
   scrollTarget.addEventListener("scroll", updateScrollTopButton, { passive: true });
+  bindBackdropScrollGuard(backdrop);
+  lockBackgroundScroll();
   updateScrollTopButton();
 }
 
@@ -665,6 +712,7 @@ export async function confirmDialog(title, message, confirmText = "Elimina", opt
       const cleanup = () => {
         if (state.activeConfirmOverlayDismiss === dismiss) state.activeConfirmOverlayDismiss = null;
         overlay.remove();
+        unlockBackgroundScroll();
       };
       const dismiss = () => {
         cleanup();
@@ -678,7 +726,9 @@ export async function confirmDialog(title, message, confirmText = "Elimina", opt
         if (typeof opts.onConfirm === "function") opts.onConfirm();
         if (!settled) { settled = true; resolve(true); }
       });
+      bindBackdropScrollGuard(overlay);
       root.appendChild(overlay);
+      lockBackgroundScroll();
       return;
     }
     const confirmBtn = {
@@ -803,10 +853,16 @@ export function goBack(fallbackPage = "list") {
     closeModal();
     return;
   }
-  if (state.page === "productForm" && state.productReturnPage === "editor" && typeof state.productReturnFn === "function") {
+  if (state.page === "productForm" && typeof state.productReturnFn === "function") {
     const fn = state.productReturnFn;
     state.productReturnFn = null;
     fn({ saved: false });
+    return;
+  }
+  if (state.page === "archiveWizard" && typeof state.archiveWizardCancelFn === "function") {
+    const fn = state.archiveWizardCancelFn;
+    state.archiveWizardCancelFn = null;
+    fn();
     return;
   }
   if (state.pageStack.length) {
@@ -1046,7 +1102,7 @@ export function wireSingleFilter(id, { onSelect, searchMaxLength = null, searchU
   });
 }
 
-export function customDropdown(id, selectedId, options, includeNone = true, inline = false, searchable = false) {
+export function customDropdown(id, selectedId, options, includeNone = true, inline = false, searchable = false, searchOpts = {}) {
   const choices = (includeNone ? [{ id: "", name: "Nessuno", menuName: "Nessuno", labelHtml: "", menuHtml: "", disabled: false, divider: false }] : [])
     .concat(options.map((x) => ({
       id: x.id,
@@ -1059,16 +1115,23 @@ export function customDropdown(id, selectedId, options, includeNone = true, inli
     })));
   const selectable = choices.filter((x) => !x.divider);
   const current = selectable.find((x) => x.id === (selectedId || "")) || selectable[0] || { id: "", name: "Nessuno", menuName: "Nessuno", labelHtml: "", menuHtml: "" };
-  return `<div class="custom-dropdown${inline ? " inline-dd" : ""}" data-custom-dropdown="${esc(id)}"><input type="hidden" id="${esc(id)}" value="${esc(current.id)}"><button type="button" class="custom-dropdown-trigger" id="${esc(id)}Trigger" aria-haspopup="listbox" aria-expanded="false"><span class="dd-label-txt${current.id === "__none__" ? " it" : ""}" id="${esc(id)}Label">${current.labelHtml || esc(current.name)}</span><span class="dd-chevron">${ICONS.chevronDown}</span></button><div class="custom-dropdown-menu" id="${esc(id)}Menu" role="listbox" hidden>${searchable ? '<div class="dd-search-wrap"><input type="text" class="dd-search" placeholder="Cerca\u2026" autocomplete="off"><button type="button" class="dd-clear" hidden aria-label="Cancella testo">\u00D7</button></div>' : ""}${choices.map((x) => x.divider ? `<div class="custom-dropdown-divider" role="presentation">${esc(x.name)}</div>` : `<button type="button" class="custom-dropdown-option ${x.id === current.id ? "selected" : ""}${x.disabled ? " is-disabled" : ""}" role="option" aria-selected="${x.id === current.id ? "true" : "false"}" ${x.disabled ? 'disabled aria-disabled="true"' : ""} data-dropdown-id="${esc(id)}" data-value="${esc(x.id)}" data-label="${esc(x.name)}"${x.labelHtml ? ` data-label-html="${esc(x.labelHtml)}"` : ""}>${x.menuHtml || x.labelHtml || esc(x.menuName || x.name)}</button>`).join("")}${searchable ? '<div class="filter-empty-msg muted small" hidden>Nessun risultato.</div>' : ""}</div></div>`;
+  const sMax = Number.isInteger(searchOpts?.searchMaxLength) && searchOpts.searchMaxLength > 0 ? ` maxlength="${searchOpts.searchMaxLength}"` : "";
+  const sUpAttr = searchOpts?.searchUppercase ? ' autocapitalize="characters"' : "";
+  const sCls = searchOpts?.searchUppercase ? "dd-search force-upper" : "dd-search";
+  return `<div class="custom-dropdown${inline ? " inline-dd" : ""}" data-custom-dropdown="${esc(id)}"><input type="hidden" id="${esc(id)}" value="${esc(current.id)}"><button type="button" class="custom-dropdown-trigger" id="${esc(id)}Trigger" aria-haspopup="listbox" aria-expanded="false"><span class="dd-label-txt${current.id === "__none__" ? " it" : ""}" id="${esc(id)}Label">${current.labelHtml || esc(current.name)}</span><span class="dd-chevron">${ICONS.chevronDown}</span></button><div class="custom-dropdown-menu" id="${esc(id)}Menu" role="listbox" hidden>${searchable ? `<div class="dd-search-wrap"><input type="text" class="${sCls}" placeholder="Cerca\u2026" autocomplete="off"${sMax}${sUpAttr}><button type="button" class="dd-clear" hidden aria-label="Cancella testo">\u00D7</button></div>` : ""}${choices.map((x) => x.divider ? `<div class="custom-dropdown-divider" role="presentation">${esc(x.name)}</div>` : `<button type="button" class="custom-dropdown-option ${x.id === current.id ? "selected" : ""}${x.disabled ? " is-disabled" : ""}" role="option" aria-selected="${x.id === current.id ? "true" : "false"}" ${x.disabled ? 'disabled aria-disabled="true"' : ""} data-dropdown-id="${esc(id)}" data-value="${esc(x.id)}" data-label="${esc(x.name)}"${x.labelHtml ? ` data-label-html="${esc(x.labelHtml)}"` : ""}>${x.menuHtml || x.labelHtml || esc(x.menuName || x.name)}</button>`).join("")}${searchable ? '<div class="filter-empty-msg muted small" hidden>Nessun risultato.</div>' : ""}</div></div>`;
 }
 
-export function wireCustomDropdown(id) {
+export function wireCustomDropdown(id, searchOpts = {}) {
   const ds0 = $(`#${id}Menu .dd-search`);
   if (ds0) {
     const tr = $(`#${id}Trigger`), mn = $(`#${id}Menu`);
     const dcl = ds0.parentElement.querySelector(".dd-clear");
     const emptyMsg = mn.querySelector(".filter-empty-msg");
+    const maxLen = Number.isInteger(searchOpts?.searchMaxLength) && searchOpts.searchMaxLength > 0 ? searchOpts.searchMaxLength : 0;
+    if (maxLen) ds0.maxLength = maxLen;
+    if (searchOpts?.searchUppercase) forceUppercaseInput(ds0);
     const runSearch = () => {
+      if (maxLen && ds0.value.length > maxLen) ds0.value = ds0.value.slice(0, maxLen);
       dcl.hidden = !ds0.value;
       const q = searchNorm(ds0.value);
       const opts = [...mn.querySelectorAll(".custom-dropdown-option")];

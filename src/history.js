@@ -1,4 +1,4 @@
-// Storico liste salvate, menu utilità (backup/ripristino/guida/info/esci) e import/export dati (v. 1.91)
+// Storico liste salvate, menu utilità (backup/ripristino/guida/info/esci) e import/export dati (v. 1.94)
 import { Capacitor, registerPlugin } from "@capacitor/core";
 import { Directory, Encoding, Filesystem } from "@capacitor/filesystem";
 import { Share } from "@capacitor/share";
@@ -6,7 +6,7 @@ import { state } from "./state.js";
 import { APP_NAME, APP_VERSION, GUIDE_HTML, ICONS, MAX_SAVED_LISTS, PENCIL_SVG, TRASH_OFFICE, stores } from "./data.js";
 import { $, canonicalSavedItem, esc, norm, now, uuid } from "./calculations.js";
 import { activeItems, activeList, allData, delOne, getAll, getOne, putOne, replaceItems, settings, snapshotItems, txDone } from "./storage.js";
-import { bindSwipeDelete, closeModal, confirmDialog, modal, releaseModalKeyboard, setPage, showToast, showUndoToast, swipeWrap } from "./ui.js";
+import { bindSwipeDelete, closeModal, confirmDialog, modal, releaseModalKeyboard, selectAllOnFocus, setPage, showToast, showUndoToast, swipeWrap } from "./ui.js";
 import { renderList } from "./shoppingList.js";
 import { render } from "./router.js";
 
@@ -90,7 +90,7 @@ export async function loadSavedList(sl, opts = {}) {
   });
 }
 
-export async function openSavedListsWindow(mode = "load") {
+export async function openSavedListsWindow(mode = "load", opts = {}) {
   const listTs = (l) => {
     const t = Date.parse(l?.updatedAt || l?.createdAt || "");
     return Number.isFinite(t) ? t : 0;
@@ -105,21 +105,29 @@ export async function openSavedListsWindow(mode = "load") {
   const save = mode === "save";
   const cnt = (l) => (l.items || []).filter((i) => prods.has(i.productId)).length;
   const limitReached = lists.length >= MAX_SAVED_LISTS;
+  const onCloseMother = typeof opts?.onClose === "function" ? opts.onClose : undefined;
 
-  const rows = lists.map((l) => {
+  const renderSavedRowInner = (l) => {
     const n = cnt(l);
     const inUse = l.id === curId;
     const dt = new Date(l.updatedAt || l.createdAt).toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit", year: "numeric" });
+    return `
+      <div class="row-button saved-info">
+        <div class="row-main-line">
+          <span>${esc(l.name)}</span>
+          ${inUse ? '<span class="inuse-tag">In uso</span>' : ""}
+        </div>
+        <div class="row-meta-line tnum">${n} ${n === 1 ? "articolo" : "articoli"} \u00B7 ${dt}</div>
+      </div>
+      <button type="button" class="row-edit-inline" data-saved-ren="${l.id}" aria-label="Rinomina ${esc(l.name)}" title="Rinomina">${PENCIL_SVG}</button>
+    `;
+  };
+
+  const rows = lists.map((l) => {
+    const inUse = l.id === curId;
     return swipeWrap(`
       <div class="list-row saved-row${inUse ? " is-inuse" : ""}" data-saved-row="${l.id}">
-        <div class="row-button saved-info">
-          <div class="row-main-line">
-            <span>${esc(l.name)}</span>
-            ${inUse ? '<span class="inuse-tag">In uso</span>' : ""}
-          </div>
-          <div class="row-meta-line tnum">${n} ${n === 1 ? "articolo" : "articoli"} \u00B7 ${dt}</div>
-        </div>
-        <button type="button" class="row-edit-inline" data-saved-ren="${l.id}" aria-label="Rinomina ${esc(l.name)}" title="Rinomina">${PENCIL_SVG}</button>
+        ${renderSavedRowInner(l)}
       </div>
     `, "swipe-compact");
   }).join("") || '<div class="empty-inline">Nessuna lista salvata.</div>';
@@ -138,10 +146,12 @@ export async function openSavedListsWindow(mode = "load") {
     </div>
     <div class="list-stack" id="savedListsContainer">${rows}</div>
     ${!save && lists.length ? `
-      <label class="check-line" style="margin-top:12px">
-        <input type="checkbox" id="clearPromosOnLoad">
-        <span>Rimuovi eventuali prezzi scontati salvati</span>
-      </label>
+      <div class="check-line-wrap" style="margin-top:12px">
+        <label class="check-line check-line-fit">
+          <input type="checkbox" class="cb-3d" id="clearPromosOnLoad">
+          <span>Rimuovi eventuali prezzi scontati salvati</span>
+        </label>
+      </div>
     ` : ""}
   </div>`;
 
@@ -153,27 +163,27 @@ export async function openSavedListsWindow(mode = "load") {
     if (!(await listItemsForSave()).length) { showToast("La lista \xE8 vuota."); return; }
     const ex = lists.find((l) => norm(l.name) === norm(name));
     if (ex) {
-      const yes = await confirmDialog("Sovrascrivi lista", `La lista \u201C${esc(ex.name)}\u201D esiste gi\xE0. Vuoi sovrascriverla con la lista attuale?`, "Sovrascrivi", { overlay: true, cancelFirst: true, confirmClass: "btn-primary" });
+      const yes = await confirmDialog("Sovrascrivi lista", `La lista \u201C${esc(ex.name)}\u201D esiste gi\xE0. Vuoi sovrascriverla con la lista attuale?`, "Sovrascrivi", { overlay: true, cancelFirst: true, confirmClass: "btn-primary", blueHeader: true });
       if (!yes) return;
       await saveListAs(ex.name, ex);
     } else {
       if (lists.length >= MAX_SAVED_LISTS) {
-        await confirmDialog("Elenco liste pieno", `Hai raggiunto il limite di ${MAX_SAVED_LISTS} liste salvate. Sovrascrivine una esistente o eliminane una.`, "OK", { overlay: true, singleButton: true, confirmClass: "btn-primary" });
+        await confirmDialog("Elenco liste pieno", `Hai raggiunto il limite di ${MAX_SAVED_LISTS} liste salvate. Sovrascrivine una esistente o eliminane una.`, "OK", { overlay: true, singleButton: true, confirmClass: "btn-primary", blueHeader: true });
         return;
       }
       await saveListAs(name, null);
     }
-    closeModal(false);
     await render();
     showToast("Lista salvata");
+    closeModal(true);
   };
 
   const doLoad = async () => {
     const l = lists.find((x) => x.id === selId);
     if (!l) return;
     const clearPromos = !!$("#clearPromosOnLoad")?.checked;
-    closeModal(false);
     await loadSavedList(l, { clearPromos });
+    closeModal(true);
   };
 
   modal(
@@ -181,19 +191,34 @@ export async function openSavedListsWindow(mode = "load") {
     body,
     save
       ? [
-        { label: "Annulla", class: "btn-plain", action: () => closeModal(false) },
+        { label: "Annulla", class: "btn-plain", action: () => closeModal(true) },
         { label: "Salva", class: "btn-primary", action: doSave }
       ]
       : [
-        { label: "Chiudi", class: "btn-plain", action: () => closeModal(false) },
+        { label: "Chiudi", class: "btn-plain", action: () => closeModal(true) },
         { label: "Carica", class: "btn-primary", id: "savedLoadConfirmBtn", disabled: true, action: doLoad }
       ],
-    { sheet: true, stickyFooter: true, closeButton: true, backdropClose: true }
+    { alignTop: true, blueHeader: true, stickyFooter: true, closeButton: true, backdropClose: false, onClose: onCloseMother }
   );
 
   const root = $("#modalRoot");
   const savedNameInp = $("#savedListName");
+  const loadBtn = $("#savedLoadConfirmBtn");
+
+  const syncSelectionUI = () => {
+    root.querySelectorAll("[data-saved-row]").forEach((x) => {
+      x.classList.toggle("is-saved-selected", x.dataset.savedRow === selId);
+    });
+    if (loadBtn) loadBtn.disabled = !selId;
+  };
+
   if (savedNameInp) {
+    savedNameInp.addEventListener("input", () => {
+      const nVal = norm(savedNameInp.value);
+      const match = nVal ? lists.find((x) => norm(x.name) === nVal) : null;
+      selId = match ? match.id : null;
+      syncSelectionUI();
+    });
     savedNameInp.addEventListener("blur", () => { savedNameInp.value = savedNameInp.value.trim(); });
     savedNameInp.addEventListener("keydown", (e) => {
       if (e.key === "Enter" || e.keyCode === 13) {
@@ -205,74 +230,135 @@ export async function openSavedListsWindow(mode = "load") {
     });
   }
 
-  const loadBtn = $("#savedLoadConfirmBtn");
+  let activeRenameRow = null;
+  let activeRenameList = null;
+
+  const cancelInlineRename = () => {
+    if (!activeRenameRow || !activeRenameList) return;
+    const row = activeRenameRow;
+    const item = activeRenameList;
+    activeRenameRow = null;
+    activeRenameList = null;
+    row.classList.remove("is-renaming");
+    row.innerHTML = renderSavedRowInner(item);
+    bindRenameButton(row.querySelector("[data-saved-ren]"));
+  };
+
+  const openInlineRename = (row, l) => {
+    if (activeRenameRow === row) return;
+    cancelInlineRename();
+    activeRenameRow = row;
+    activeRenameList = l;
+    row.classList.add("is-renaming");
+    row.innerHTML = `
+      <div class="saved-rename-inline">
+        <input type="text" class="saved-rename-input" maxlength="20" enterkeyhint="done" value="${esc(l.name)}" autocomplete="off" aria-label="Nuovo nome lista">
+        <div class="saved-rename-actions">
+          <button type="button" class="btn btn-plain btn-small" data-ren-cancel>Annulla</button>
+          <button type="button" class="btn btn-primary btn-small" data-ren-save>Salva</button>
+        </div>
+      </div>
+    `;
+    const renInp = row.querySelector(".saved-rename-input");
+    const saveRenBtn = row.querySelector("[data-ren-save]");
+    const cancelRenBtn = row.querySelector("[data-ren-cancel]");
+    selectAllOnFocus(renInp);
+
+    const commitRename = async () => {
+      const name = (renInp?.value || "").trim();
+      if (!name) { showToast("Inserisci il nome della lista."); renInp?.focus(); return; }
+      if (lists.some((x) => x.id !== l.id && norm(x.name) === norm(name))) {
+        showToast("Esiste gi\xE0 una lista con questo nome.");
+        renInp?.focus();
+        return;
+      }
+      if (name === l.name) {
+        cancelInlineRename();
+        return;
+      }
+      const updated = { ...l, name, nameNormalized: norm(name), updatedAt: now() };
+      await putOne("savedLists", updated);
+      await render();
+      await openSavedListsWindow(mode, opts);
+      showToast("Nome aggiornato");
+    };
+
+    cancelRenBtn?.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      cancelInlineRename();
+    });
+    saveRenBtn?.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      commitRename();
+    });
+    renInp?.addEventListener("click", (ev) => ev.stopPropagation());
+    renInp?.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" || ev.keyCode === 13) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        commitRename();
+      } else if (ev.key === "Escape") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        cancelInlineRename();
+      }
+    });
+    setTimeout(() => {
+      renInp?.focus();
+      try { renInp?.select(); } catch (_) {}
+    }, 30);
+  };
+
+  const bindRenameButton = (b) => {
+    if (!b) return;
+    b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const l = lists.find((x) => x.id === b.dataset.savedRen);
+      const row = b.closest("[data-saved-row]");
+      if (!l || !row) return;
+      openInlineRename(row, l);
+    });
+  };
+
   root.querySelectorAll("[data-saved-row]").forEach((r) => r.addEventListener("click", (e) => {
-    if (e.target.closest("[data-saved-ren]")) return;
+    if (r.classList.contains("is-renaming") || e.target.closest("[data-saved-ren], .saved-rename-inline")) return;
     const l = lists.find((x) => x.id === r.dataset.savedRow);
     if (!l) return;
-    if (save) {
-      if (savedNameInp) savedNameInp.value = l.name;
+    if (selId === l.id) {
+      selId = null;
+      if (save && savedNameInp) savedNameInp.value = "";
     } else {
       selId = l.id;
-      root.querySelectorAll("[data-saved-row]").forEach((x) => x.classList.toggle("is-saved-selected", x.dataset.savedRow === selId));
-      if (loadBtn) loadBtn.disabled = false;
+      if (save && savedNameInp) savedNameInp.value = l.name;
     }
+    syncSelectionUI();
   }));
 
+  root.querySelectorAll("[data-saved-ren]").forEach(bindRenameButton);
+
   bindSwipeDelete($("#savedListsContainer"), "[data-saved-row]", async (row) => {
+    if (row.classList.contains("is-renaming")) return false;
     const l = lists.find((x) => x.id === row.dataset.savedRow);
     if (!l) return false;
-    const yes = await confirmDialog("Elimina lista", `La lista \u201C${esc(l.name)}\u201D verr\xE0 rimossa definitivamente.`, "Elimina", { overlay: true, cancelFirst: true });
+    const yes = await confirmDialog("Elimina lista", `La lista \u201C${esc(l.name)}\u201D verr\xE0 rimossa definitivamente.`, "Elimina", { overlay: true, cancelFirst: true, blueHeader: true });
     if (!yes) return false;
     await delOne("savedLists", l.id);
     if (l.id === curId) await setCurrentSavedList(null);
-    await openSavedListsWindow(mode);
     await render();
+    await openSavedListsWindow(mode, opts);
     showToast("Lista eliminata");
   });
 
   $("#delAllSavedBtn")?.addEventListener("click", async () => {
     if (!lists.length) return;
-    const yes = await confirmDialog("Elimina tutte le liste", "Tutte le liste salvate verranno rimosse definitivamente.", "Elimina tutte", { overlay: true, cancelFirst: true });
+    const yes = await confirmDialog("Elimina tutte le liste", "Tutte le liste salvate verranno rimosse definitivamente.", "Elimina tutte", { overlay: true, cancelFirst: true, blueHeader: true });
     if (!yes) return;
     for (const l of lists) await delOne("savedLists", l.id);
     if (curId) await setCurrentSavedList(null);
-    await openSavedListsWindow(mode);
     await render();
+    await openSavedListsWindow(mode, opts);
     showToast("Liste eliminate");
   });
-
-  root.querySelectorAll("[data-saved-ren]").forEach((b) => b.addEventListener("click", (e) => {
-    e.stopPropagation();
-    const l = lists.find((x) => x.id === b.dataset.savedRen);
-    if (!l) return;
-    modal(
-      "Rinomina lista",
-      `<div class="field"><label for="savedRenameInput">Nuovo nome</label><input id="savedRenameInput" type="text" maxlength="20" enterkeyhint="done" value="${esc(l.name)}" autocomplete="off"></div>`,
-      [
-        { label: "Annulla", class: "btn-plain", action: () => openSavedListsWindow(mode) },
-        {
-          label: "Salva",
-          class: "btn-primary",
-          action: async () => {
-            const name = ($("#savedRenameInput")?.value || "").trim();
-            if (!name) { showToast("Inserisci il nome della lista."); return; }
-            if (lists.some((x) => x.id !== l.id && norm(x.name) === norm(name))) {
-              showToast("Esiste gi\xE0 una lista con questo nome.");
-              return;
-            }
-            await putOne("savedLists", { ...l, name, nameNormalized: norm(name), updatedAt: now() });
-            await openSavedListsWindow(mode);
-            await render();
-            showToast("Nome aggiornato");
-          }
-        }
-      ],
-      { sheet: true, closeButton: true, backdropClose: false }
-    );
-    const renInp = $("#savedRenameInput");
-    setTimeout(() => renInp?.focus(), 60);
-  }));
 }
 
 // Menu utilità unico in alto a destra (⋮): Backup, Ripristino, Guida, Info, Esci
@@ -300,7 +386,7 @@ export function openUtilityMenu(onRequestExit) {
     </button>
   </div>`;
 
-  modal(`${APP_NAME} v. ${APP_VERSION}`, body, [], { sheet: true, closeButton: true, backdropClose: true });
+  modal(`${APP_NAME} v. ${APP_VERSION}`, body, [], { alignTop: true, blueHeader: true, closeButton: true, backdropClose: false });
 
   $("#umExport")?.addEventListener("click", () => {
     closeModal(false);
@@ -311,11 +397,13 @@ export function openUtilityMenu(onRequestExit) {
     $("#globalBackupFile")?.click();
   });
   $("#umGuide")?.addEventListener("click", () => {
-    modal("Guida rapida", GUIDE_HTML, [{ label: "Chiudi", class: "btn-primary", action: () => closeModal(false) }], {
-      sheet: true,
+    modal("Guida rapida", GUIDE_HTML, [{ label: "Chiudi", class: "btn-primary", action: () => closeModal(true) }], {
+      alignTop: true,
+      blueHeader: true,
       stickyFooter: true,
       closeButton: true,
-      backdropClose: true
+      backdropClose: false,
+      onClose: () => openUtilityMenu(onRequestExit)
     });
   });
   $("#umInfo")?.addEventListener("click", () => {
@@ -327,13 +415,12 @@ export function openUtilityMenu(onRequestExit) {
         <div class="about-ver">Versione ${APP_VERSION}</div>
         <p class="muted small">Tutti i dati (negozi, reparti, catalogo articoli, liste e archivio spese) sono salvati esclusivamente in locale su questo dispositivo. Effettua periodicamente un backup JSON per metterli al sicuro.</p>
       </div>`,
-      [{ label: "Chiudi", class: "btn-primary", action: () => closeModal(false) }],
-      { center: true, closeButton: true, backdropClose: true }
+      [{ label: "Chiudi", class: "btn-primary", action: () => closeModal(true) }],
+      { center: true, blueHeader: true, closeButton: true, backdropClose: false, onClose: () => openUtilityMenu(onRequestExit) }
     );
   });
   $("#umExit")?.addEventListener("click", () => {
-    closeModal(false);
-    onRequestExit?.();
+    onRequestExit?.({ overlay: true });
   });
 }
 

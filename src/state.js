@@ -1,4 +1,4 @@
-// Stato applicativo condiviso in memoria (v. 1.93)
+// Stato applicativo condiviso in memoria (v. 1.94)
 import { CART_CELEBRATION_DATA_URI } from "./data.js";
 
 export const state = {
@@ -20,6 +20,7 @@ export const state = {
   detailReceiptId: null,
   detailReceiptState: null,
   archiveWizardReturnPage: "list",
+  archiveWizardCancelFn: null,
   routeStoreId: null,
   routeDragId: null,
   celebrationShownFor: "",

@@ -1,8 +1,8 @@
-// Gestione articoli (catalogo) e scheda anagrafica completa a piena pagina (v. 1.92)
+// Gestione articoli (catalogo) e scheda anagrafica completa a piena pagina (v. 1.94)
 import { state } from "./state.js";
 import { ICONS, PROD_BRAND_MAX, PROD_CONFEZIONE_UNITS, PROD_NAME_MAX, PROD_SFUSO_UNITS, SVG_FILTER_CLEAR, TRASH_OFFICE } from "./data.js";
-import { $, buildPriceLookup, composeProductDescription, computeListItemPricing, displayUnit, esc, eurosFromInput, extractProductFields, filterBySearch, fitSingleLineTitles, fitStoreChipLabels, fmtQtyUnit, formatPackQtyValue, formatProductNetParts, formatTitleWithNetHtml, isLengthPackUnit, isPiecePackUnit, isVolumePackUnit, moneyPerUnit, norm, now, packQtyPlaceholderFor, packQtyValid, parsePackPieces, parseQty, productDisplayParts, productInStore, productSearchText, qtyValid, quantityStepValue, salesUnitForPackaging, storeChipHtml, storeHasColors, storesDescFor, uuid } from "./calculations.js";
-import { activeItems, allCategoriesSorted, allProductsSorted, allStoresSorted, getAll, getOne, settings, txDone } from "./storage.js";
+import { $, bindNumericValidation, buildPriceLookup, composeProductDescription, computeListItemPricing, displayUnit, esc, eurosFromInput, extractProductFields, filterBySearch, fitSingleLineTitles, fitStoreChipLabels, fmtQtyUnit, formatPackQtyValue, formatProductNetParts, formatTitleWithNetHtml, isConfezionePackaging, isLengthPackUnit, isPiecePackUnit, isVolumePackUnit, moneyPerUnit, norm, now, packQtyPlaceholderFor, packQtyValid, parsePackPieces, parseQty, productDisplayParts, productInStore, productSearchText, qtyValid, quantityStepValue, salesUnitForPackaging, storeChipHtml, storeHasColors, storesDescFor, uuid } from "./calculations.js";
+import { activeItems, allCategoriesSorted, allProductsSorted, allStoresSorted, getAll, getOne, putOne, settings, txDone } from "./storage.js";
 import { attachSearchClear, bindSwipeDelete, closeModal, confirmDialog, customDropdown, forceUppercaseInput, goBack, modal, releaseModalKeyboard, selectAllOnFocus, setDropdownValue, setPage, showToast, singleFilterHtml, swipeWrap, updateHeader, updateSingleFilterUI, wireCustomDropdown, wireSingleFilter } from "./ui.js";
 import { createCategoryRecord } from "./categories.js";
 import { countArchivedReceiptsForProduct, deleteStaleTombstonesInTx, findOrphanProductMatch, prepareFrozenReceiptsForProductDelete, promptArchiveRelink, unifyOrphanProductIdsInTx } from "./archive.js";
@@ -346,14 +346,52 @@ export async function openProductForm(
   setPage("productForm");
 }
 
-function buildDescPreviewHtml(itemNameVal, brandVal, packQtyVal, packUnitVal, packagingVal, packPiecesVal) {
+function buildCoreDescKey(itemNameVal, brandVal, packQtyVal, packUnitVal, packagingVal, packPiecesVal) {
+  const n = String(itemNameVal || "").trim().replace(/\s+/g, " ");
+  const b = String(brandVal || "").trim().replace(/\s+/g, " ").toLocaleUpperCase("it");
+  const isConfPz = packagingVal === "confezione" && isPiecePackUnit(packUnitVal);
+  const effQty = isConfPz ? packPiecesVal : packQtyVal;
+  const effPieces = isConfPz ? "" : packPiecesVal;
+  const { piecesPart, netPart } = formatProductNetParts(effQty, packUnitVal, false, packagingVal, effPieces);
+  return JSON.stringify({ n, b, packagingVal, packUnitVal, piecesPart, netPart });
+}
+
+function buildDescPreviewHtml({ itemNameVal, brandVal, packQtyVal, packUnitVal, packagingVal, packPiecesVal, catName, listPriceMinor, promoUnitMinor }) {
   const n = String(itemNameVal || "").trim().replace(/\s+/g, " ");
   const b = String(brandVal || "").trim().replace(/\s+/g, " ").toLocaleUpperCase("it");
   const isSfuso = packagingVal === "sfuso";
-  const { piecesPart, netPart } = formatProductNetParts(packQtyVal, packUnitVal, false, packagingVal, packPiecesVal);
+  const isConfPz = packagingVal === "confezione" && isPiecePackUnit(packUnitVal);
+  const effQty = isConfPz ? packPiecesVal : (isSfuso ? "1" : packQtyVal);
+  const effPieces = isConfPz ? "" : packPiecesVal;
+  const { piecesPart, netPart } = formatProductNetParts(effQty, packUnitVal, false, packagingVal, effPieces);
   const titleHtml = formatTitleWithNetHtml(n, netPart, isSfuso, piecesPart);
-  if (!titleHtml && !b) return '<span class="muted">Compila nome e formato per vedere l\'anteprima</span>';
-  return `<div class="desc-preview-title">${titleHtml || "\u2014"}</div>${b ? `<div class="desc-preview-brand">${esc(b)}</div>` : ""}`;
+  const su = salesUnitForPackaging(packagingVal, packUnitVal);
+  const du = displayUnit(su, packagingVal);
+  const hasList = listPriceMinor !== null && listPriceMinor !== undefined && !Number.isNaN(listPriceMinor);
+  const listPriceText = hasList ? moneyPerUnit(listPriceMinor, du) : "N/D";
+  const hasPromo = promoUnitMinor !== null && promoUnitMinor !== undefined && !Number.isNaN(promoUnitMinor);
+
+  return `
+    <div class="desc-preview-label">Anteprima descrizione articolo</div>
+    <div class="list-row prod-card-row desc-preview-card">
+      <div class="row-button prod-card-btn">
+        <div class="prod-card-body-row prod-card-head-row">
+          <div class="row-main-line prod-row-title-1line">${titleHtml || '<span class="muted">Nome articolo</span>'}</div>
+          <div class="prod-right-unit${isSfuso ? " sfuso-unit-orange" : ""}">${esc(du)}</div>
+        </div>
+        <div class="prod-card-body-row">
+          <div class="prod-row-brand brand-bold-blue">${b ? esc(b) : "&nbsp;"}</div>
+        </div>
+        <div class="prod-card-body-row">
+          <div class="prod-row-cat">${catName ? esc(catName) : '<span class="it">Senza reparto</span>'}</div>
+          <div class="prod-right-price-wrap">
+            ${hasPromo ? `<span class="promo-price-badge tnum">${esc(moneyPerUnit(promoUnitMinor, du))}</span>` : ""}
+            <span class="prod-right-price tnum${hasList ? "" : " is-nd"}${hasPromo ? " is-struck" : ""}">${esc(listPriceText)}</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
 }
 
 export async function renderProductForm() {
@@ -409,9 +447,12 @@ export async function renderProductForm() {
 
   const initialPackaging = initFields.packaging;
   const initialPackUnit = initFields.packUnit;
+  const initialIsConfPz = initialPackaging === "confezione" && isPiecePackUnit(initialPackUnit);
+  const initialPackQtyDisplay = initialPackaging === "confezione" && !initialIsConfPz ? initFields.packQtyStr : "";
+  const initialPackPiecesDisplay = initialIsConfPz ? (initFields.packQtyStr || initFields.packPiecesStr || "") : (initFields.packPiecesStr || "");
   const initialSalesUnit = salesUnitForPackaging(initialPackaging, initialPackUnit);
   const selectedCategory = presetCategoryId || p?.categoryId || "";
-  const showAddToListCard = !productId && returnPage !== "replaceItem" && returnPage !== "editor";
+  const showAddToListCard = returnPage !== "replaceItem" && returnPage !== "editor";
 
   const catOptions = [{ id: "__new__", name: "+ Crea nuovo reparto", menuHtml: '<strong class="text-primary">+ Crea nuovo reparto</strong>' }]
     .concat(cats.map((c) => ({ id: c.id, name: c.name })));
@@ -429,13 +470,13 @@ export async function renderProductForm() {
       <div class="desc-preview-bar" id="prodDescPreview"></div>
 
       <section class="card form-card blue-card">
-        <h2 class="section-title">Identit\xE0 articolo</h2>
+        <h2 class="section-title">Anagrafica articolo</h2>
         <div class="field">
           <div class="label-row">
             <label for="prodItemName">Nome articolo <span class="req-star" id="reqItemName">*</span></label>
             <span class="label-hint">max ${PROD_NAME_MAX}</span>
           </div>
-          <input id="prodItemName" type="text" maxlength="${PROD_NAME_MAX}" placeholder="Es. Pasta Penne Rigate" value="${esc(initFields.itemName)}" autocomplete="off">
+          <input id="prodItemName" type="text" maxlength="${PROD_NAME_MAX}" placeholder="Es. Olio EVO" value="${esc(initFields.itemName)}" autocomplete="off">
         </div>
         <div class="field">
           <div class="label-row">
@@ -448,7 +489,7 @@ export async function renderProductForm() {
         </div>
         <div class="field" style="margin-bottom:0">
           <label>Reparto <span class="req-star" id="reqCat">*</span></label>
-          ${customDropdown("prodCategory", selectedCategory, catOptions, true, false, true)}
+          ${customDropdown("prodCategory", selectedCategory, catOptions, true, false, true, { searchMaxLength: 25, searchUppercase: true })}
         </div>
       </section>
 
@@ -471,15 +512,15 @@ export async function renderProductForm() {
           </div>
           <div class="pack-inputs-2col">
             <div class="field" style="margin-bottom:0">
-              <label for="prodPackQty">Contenuto netto <span class="req-star" id="reqPackQty">*</span></label>
+              <label for="prodPackQty">Contenuto netto <span class="req-star${initialIsConfPz ? " hidden" : ""}" id="reqPackQty">*</span></label>
               <div class="input-suffix-wrap">
-                <input id="prodPackQty" type="text" enterkeyhint="done" inputmode="${isPiecePackUnit(initialPackUnit) ? "numeric" : "decimal"}" placeholder="${esc(packQtyPlaceholderFor(initialPackUnit))}" value="${esc(initialPackaging === "confezione" ? initFields.packQtyStr : "")}" autocomplete="off">
-                <span class="input-unit-suffix" id="prodPackQtyUnitSuffix">${esc(initialPackUnit)}</span>
+                <input id="prodPackQty" type="text" enterkeyhint="done" inputmode="decimal" placeholder="${initialIsConfPz ? "" : esc(packQtyPlaceholderFor(initialPackUnit))}" value="${esc(initialPackQtyDisplay)}" autocomplete="off"${initialIsConfPz ? " disabled" : ""}>
+                <span class="input-unit-suffix${initialIsConfPz ? " is-disabled" : ""}" id="prodPackQtyUnitSuffix">${esc(initialPackUnit)}</span>
               </div>
             </div>
-            <div class="field${isPiecePackUnit(initialPackUnit) ? " hidden" : ""}" id="packPiecesField" style="margin-bottom:0">
-              <label for="prodPackPieces">Nr. pezzi/Confez.</label>
-              <input id="prodPackPieces" type="number" enterkeyhint="done" inputmode="numeric" min="0" max="1000" placeholder="facoltativo" value="${esc(initFields.packPiecesStr || "")}" autocomplete="off">
+            <div class="field" id="packPiecesField" style="margin-bottom:0">
+              <label for="prodPackPieces">Nr. Pezzi/Confezione</label>
+              <input id="prodPackPieces" type="text" enterkeyhint="done" inputmode="numeric" placeholder="facoltativo" value="${esc(initialPackPiecesDisplay)}" autocomplete="off">
             </div>
           </div>
         </div>
@@ -505,7 +546,7 @@ export async function renderProductForm() {
             const prVal = initPricesMap.has(s.id) ? fmtPrice(initPricesMap.get(s.id)) : "";
             return `<div class="store-price-row store-price-row-2line${checked ? " is-active" : ""}">
               <label class="store-price-check">
-                <input type="checkbox" data-store-check="${s.id}"${checked ? " checked" : ""}>
+                <input type="checkbox" class="cb-3d" data-store-check="${s.id}"${checked ? " checked" : ""}>
                 <span class="store-price-name">${storeChipHtml(s, { defaultBold: true })}</span>
               </label>
               <div class="store-price-input-wrap${checked ? "" : " hidden"}" id="priceField-${s.id}">
@@ -525,32 +566,39 @@ export async function renderProductForm() {
           <label class="switch-row" style="padding:0">
             <div>
               <strong>Aggiungi subito alla lista</strong>
-              <div class="muted small">Inserisci questo articolo nella spesa attiva</div>
             </div>
             <input type="checkbox" class="toggle-switch" id="addNewProdToList"${defaultAddToList ? " checked" : ""}>
           </label>
           <div id="addNewProdDetails" class="${defaultAddToList ? "" : "hidden"}" style="margin-top:12px">
+            <div class="check-line-wrap add-to-list-cart-wrap">
+              <label class="check-line check-line-fit add-to-list-check">
+                <input type="checkbox" class="cb-3d" id="addNewProdChecked">
+                <span>Metti nel carrello</span>
+              </label>
+            </div>
             <div class="field">
               <label>Negozio per la lista</label>
               ${customDropdown("addNewProdStore", defaultAddStoreId, addStoreOptions, false, false, false)}
             </div>
             <div class="field inline-field-row">
               <label for="addNewProdQty" class="inline-field-lbl">Quantit\xE0 (<span class="new-prod-qty-unit${initialPackaging === "sfuso" ? " sfuso-unit-orange" : ""}">${esc(displayUnit(initialSalesUnit, initialPackaging))}</span>)</label>
-              <div class="qty-stepper inline-qty-stepper">
+              <div class="qty-stepper inline-qty-stepper prod-add-qty-stepper">
                 <button type="button" class="step-btn" id="addNewProdQtyMinus" aria-label="Diminuisci">\u2212</button>
-                <input type="text" inputmode="decimal" enterkeyhint="done" class="tnum" id="addNewProdQty" value="${esc(fmtQtyUnit(1, initialSalesUnit))}" autocomplete="off">
+                <input type="text" inputmode="${(initialPackaging === "confezione" || initialSalesUnit === "pz") ? "numeric" : "decimal"}" enterkeyhint="done" class="tnum" id="addNewProdQty" value="${esc(fmtQtyUnit(1, (initialPackaging === "confezione" || initialSalesUnit === "pz") ? "pz" : initialSalesUnit))}" autocomplete="off">
                 <button type="button" class="step-btn" id="addNewProdQtyPlus" aria-label="Aumenta">+</button>
               </div>
             </div>
             <div class="field" style="margin-bottom:0">
               <div class="inline-field-row">
                 <label for="addNewProdDiscount" class="inline-field-lbl">Prezzo Unit.<br>SCONTATO (\u20AC/<span class="new-prod-qty-unit${initialPackaging === "sfuso" ? " sfuso-unit-orange" : ""}">${esc(displayUnit(initialSalesUnit, initialPackaging))}</span>)</label>
-                <input type="text" inputmode="decimal" enterkeyhint="done" class="tnum inline-discount-input" id="addNewProdDiscount" placeholder="0,00" autocomplete="off">
+                <input type="text" inputmode="decimal" enterkeyhint="done" class="tnum inline-discount-input prod-add-disc-input" id="addNewProdDiscount" placeholder="0,00" autocomplete="off">
               </div>
-              <label class="check-line free-offer-check">
-                <input type="checkbox" id="addNewProdFreeOffer">
-                <span>Offerta gratuita (0,00 \u20AC)</span>
-              </label>
+              <div class="check-line-wrap">
+                <label class="check-line check-line-fit free-offer-check">
+                  <input type="checkbox" class="cb-3d" id="addNewProdFreeOffer">
+                  <span>Offerta gratuita (0,00 \u20AC)</span>
+                </label>
+              </div>
             </div>
           </div>
         </section>
@@ -558,13 +606,13 @@ export async function renderProductForm() {
 
       <div class="sticky-form-footer">
         <button type="button" class="btn btn-plain" id="prodCancelBtn">Annulla</button>
-        ${productId ? `<button type="button" class="btn btn-secondary" id="prodSaveAsNewBtn" disabled>Crea nuovo</button>` : ""}
+        ${productId ? `<button type="button" class="btn btn-create-new" id="prodSaveAsNewBtn" disabled>Crea nuovo</button>` : ""}
         <button type="button" class="btn btn-primary" id="prodSaveBtn">Salva</button>
       </div>
     </div>
   `;
 
-  wireCustomDropdown("prodCategory");
+  wireCustomDropdown("prodCategory", { searchMaxLength: 25, searchUppercase: true });
   if (showAddToListCard) wireCustomDropdown("addNewProdStore");
 
   const itemNameInp = $("#prodItemName");
@@ -573,17 +621,21 @@ export async function renderProductForm() {
   const packUnitInp = $("#prodPackUnit");
   const packQtyInp = $("#prodPackQty");
   const packPiecesInp = $("#prodPackPieces");
+  const reqPackQtyEl = $("#reqPackQty");
+  const packQtySuffixEl = $("#prodPackQtyUnitSuffix");
   const confUnitRow = $("#prodConfUnitRow");
   const confBox = $("#packConfezioneBox");
   const sfusoBox = $("#packSfusoBox");
-  const piecesField = $("#packPiecesField");
   const descPreview = $("#prodDescPreview");
   const storesDescEl = $("#prodStoresDesc");
   const saveAsNewBtn = $("#prodSaveAsNewBtn");
 
   let lastConfUnit = initialPackaging === "confezione" ? initialPackUnit : "g";
-  let lastConfQty = initialPackaging === "confezione" ? initFields.packQtyStr : "";
-  let lastConfPieces = initialPackaging === "confezione" ? initFields.packPiecesStr : "";
+  let lastConfQty = initialPackaging === "confezione" && !initialIsConfPz ? initFields.packQtyStr : "";
+  let lastConfPieces = initialPackaging === "confezione" ? initialPackPiecesDisplay : "";
+
+  bindNumericValidation(packQtyInp, { type: "decimal", max: 9999, maxDecimals: 3 });
+  bindNumericValidation(packPiecesInp, { type: "int", min: 1, max: 9999 });
 
   forceUppercaseInput(brandInp);
   selectAllOnFocus(itemNameInp);
@@ -654,22 +706,80 @@ export async function renderProductForm() {
 
   const initialSnapshot = productId ? JSON.stringify({
     cat: p?.categoryId || "",
-    desc: buildDescPreviewHtml(initFields.itemName, initFields.brand, initFields.packQtyStr, initFields.packUnit, initFields.packaging, initFields.packPiecesStr)
+    desc: buildCoreDescKey(initFields.itemName, initFields.brand, initialPackQtyDisplay, initFields.packUnit, initFields.packaging, initialPackPiecesDisplay)
   }) : "";
 
+  const getPreviewStoreAndPrices = () => {
+    const addChecked = !!$("#addNewProdToList")?.checked;
+    const addStoreId = addChecked ? ($("#addNewProdStore")?.value || "") : "";
+    const checkedStoreIds = [...document.querySelectorAll("[data-store-check]:checked")].map((x) => x.dataset.storeCheck);
+    let effStoreId = null;
+    if (addStoreId && checkedStoreIds.includes(addStoreId)) effStoreId = addStoreId;
+    else if (stg.defaultStoreId && checkedStoreIds.includes(stg.defaultStoreId)) effStoreId = stg.defaultStoreId;
+    else if (checkedStoreIds.length) effStoreId = checkedStoreIds[0];
+
+    let listPriceMinor = null;
+    if (effStoreId) {
+      const parsed = eurosFromInput($("#price-" + effStoreId)?.value || "");
+      if (parsed !== null && !Number.isNaN(parsed)) listPriceMinor = parsed;
+    }
+
+    let promoUnitMinor = null;
+    if (addChecked) {
+      if ($("#addNewProdFreeOffer")?.checked) {
+        promoUnitMinor = 0;
+      } else {
+        const dp = eurosFromInput($("#addNewProdDiscount")?.value || "");
+        if (dp !== null && !Number.isNaN(dp) && dp >= 0) promoUnitMinor = dp;
+      }
+    }
+    return { listPriceMinor, promoUnitMinor };
+  };
+
   const syncPreview = () => {
-    const html = buildDescPreviewHtml(
-      itemNameInp.value,
-      currentSuggestion || brandInp.value,
-      packInp.value === "sfuso" ? "1" : packQtyInp.value,
-      packUnitInp.value,
-      packInp.value,
-      packPiecesInp.value
-    );
+    const catId = $("#prodCategory")?.value || "";
+    const catObj = catId && catId !== "__new__" ? [...cats, ...pendingCatList].find((c) => c.id === catId) : null;
+    const { listPriceMinor, promoUnitMinor } = getPreviewStoreAndPrices();
+    const html = buildDescPreviewHtml({
+      itemNameVal: itemNameInp.value,
+      brandVal: currentSuggestion || brandInp.value,
+      packQtyVal: packInp.value === "sfuso" ? "1" : packQtyInp.value,
+      packUnitVal: packUnitInp.value,
+      packagingVal: packInp.value,
+      packPiecesVal: packPiecesInp.value,
+      catName: catObj?.name || "",
+      listPriceMinor,
+      promoUnitMinor
+    });
     descPreview.innerHTML = html;
+    fitSingleLineTitles(descPreview);
     if (saveAsNewBtn) {
-      const snap = JSON.stringify({ cat: $("#prodCategory")?.value || "", desc: html });
+      const coreKey = buildCoreDescKey(
+        itemNameInp.value,
+        currentSuggestion || brandInp.value,
+        packInp.value === "sfuso" ? "1" : packQtyInp.value,
+        packUnitInp.value,
+        packInp.value,
+        packPiecesInp.value
+      );
+      const snap = JSON.stringify({ cat: catId, desc: coreKey });
       saveAsNewBtn.disabled = snap === initialSnapshot;
+    }
+  };
+
+  const syncConfPzState = (unitVal) => {
+    const isPz = isPiecePackUnit(unitVal);
+    packQtyInp.disabled = isPz;
+    if (reqPackQtyEl) reqPackQtyEl.classList.toggle("hidden", isPz);
+    if (packQtySuffixEl) packQtySuffixEl.classList.toggle("is-disabled", isPz);
+    if (isPz) {
+      packQtyInp.value = "";
+      packQtyInp.placeholder = "";
+      packQtyInp.classList.remove("invalid");
+    } else {
+      packQtyInp.value = lastConfQty;
+      packQtyInp.placeholder = packQtyPlaceholderFor(unitVal);
+      packQtyInp.inputMode = "decimal";
     }
   };
 
@@ -679,6 +789,7 @@ export async function renderProductForm() {
     const su = salesUnitForPackaging(pack, pu);
     const du = displayUnit(su, pack);
     const isSf = pack === "sfuso";
+    const isIntAddQty = pack === "confezione" || su === "pz";
     document.querySelectorAll(".store-price-unit").forEach((el) => {
       el.textContent = `\u20AC/${du}`;
       el.classList.toggle("sfuso-unit-orange", isSf);
@@ -687,13 +798,13 @@ export async function renderProductForm() {
       el.textContent = du;
       el.classList.toggle("sfuso-unit-orange", isSf);
     });
-    const qtySuffix = $("#prodPackQtyUnitSuffix");
-    if (qtySuffix) qtySuffix.textContent = pu;
+    if (packQtySuffixEl) packQtySuffixEl.textContent = pu;
     if (storesDescEl) storesDescEl.textContent = storesDescFor(pack, pu);
     const addQ = $("#addNewProdQty");
     if (addQ) {
       const q = parseQty(addQ.value);
-      addQ.value = fmtQtyUnit(Number.isFinite(q) && q > 0 ? (su === "pz" ? Math.max(1, Math.round(q)) : q) : 1, su);
+      addQ.value = fmtQtyUnit(Number.isFinite(q) && q > 0 ? (isIntAddQty ? Math.max(1, Math.min(9999, Math.round(q))) : q) : 1, isIntAddQty ? "pz" : su);
+      addQ._syncNumericMode?.();
     }
   };
 
@@ -707,7 +818,7 @@ export async function renderProductForm() {
     const prevPack = packInp.value;
     if (prevPack === "confezione") {
       lastConfUnit = packUnitInp.value;
-      lastConfQty = packQtyInp.value;
+      if (!isPiecePackUnit(lastConfUnit)) lastConfQty = packQtyInp.value;
       lastConfPieces = packPiecesInp.value;
     }
     const nextPack = packVal === "sfuso" ? "sfuso" : "confezione";
@@ -729,11 +840,8 @@ export async function renderProductForm() {
     } else {
       packUnitInp.value = lastConfUnit || "g";
       syncConfUnitButtons(packUnitInp.value);
-      packQtyInp.value = lastConfQty;
       packPiecesInp.value = lastConfPieces;
-      piecesField.classList.toggle("hidden", isPiecePackUnit(packUnitInp.value));
-      packQtyInp.placeholder = packQtyPlaceholderFor(packUnitInp.value);
-      packQtyInp.inputMode = isPiecePackUnit(packUnitInp.value) ? "numeric" : "decimal";
+      syncConfPzState(packUnitInp.value);
     }
     syncUnitLabels();
     syncPreview();
@@ -745,13 +853,13 @@ export async function renderProductForm() {
 
   confUnitRow?.querySelectorAll("[data-conf-unit]").forEach((btn) => {
     btn.addEventListener("click", () => {
+      const prevU = packUnitInp.value;
+      if (!isPiecePackUnit(prevU)) lastConfQty = packQtyInp.value;
       const u = btn.dataset.confUnit;
       packUnitInp.value = u;
       lastConfUnit = u;
       syncConfUnitButtons(u);
-      piecesField.classList.toggle("hidden", isPiecePackUnit(u));
-      packQtyInp.placeholder = packQtyPlaceholderFor(u);
-      packQtyInp.inputMode = isPiecePackUnit(u) ? "numeric" : "decimal";
+      syncConfPzState(u);
       syncUnitLabels();
       syncPreview();
     });
@@ -767,8 +875,16 @@ export async function renderProductForm() {
   });
 
   itemNameInp.addEventListener("input", () => { itemNameInp.classList.remove("invalid"); syncPreview(); });
-  packQtyInp.addEventListener("input", () => { packQtyInp.classList.remove("invalid"); syncPreview(); });
-  packPiecesInp.addEventListener("input", () => { packPiecesInp.classList.remove("invalid"); syncPreview(); });
+  packQtyInp.addEventListener("input", () => {
+    if (!packQtyInp.disabled) lastConfQty = packQtyInp.value;
+    packQtyInp.classList.remove("invalid");
+    syncPreview();
+  });
+  packPiecesInp.addEventListener("input", () => {
+    lastConfPieces = packPiecesInp.value;
+    packPiecesInp.classList.remove("invalid");
+    syncPreview();
+  });
 
   // Inline create new category
   let lastValidCat = selectedCategory;
@@ -815,6 +931,7 @@ export async function renderProductForm() {
       const wrap = $("#priceField-" + sid);
       row?.classList.toggle("is-active", cb.checked);
       wrap?.classList.toggle("hidden", !cb.checked);
+      syncPreview();
       if (cb.checked) {
         const prInp = $("#price-" + sid);
         if (prInp) {
@@ -827,10 +944,13 @@ export async function renderProductForm() {
     });
   });
   document.querySelectorAll(".price-input").forEach((inp) => {
+    bindNumericValidation(inp, { type: "decimal", max: 9999, maxDecimals: 2 });
     selectAllOnFocus(inp);
+    inp.addEventListener("input", syncPreview);
     inp.addEventListener("blur", () => {
       const c = eurosFromInput(inp.value);
       if (c !== null && !Number.isNaN(c)) inp.value = fmtPrice(c);
+      syncPreview();
     });
     inp.addEventListener("keydown", (e) => {
       if (e.key === "Enter" || e.keyCode === 13) {
@@ -853,23 +973,38 @@ export async function renderProductForm() {
   if (showAddToListCard) {
     const addCb = $("#addNewProdToList");
     const addDet = $("#addNewProdDetails");
+    const addStoreInp = $("#addNewProdStore");
     const addQtyInp = $("#addNewProdQty");
     const addDiscInp = $("#addNewProdDiscount");
     const addFreeCb = $("#addNewProdFreeOffer");
+
+    bindNumericValidation(addQtyInp, () => {
+      const su = salesUnitForPackaging(packInp.value, packUnitInp.value);
+      const isInt = packInp.value === "confezione" || su === "pz";
+      return isInt ? { type: "int", min: 1, max: 9999 } : { type: "decimal", max: 9999, maxDecimals: 3 };
+    });
+    bindNumericValidation(addDiscInp, { type: "decimal", max: 9999, maxDecimals: 2 });
+
     selectAllOnFocus(addQtyInp);
     selectAllOnFocus(addDiscInp);
-    addCb.addEventListener("change", () => addDet.classList.toggle("hidden", !addCb.checked));
+    addCb.addEventListener("change", () => {
+      addDet.classList.toggle("hidden", !addCb.checked);
+      syncPreview();
+    });
+    addStoreInp?.addEventListener("change", syncPreview);
     $("#addNewProdQtyMinus").addEventListener("click", () => {
       const su = salesUnitForPackaging(packInp.value, packUnitInp.value);
+      const stepU = packInp.value === "confezione" || su === "pz" ? "pz" : su;
       const cur = parseQty(addQtyInp.value);
-      const next = quantityStepValue(Number.isFinite(cur) && cur > 0 ? cur : 1, su, -1);
-      addQtyInp.value = fmtQtyUnit(next, su);
+      const next = quantityStepValue(Number.isFinite(cur) && cur > 0 ? cur : 1, stepU, -1);
+      addQtyInp.value = fmtQtyUnit(next, stepU);
     });
     $("#addNewProdQtyPlus").addEventListener("click", () => {
       const su = salesUnitForPackaging(packInp.value, packUnitInp.value);
+      const stepU = packInp.value === "confezione" || su === "pz" ? "pz" : su;
       const cur = parseQty(addQtyInp.value);
-      const next = quantityStepValue(Number.isFinite(cur) && cur > 0 ? cur : 1, su, 1);
-      addQtyInp.value = fmtQtyUnit(next, su);
+      const next = quantityStepValue(Number.isFinite(cur) && cur > 0 ? cur : 1, stepU, 1);
+      addQtyInp.value = fmtQtyUnit(next, stepU);
     });
     addQtyInp.addEventListener("keydown", (e) => {
       if (e.key === "Enter" || e.keyCode === 13) {
@@ -881,7 +1016,9 @@ export async function renderProductForm() {
     const commitDiscountInput = () => {
       const c = eurosFromInput(addDiscInp.value);
       if (c !== null && !Number.isNaN(c)) addDiscInp.value = fmtPrice(c);
+      syncPreview();
     };
+    addDiscInp.addEventListener("input", syncPreview);
     addDiscInp.addEventListener("blur", commitDiscountInput);
     addDiscInp.addEventListener("keydown", (e) => {
       if (e.key === "Enter" || e.keyCode === 13) {
@@ -894,11 +1031,13 @@ export async function renderProductForm() {
     addFreeCb.addEventListener("change", () => {
       addDiscInp.disabled = addFreeCb.checked;
       if (addFreeCb.checked) addDiscInp.value = "";
+      syncPreview();
     });
   }
 
   const cancelAction = async () => {
-    if (isDeferred && typeof returnFn === "function") {
+    if (typeof returnFn === "function") {
+      state.productReturnFn = null;
       await returnFn({ saved: false });
       return;
     }
@@ -1033,19 +1172,27 @@ async function saveProductForm({ productId, returnPage, returnCategoryId, return
   const brand = ($("#prodBrand")?.value || "").trim().replace(/\s+/g, " ").toLocaleUpperCase("it");
   const packaging = $("#prodPackaging")?.value || "confezione";
   const packUnit = $("#prodPackUnit")?.value || "kg";
-  const packQtyRaw = packaging === "sfuso" ? (isPiecePackUnit(packUnit) ? "1" : "1,000") : ($("#prodPackQty")?.value || "").trim();
-  const packQty = packaging === "sfuso" ? 1 : parseQty(packQtyRaw);
-  const packPiecesRaw = packaging === "confezione" && !isPiecePackUnit(packUnit) ? ($("#prodPackPieces")?.value || "").trim() : "";
-  const packPiecesParsed = packaging === "confezione" && !isPiecePackUnit(packUnit) ? parsePackPieces(packPiecesRaw) : null;
-  const packPiecesBad = packaging === "confezione" && !isPiecePackUnit(packUnit) && Number.isNaN(packPiecesParsed);
-  const packPieces = Number.isInteger(packPiecesParsed) && packPiecesParsed >= 1 && packPiecesParsed <= 1000 ? packPiecesParsed : null;
+  const isConfPz = packaging === "confezione" && isPiecePackUnit(packUnit);
+  const packPiecesRaw = packaging === "confezione" ? ($("#prodPackPieces")?.value || "").trim() : "";
+  const packPiecesParsed = packaging === "confezione" ? parsePackPieces(packPiecesRaw) : null;
+  const packPiecesBad = packaging === "confezione" && Number.isNaN(packPiecesParsed);
+  const packPiecesValidInt = Number.isInteger(packPiecesParsed) && packPiecesParsed >= 1 && packPiecesParsed <= 9999 ? packPiecesParsed : null;
+
+  const packQtyRaw = packaging === "sfuso"
+    ? (isPiecePackUnit(packUnit) ? "1" : "1,000")
+    : (isConfPz ? (packPiecesValidInt ? String(packPiecesValidInt) : "") : ($("#prodPackQty")?.value || "").trim());
+  const packQty = packaging === "sfuso"
+    ? 1
+    : (isConfPz ? (packPiecesValidInt || null) : parseQty(packQtyRaw));
+  const packPieces = isConfPz ? null : packPiecesValidInt;
   const categoryId = $("#prodCategory")?.value || "";
   const addToList = !!$("#addNewProdToList")?.checked;
+  const addChecked = !!$("#addNewProdChecked")?.checked;
 
   const itemNameMiss = !itemName || itemName.length > PROD_NAME_MAX;
   const brandBad = brand.length > PROD_BRAND_MAX;
   const catMiss = !categoryId || categoryId === "__new__";
-  const packQtyBad = packaging !== "sfuso" && (!packQtyRaw || !packQtyValid(packQty, packUnit));
+  const packQtyBad = packaging === "confezione" && !isConfPz && (!packQtyRaw || !packQtyValid(packQty, packUnit));
 
   if (itemNameMiss || brandBad || catMiss || packQtyBad || packPiecesBad) {
     $("#prodItemName")?.classList.toggle("invalid", itemNameMiss);
@@ -1055,8 +1202,8 @@ async function saveProductForm({ productId, returnPage, returnCategoryId, return
     $("#prodPackPieces")?.classList.toggle("invalid", packPiecesBad);
     if (itemNameMiss) showToast(`Inserisci il nome (max ${PROD_NAME_MAX} caratteri).`);
     else if (catMiss) showToast("Seleziona un reparto.");
-    else if (packQtyBad) showToast(isPiecePackUnit(packUnit) ? "Inserisci un numero intero positivo." : "Inserisci un contenuto netto valido.");
-    else if (packPiecesBad) showToast("Numero pezzi non valido (0-1000).");
+    else if (packQtyBad) showToast("Inserisci un contenuto netto valido (max 9999, 3 decimali).");
+    else if (packPiecesBad) showToast("Nr. Pezzi/Confezione non valido (intero 1\u20139999).");
     else showToast("Controlla i campi evidenziati.");
     return;
   }
@@ -1069,16 +1216,17 @@ async function saveProductForm({ productId, returnPage, returnCategoryId, return
   if (addToList) {
     const rawQty = ($("#addNewProdQty")?.value || "1").trim();
     addQty = parseQty(rawQty);
-    if (!qtyValid(addQty, unit)) {
-      showToast(unit === "pz" ? "Quantit\xE0 lista: numero intero positivo." : "Quantit\xE0 lista non valida.");
+    const isIntAdd = isConfezionePackaging(packaging, unit) || unit === "pz";
+    if (!qtyValid(addQty, unit, packaging)) {
+      showToast(isIntAdd ? "Quantit\xE0 lista: numero intero da 1 a 9999." : "Quantit\xE0 lista non valida (max 9999, 3 decimali).");
       return;
     }
     if ($("#addNewProdFreeOffer")?.checked) {
       addDiscountUnitMinor = 0;
     } else {
       const discMinor = eurosFromInput(($("#addNewProdDiscount")?.value || "").trim());
-      if (Number.isNaN(discMinor)) { showToast("Controlla il prezzo scontato."); return; }
-      addDiscountUnitMinor = discMinor !== null && discMinor > 0 ? discMinor : null;
+      if (Number.isNaN(discMinor)) { showToast("Controlla il prezzo scontato (0\u20139999, max 2 decimali)."); return; }
+      addDiscountUnitMinor = discMinor !== null && discMinor >= 0 ? discMinor : null;
     }
   }
 
@@ -1098,7 +1246,7 @@ async function saveProductForm({ productId, returnPage, returnCategoryId, return
   }
 
   const existing = targetProductId ? await getOne("products", targetProductId) : null;
-  const roundedPackQty = Math.round(packQty * 1e3) / 1e3;
+  const roundedPackQty = Number.isFinite(packQty) && packQty > 0 ? Math.round(packQty * 1e3) / 1e3 : null;
 
   if (existing) {
     const prevF = extractProductFields(existing);
@@ -1111,7 +1259,7 @@ async function saveProductForm({ productId, returnPage, returnCategoryId, return
           "Modifica formato articolo",
           `Questo articolo \xE8 presente in <strong>${archivedCount} ${archivedCount === 1 ? "spesa archiviata" : "spese archiviate"}</strong>.<br><br>Per un formato diverso \xE8 consigliabile usare <strong>Crea nuovo</strong>. Vuoi modificare comunque l'articolo esistente?`,
           "Modifica comunque",
-          { cancelFirst: true, confirmClass: "btn-primary" }
+          { cancelFirst: true, confirmClass: "btn-primary", blueHeader: true }
         );
         if (!proceed) return;
       }
@@ -1164,6 +1312,7 @@ async function saveProductForm({ productId, returnPage, returnCategoryId, return
   };
 
   if (deferCommit && typeof returnFn === "function") {
+    state.productReturnFn = null;
     await returnFn({ saved: true, deferred: true, saveAsNew: effectiveSaveAsNew, product: prodDraft, pendingProductSave: payload });
     return;
   }
@@ -1172,20 +1321,33 @@ async function saveProductForm({ productId, returnPage, returnCategoryId, return
   let addedToList = false;
   if (addToList) {
     const curListItems = await activeItems();
-    if (!curListItems.some((i) => i.productId === prod.id)) {
-      const addStoreEl = $("#addNewProdStore");
-      const targetStoreId = addStoreEl ? (addStoreEl.value || null) : (selected.length === 1 ? selected[0] : null);
-      const manualAmountMinor = addDiscountUnitMinor !== null ? Math.round(addDiscountUnitMinor * addQty) : null;
-      await actuallyAddItem(prod.id, targetStoreId, addQty, manualAmountMinor, addDiscountUnitMinor);
+    const existingListItem = curListItems.find((i) => i.productId === prod.id);
+    const addStoreEl = $("#addNewProdStore");
+    const targetStoreId = addStoreEl ? (addStoreEl.value || null) : (selected.length === 1 ? selected[0] : null);
+    const manualAmountMinor = addDiscountUnitMinor !== null ? Math.round(addDiscountUnitMinor * addQty) : null;
+    if (!existingListItem) {
+      await actuallyAddItem(prod.id, targetStoreId, addQty, manualAmountMinor, addDiscountUnitMinor, addChecked);
+      addedToList = true;
+    } else {
+      await putOne("shoppingListItems", {
+        ...existingListItem,
+        storeId: targetStoreId,
+        quantity: addQty,
+        manualAmountMinor,
+        manualUnitPriceMinor: addDiscountUnitMinor,
+        checked: addChecked,
+        updatedAt: now()
+      });
       addedToList = true;
     }
   }
 
   const msg = isNew
     ? (addedToList ? "Articolo creato e aggiunto alla lista" : "Articolo aggiunto al catalogo")
-    : "Articolo aggiornato";
+    : (addedToList ? "Articolo aggiornato e aggiunto alla lista" : "Articolo aggiornato");
 
   if (typeof returnFn === "function") {
+    state.productReturnFn = null;
     await returnFn({ saved: true, saveAsNew: effectiveSaveAsNew, product: prod });
     showToast(msg);
     return;

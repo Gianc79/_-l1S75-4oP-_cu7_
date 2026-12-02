@@ -1,8 +1,8 @@
-// Gestione reparti (categorie) e dettaglio a piena pagina con picker unificato (v. 1.92)
+// Gestione reparti (categorie) e dettaglio a piena pagina con picker unificato (v. 1.94)
 import { state } from "./state.js";
 import { ICONS, TRASH_OFFICE } from "./data.js";
-import { $, displayUnit, esc, filterBySearch, fitSingleLineTitles, norm, now, productDisplayParts, productSearchText, uuid } from "./calculations.js";
-import { allCategoriesSorted, allProductsSorted, categoryMap, getAll, getOne, putOne, txDone } from "./storage.js";
+import { $, buildPriceLookup, computeListItemPricing, displayUnit, esc, filterBySearch, fitSingleLineTitles, moneyPerUnit, norm, now, productDisplayParts, productSearchText, uuid } from "./calculations.js";
+import { activeItems, allCategoriesSorted, allProductsSorted, categoryMap, getAll, getOne, putOne, settings, txDone } from "./storage.js";
 import { attachSearchClear, bindSwipeDelete, closeModal, confirmDialog, forceUppercaseInput, goBack, modal, releaseModalKeyboard, resetGlobalInputUndoBaseline, selectAllOnFocus, setPage, showToast, showUndoToast, swipeWrap, updateHeader } from "./ui.js";
 import { openProductForm } from "./products.js";
 import { openProductPickerModal } from "./picker.js";
@@ -232,7 +232,21 @@ export async function renderCategoryDetail(id) {
   }
   updateHeader(c.name, "Dettagli reparto");
 
-  const all = (await allProductsSorted()).filter((p) => p.categoryId === id);
+  const [allProds, prices, stg, listItems] = await Promise.all([
+    allProductsSorted(),
+    getAll("productPrices"),
+    settings(),
+    activeItems()
+  ]);
+  const all = allProds.filter((p) => p.categoryId === id);
+  const priceLookup = buildPriceLookup(prices);
+  const effectiveStoreId = stg.defaultStoreId || null;
+  const listItemsByProduct = new Map();
+  for (const it of listItems) {
+    let arr = listItemsByProduct.get(it.productId);
+    if (!arr) { arr = []; listItemsByProduct.set(it.productId, arr); }
+    arr.push(it);
+  }
 
   $("#appMain").innerHTML = `
     <div class="subpage-layout">
@@ -247,7 +261,7 @@ export async function renderCategoryDetail(id) {
         <div class="cat-detail-sticky-head">
           <div class="cat-detail-head-row">
             <h2 class="section-title">Articoli abbinati <span class="tnum" id="catMembersCount">(${all.length})</span></h2>
-            <button type="button" class="btn btn-primary btn-small" id="catAddProduct">${ICONS.plus}<span>Abbina</span></button>
+            <button type="button" class="btn btn-primary circle-icon-btn" id="catAddProduct" aria-label="Abbina articolo" title="Abbina articolo">${ICONS.plus}</button>
           </div>
           <div class="search-wrap cat-detail-search-wrap">
             <input id="catMembersSearch" type="search" class="search-input" maxlength="25" placeholder="Cerca in questo reparto\u2026" autocomplete="off">
@@ -301,16 +315,41 @@ export async function renderCategoryDetail(id) {
     const f = filterBySearch(all, ms.value, productSearchText);
     list.innerHTML = f.length ? f.map((p) => {
       const dp = productDisplayParts(p);
-      const unitSpan = `<span class="prod-unit-tag${dp.isSfuso ? " sfuso-unit-orange" : ""}">${esc(displayUnit(p))}</span>`;
-      const brandSpan = dp.brand ? `<span class="brand-bold-blue">${esc(dp.brand)}</span>` : "";
-      const row2 = [brandSpan, unitSpan].filter(Boolean).join(' <span class="meta-sep">\u00B7</span> ');
+      const du = displayUnit(p);
+      const pr = effectiveStoreId ? priceLookup.get(`${p.id}|${effectiveStoreId}`) : null;
+      const listPriceText = pr ? moneyPerUnit(pr.amountMinor, p) : "N/D";
+
+      const prodItems = listItemsByProduct.get(p.id) || [];
+      let promoUnitMinor = null;
+      if (prodItems.length) {
+        const matchingItems = effectiveStoreId
+          ? prodItems.filter((it) => it.storeId === effectiveStoreId)
+          : prodItems;
+        const checkItems = matchingItems.length ? matchingItems : prodItems;
+        for (const it of checkItems) {
+          const pricing = computeListItemPricing(it, priceLookup);
+          if (pricing.isPromo && pricing.effectiveUnitPriceMinor !== null) {
+            promoUnitMinor = pricing.effectiveUnitPriceMinor;
+            break;
+          }
+        }
+      }
+
       return swipeWrap(`
         <div class="list-row prod-card-row" data-cat-rm="${p.id}">
-          <button type="button" class="row-button" data-cat-open="${p.id}">
-            <div class="row-main-line prod-row-title-1line">${dp.titleHtml}</div>
-            <div class="row-meta-line prod-row-meta-2">${row2}</div>
+          <button type="button" class="row-button prod-card-btn" data-cat-open="${p.id}">
+            <div class="prod-card-body-row prod-card-head-row">
+              <div class="row-main-line prod-row-title-1line">${dp.titleHtml}</div>
+              <div class="prod-right-unit${dp.isSfuso ? " sfuso-unit-orange" : ""}">${esc(du)}</div>
+            </div>
+            <div class="prod-card-body-row">
+              <div class="prod-row-brand brand-bold-blue">${dp.brand ? esc(dp.brand) : "&nbsp;"}</div>
+              <div class="prod-right-price-wrap">
+                ${promoUnitMinor !== null ? `<span class="promo-price-badge tnum">${esc(moneyPerUnit(promoUnitMinor, p))}</span>` : ""}
+                <span class="prod-right-price tnum${pr ? "" : " is-nd"}${promoUnitMinor !== null ? " is-struck" : ""}">${esc(listPriceText)}</span>
+              </div>
+            </div>
           </button>
-          <span class="row-chevron">${ICONS.chevronRight}</span>
         </div>
       `, "swipe-compact", { deleteLabel: "Dissocia" });
     }).join("") : `<div class="empty-inline">${all.length ? "Nessun articolo trovato." : "Nessun articolo ancora abbinato a questo reparto."}</div>`;
@@ -337,33 +376,42 @@ export async function renderCategoryDetail(id) {
   ms.addEventListener("input", paint);
   paint();
 
-  $("#catAddProduct")?.addEventListener("click", async () => {
-    const cmap = await categoryMap();
+  const openAssignPicker = async () => {
+    const [cmap, latestProds] = await Promise.all([categoryMap(), allProductsSorted()]);
+    const currentLinked = new Set(latestProds.filter((p) => p.categoryId === id).map((p) => p.id));
     await openProductPickerModal({
       title: `Abbina a ${c.name}`,
       showStoreFilter: false,
       showCategoryFilter: true,
-      excludeProductIds: new Set(all.map((p) => p.id)),
+      excludeProductIds: currentLinked,
       createNewLabel: "Crea nuovo articolo",
+      keepOpenOnSelect: true,
       onSelect: async (pr) => {
         if (pr.categoryId && pr.categoryId !== id && cmap[pr.categoryId]) {
           const yes = await confirmDialog(
             "Cambio reparto",
             `L'articolo \xE8 gi\xE0 in <strong>${esc(cmap[pr.categoryId].name)}</strong>. Spostarlo in <strong>${esc(c.name)}</strong>?`,
             "Sposta",
-            { cancelFirst: true, confirmClass: "btn-primary", blueHeader: true }
+            { overlay: true, cancelFirst: true, confirmClass: "btn-primary", blueHeader: true }
           );
           if (!yes) return;
         }
+        closeModal(false);
         await putOne("products", { ...pr, categoryId: id, updatedAt: now() });
         await renderCategoryDetail(id);
         showToast("Articolo abbinato al reparto");
       },
       onCreateNew: (prefillName) => {
-        openProductForm(null, "categoryDetail", id, null, id, [], null, { prefillName });
+        openProductForm(null, "categoryDetail", id, async () => {
+          state.detailCategoryId = id;
+          setPage("categoryDetail", { remember: false });
+          setTimeout(() => openAssignPicker(), 0);
+        }, id, [], null, { prefillName });
       }
     });
-  });
+  };
+
+  $("#catAddProduct")?.addEventListener("click", openAssignPicker);
 }
 
 export async function openCategoryForm(id) {

@@ -310,17 +310,82 @@ export function canonicalSavedItem(i, pMap, sMap) {
   return `${i.productId}|${sid || ""}|${Number(i.quantity)}|${mup ?? ""}|${mam ?? ""}`;
 }
 
+export function sanitizeIntInput(raw, max = 9999) {
+  let s = String(raw ?? "").replace(/\D+/g, "");
+  s = s.replace(/^0+/, "");
+  const maxStr = String(max);
+  if (s.length > maxStr.length) s = s.slice(0, maxStr.length);
+  if (s && Number(s) > max) s = maxStr;
+  return s;
+}
+
+export function sanitizeDecimalInput(raw, max = 9999, maxDecimals = 2) {
+  const str = String(raw ?? "").replace(/\./g, ",").replace(/[^0-9,]/g, "");
+  const firstComma = str.indexOf(",");
+  let intPart = firstComma === -1 ? str : str.slice(0, firstComma);
+  let decPart = firstComma === -1 ? null : str.slice(firstComma + 1).replace(/,/g, "");
+  if (intPart === "" && decPart !== null) intPart = "0";
+  intPart = intPart.replace(/^0+(?=\d)/, "");
+  const maxStr = String(max);
+  if (intPart.length > maxStr.length) intPart = intPart.slice(0, maxStr.length);
+  if (intPart && Number(intPart) > max) intPart = maxStr;
+  if (decPart !== null) {
+    decPart = decPart.slice(0, maxDecimals);
+    if (intPart && Number(intPart) >= max) {
+      decPart = decPart.replace(/[^0]/g, "");
+    }
+    return `${intPart},${decPart}`;
+  }
+  return intPart;
+}
+
+export function bindNumericValidation(inp, modeOrFn) {
+  if (!inp) return;
+  const getMode = typeof modeOrFn === "function" ? modeOrFn : () => modeOrFn;
+  const syncModeAttrs = () => {
+    const m = getMode() || { type: "decimal", max: 9999, maxDecimals: 2 };
+    inp.setAttribute("inputmode", m.type === "int" ? "numeric" : "decimal");
+  };
+  syncModeAttrs();
+  inp._syncNumericMode = syncModeAttrs;
+  if (inp.dataset.numValBound) return;
+  inp.dataset.numValBound = "1";
+  inp.addEventListener("input", () => {
+    const m = getMode() || { type: "decimal", max: 9999, maxDecimals: 2 };
+    const before = inp.value;
+    const caret = inp.selectionStart;
+    const after = m.type === "int"
+      ? sanitizeIntInput(before, m.max ?? 9999)
+      : sanitizeDecimalInput(before, m.max ?? 9999, m.maxDecimals ?? 2);
+    if (after !== before) {
+      inp.value = after;
+      if (caret !== null) {
+        const diff = before.length - after.length;
+        const nextPos = Math.max(0, Math.min(after.length, caret - diff));
+        try { inp.setSelectionRange(nextPos, nextPos); } catch (_) {}
+      }
+    }
+  });
+}
+
 export function eurosFromInput(v) {
   if (v === null || v === undefined) return null;
   const s = String(v).replace(/\u20AC|€/g, "").trim();
   if (s === "") return null;
-  let n = Number(s.replace(",", "."));
-  if (!Number.isFinite(n) || n < 0) return NaN;
+  const normalized = s.replace(",", ".");
+  if (!/^(?:\d{1,4}(?:\.\d{0,2})?|\.\d{1,2})$/.test(normalized)) return NaN;
+  const n = Number(normalized);
+  if (!Number.isFinite(n) || n < 0 || n > 9999) return NaN;
   return Math.round(n * 100);
 }
 
-export function qtyValid(q, unit) {
-  return Number.isFinite(q) && q > 0 && q <= 999999 && (unit === "pz" || unit === "pz." ? Number.isInteger(q) : Math.round(q * 1e3) === q * 1e3);
+export function qtyValid(q, unit, packaging = null) {
+  const isInt = packaging !== null
+    ? (packaging !== "sfuso" || unit === "pz" || unit === "pz.")
+    : (unit === "pz" || unit === "pz.");
+  if (!Number.isFinite(q)) return false;
+  if (isInt) return Number.isInteger(q) && q >= 1 && q <= 9999;
+  return q > 0 && q <= 9999 && Math.abs(Math.round(q * 1e3) - q * 1e3) < 1e-6;
 }
 
 export function fmtQtyUnit(q, u) {
@@ -335,9 +400,12 @@ export function formatQty(q, u) {
 }
 
 export function quantityStepValue(q, unit, dir) {
-  if (unit === "pz" || unit === "pz.") return dir > 0 ? Math.max(1, Math.floor(q + 1e-8) + 1) : Math.max(1, Math.ceil(q - 1e-8) - 1);
+  if (unit === "pz" || unit === "pz.") {
+    const next = dir > 0 ? Math.max(1, Math.floor(q + 1e-8) + 1) : Math.max(1, Math.ceil(q - 1e-8) - 1);
+    return Math.min(9999, next);
+  }
   const k = unit === "lt" ? 2 : 10, sc = q * k, n = dir > 0 ? Math.floor(sc + 1e-8) + 1 : Math.ceil(sc - 1e-8) - 1;
-  return Math.max(1 / k, Math.round(n) / k);
+  return Math.min(9999, Math.max(1 / k, Math.round(n) / k));
 }
 
 export function isWeightPackUnit(u) {
@@ -373,8 +441,8 @@ export function storesDescFor(packaging, packUnit = "kg") {
 }
 
 export function packQtyValid(q, packUnit = "kg") {
-  if (!Number.isFinite(q) || q <= 0 || q > 999999) return false;
-  if (isPiecePackUnit(packUnit)) return Math.abs(Math.round(q) - q) < 1e-6;
+  if (!Number.isFinite(q) || q <= 0 || q > 9999) return false;
+  if (isPiecePackUnit(packUnit)) return Number.isInteger(q) && q >= 1 && q <= 9999;
   return Math.abs(Math.round(q * 1e3) - q * 1e3) < 1e-6;
 }
 
@@ -383,13 +451,13 @@ export function parsePackPieces(raw) {
   if (!s) return null;
   if (!/^\d+$/.test(s)) return NaN;
   const n = Number(s);
-  if (!Number.isInteger(n) || n < 0 || n > 1000) return NaN;
+  if (!Number.isInteger(n) || n < 1 || n > 9999) return NaN;
   return n;
 }
 
 export function packPiecesValid(raw) {
   const n = parsePackPieces(raw);
-  return n === null || (Number.isInteger(n) && n >= 0 && n <= 1000);
+  return n === null || (Number.isInteger(n) && n >= 1 && n <= 9999);
 }
 
 export function formatPackQtyValue(q) {
@@ -419,7 +487,7 @@ export function formatProductNetParts(packQtyRaw, packUnit, strictFormat = false
   }
   const netPart = qtyText && u ? `${qtyText}${u}` : qtyText;
   const pcs = !isPiecePackUnit(u) ? parsePackPieces(packPiecesRaw) : null;
-  const piecesPart = Number.isInteger(pcs) && pcs > 1 && pcs <= 1000 ? `${pcs}pz` : "";
+  const piecesPart = Number.isInteger(pcs) && pcs > 1 && pcs <= 9999 ? `${pcs}pz` : "";
   return { piecesPart, netPart };
 }
 
@@ -478,7 +546,7 @@ export function extractProductFields(p) {
       ? (isPiecePackUnit(packUnit) ? "1" : "1,000")
       : (Number.isFinite(Number(p.packQty)) && Number(p.packQty) > 0 ? formatPackQtyValue(Number(p.packQty)) : "");
     const rawPcs = packaging === "confezione" && !isPiecePackUnit(packUnit) ? parsePackPieces(p.packPieces) : null;
-    const packPieces = Number.isInteger(rawPcs) && rawPcs >= 1 && rawPcs <= 1000 ? rawPcs : null;
+    const packPieces = Number.isInteger(rawPcs) && rawPcs >= 1 && rawPcs <= 9999 ? rawPcs : null;
     const packPiecesStr = packaging === "confezione" ? (isPiecePackUnit(packUnit) ? packQtyStr : (packPieces !== null ? String(packPieces) : "")) : "";
     return { isLegacy: false, itemName: p.itemName || "", brand: String(p.brand || "").toLocaleUpperCase("it"), packaging, packUnit, packQtyStr, packPieces, packPiecesStr, legacyName: "" };
   }

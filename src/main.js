@@ -129,8 +129,9 @@ export async function init() {
       }
     }, 350);
   };
-  const confirmExitApp = async () => {
+  const confirmExitApp = async (opts = {}) => {
     await confirmDialog("Uscire dall'app?", "Vuoi chiudere SpesaSuMisura?", "Esci", {
+      overlay: !!opts?.overlay,
       cancelFirst: true,
       center: true,
       blueHeader: true,

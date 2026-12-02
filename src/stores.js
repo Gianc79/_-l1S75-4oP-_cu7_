@@ -685,7 +685,7 @@ export async function renderStoreDetail(storeId) {
         <label class="switch-row">
           <div>
             <strong>Negozio predefinito</strong>
-            <div class="muted small">Proposto automaticamente per i nuovi articoli</div>
+            <div class="muted small">Attivato automaticamente per i nuovi articoli</div>
           </div>
           <input type="checkbox" class="toggle-switch" id="storeDefaultToggle"${isDefault ? " checked" : ""}>
         </label>

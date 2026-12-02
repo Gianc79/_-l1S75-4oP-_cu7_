@@ -1,9 +1,9 @@
-// Lista della spesa attiva: esperienza in corsia ad una mano, filtri negozio/reparto, editor In corsia, sostituzione e celebrazione cassa (v. 1.92)
+// Lista della spesa attiva: esperienza in corsia ad una mano, filtri negozio/reparto, editor In corsia, sostituzione e celebrazione cassa (v. 1.94)
 import { state } from "./state.js";
 import { ICONS, SVG_FILTER_CLEAR, SWIPE_REPLACE_SVG } from "./data.js";
-import { $, buildPriceLookup, computeListItemPricing, displayUnit, esc, eurosFromInput, fitSingleLineTitles, fitStoreChipLabels, fmtQtyUnit, money, moneyPerUnit, moneyPlain, now, parseQty, productDisplayParts, qtyValid, quantityStepValue, storeChipHtml, storeHasColors, uuid } from "./calculations.js";
+import { $, bindNumericValidation, buildPriceLookup, computeListItemPricing, displayUnit, esc, eurosFromInput, fitSingleLineTitles, fitStoreChipLabels, fmtQtyUnit, isConfezionePackaging, money, moneyPerUnit, moneyPlain, now, parseQty, productDisplayParts, qtyValid, quantityStepValue, storeChipHtml, storeHasColors, uuid } from "./calculations.js";
 import { activeItems, activeList, allCategoriesSorted, allStoresSorted, delOne, getAll, getOne, putOne, replaceItems, settings, snapshotItems, txDone } from "./storage.js";
-import { bindSwipeDelete, closeModal, confirmDialog, customDropdown, modal, resetGlobalInputUndoBaseline, selectAllOnFocus, setPage, showToast, showUndoToast, singleFilterHtml, swipeWrap, updateHeader, updateSingleFilterUI, wireCustomDropdown, wireSingleFilter } from "./ui.js";
+import { bindSwipeDelete, closeModal, confirmDialog, customDropdown, modal, releaseModalKeyboard, resetGlobalInputUndoBaseline, selectAllOnFocus, setPage, showToast, showUndoToast, singleFilterHtml, swipeWrap, updateHeader, updateSingleFilterUI, wireCustomDropdown, wireSingleFilter } from "./ui.js";
 import { currentSavedListId, isSavedListModified, openSavedListsWindow, setCurrentSavedList } from "./history.js";
 import { openArchiveCurrentListModal } from "./archive.js";
 import { commitProductPayload, openProductForm } from "./products.js";
@@ -32,7 +32,7 @@ function persistCategoryFilter(catKey) {
   } catch (_) {}
 }
 
-export async function actuallyAddItem(productId, storeId, quantity, manualAmountMinor = null, manualUnitPriceMinor = null) {
+export async function actuallyAddItem(productId, storeId, quantity, manualAmountMinor = null, manualUnitPriceMinor = null, checked = false) {
   const l = await activeList();
   const ts = now();
   const item = {
@@ -43,7 +43,7 @@ export async function actuallyAddItem(productId, storeId, quantity, manualAmount
     quantity: Number(quantity) || 1,
     manualAmountMinor: manualAmountMinor !== undefined ? manualAmountMinor : null,
     manualUnitPriceMinor: manualUnitPriceMinor !== undefined ? manualUnitPriceMinor : null,
-    checked: false,
+    checked: !!checked,
     createdAt: ts,
     updatedAt: ts
   };
@@ -205,8 +205,14 @@ export async function renderList() {
   };
 
   const listTitleHtml = curSavedList
-    ? `${esc(curSavedList.name)}${isMod ? ' <span class="home-mod-dot" title="Lista modificata rispetto al salvataggio"></span>' : ""}`
+    ? esc(curSavedList.name)
     : "Lista della spesa";
+  const subtitleStatsText = allValidItems.length
+    ? `${allValidItems.length} ${allValidItems.length === 1 ? "articolo" : "articoli"}${listStores.length ? ` \u00B7 ${listStores.length} ${listStores.length === 1 ? "negozio" : "negozi"}` : ""}`
+    : "";
+  const subtitleHtml = (subtitleStatsText || isMod)
+    ? `<div class="list-subtitle-row muted small tnum">${subtitleStatsText ? `<span>${subtitleStatsText}</span>` : ""}${isMod ? '<span class="list-mod-badge">modificata</span>' : ""}</div>`
+    : "";
 
   const listStoreOpts = (hasNoStore ? [{ id: "__none__", label: "Senza negozio", html: '<span class="it">Senza negozio</span>' }] : [])
     .concat(listStores.map((st) => ({ id: st.id, label: st.name, html: storeHasColors(st) ? storeChipHtml(st) : "" })));
@@ -229,11 +235,9 @@ export async function renderList() {
       <div class="list-top-bar">
         <div class="list-title-block">
           <h1 class="list-page-title">${listTitleHtml}</h1>
-          ${allValidItems.length ? `<div class="muted small tnum">${allValidItems.length} ${allValidItems.length === 1 ? "articolo" : "articoli"}${listStores.length ? ` \u00B7 ${listStores.length} ${listStores.length === 1 ? "negozio" : "negozi"}` : ""}</div>` : ""}
+          ${subtitleHtml}
         </div>
         <div class="list-top-actions">
-          <button type="button" class="icon-btn-subtle" id="listSavedBtn" aria-label="Liste salvate" title="Liste salvate">${ICONS.folder}</button>
-          <button type="button" class="icon-btn-subtle${allValidItems.length ? "" : " dim"}" id="listArchiveBtn" ${allValidItems.length ? "" : "disabled"} aria-label="Archivia spesa" title="Archivia spesa">${ICONS.receipt}</button>
           <button type="button" class="icon-btn-subtle" id="listMenuBtn" aria-label="Opzioni lista" title="Altre opzioni">${ICONS.dots}</button>
         </div>
       </div>
@@ -329,15 +333,17 @@ export async function renderList() {
               <input type="checkbox" class="shop-check-input" data-toggle-check="${it.id}"${it.checked ? " checked" : ""}>
               <span class="shop-check-box">${ICONS.check}</span>
             </label>
-            <button type="button" class="shop-row-body" data-edit-item="${it.id}">
-              <div class="shop-row-main">
-                <div class="shop-row-title prod-row-title-1line">${dp.titleHtml}</div>
-                <div class="shop-row-brand brand-bold-blue">${dp.brand ? esc(dp.brand) : "&nbsp;"}</div>
-                <div class="shop-row-dept${cat ? "" : " it"}">${cat ? esc(cat.name) : "Senza reparto"}</div>
-              </div>
-              <div class="shop-row-right">
+            <button type="button" class="shop-row-body prod-card-btn" data-edit-item="${it.id}">
+              <div class="prod-card-body-row prod-card-head-row">
+                <div class="row-main-line prod-row-title-1line">${dp.titleHtml}</div>
                 <div class="shop-row-qty tnum">${esc(qtyStr)}</div>
+              </div>
+              <div class="prod-card-body-row">
+                <div class="prod-row-brand brand-bold-blue">${dp.brand ? esc(dp.brand) : "&nbsp;"}</div>
                 <div class="shop-row-unitprice">${unitPriceHtml}</div>
+              </div>
+              <div class="prod-card-body-row">
+                <div class="prod-row-cat${cat ? "" : " it"}">${cat ? esc(cat.name) : "Senza reparto"}</div>
                 <div class="shop-row-total">${totalHtml}</div>
               </div>
             </button>
@@ -364,7 +370,7 @@ export async function renderList() {
     ` : `
       <div class="empty list-empty">
         <strong>La lista della spesa \xE8 vuota.</strong><br>
-        Tocca <strong>+ Aggiungi</strong> qui sotto per inserire articoli dal catalogo oppure carica una lista salvata.
+        Tocca <strong>+</strong> qui sotto per inserire articoli dal catalogo oppure carica una lista salvata.
         ${savedLists.length ? `<div style="margin-top:14px"><button type="button" class="btn btn-secondary" id="emptyLoadSavedBtn">${ICONS.folder}<span>Carica lista salvata</span></button></div>` : ""}
       </div>
     `);
@@ -435,8 +441,6 @@ export async function renderList() {
   };
 
   // Event wiring
-  $("#listSavedBtn")?.addEventListener("click", () => openSavedListsWindow("load"));
-  $("#listArchiveBtn")?.addEventListener("click", () => openArchiveCurrentListModal({ returnPage: "list" }));
   $("#listMenuBtn")?.addEventListener("click", () => openListMenu());
 
   if (allValidItems.length > 0) {
@@ -502,34 +506,55 @@ export async function openListMenu() {
   const hasFiltered = filteredItems.length > 0;
   const hasChecked = items.some((i) => i.checked);
 
-  const body = `<div class="action-sheet-list">
-    <button type="button" class="action-sheet-item" id="lmSave"${hasItems ? "" : " disabled"}>
-      <span class="action-sheet-ico is-blue">${ICONS.folder}</span>
-      <span class="action-sheet-txt"><strong>Salva lista con nome</strong><span class="muted small">Salva questa spesa come modello riutilizzabile</span></span>
-    </button>
-    <button type="button" class="action-sheet-item" id="lmLoad"${savedLists.length ? "" : " disabled"}>
-      <span class="action-sheet-ico is-green">${ICONS.listCheck}</span>
-      <span class="action-sheet-txt"><strong>Carica lista salvata</strong><span class="muted small">${savedLists.length} ${savedLists.length === 1 ? "lista disponibile" : "liste disponibili"}</span></span>
-    </button>
-    <button type="button" class="action-sheet-item" id="lmArchive"${hasItems ? "" : " disabled"}>
-      <span class="action-sheet-ico is-amber">${ICONS.receipt}</span>
-      <span class="action-sheet-txt"><strong>Archivia spesa corrente</strong><span class="muted small">Congela prezzi e crea gli scontrini in archivio</span></span>
-    </button>
-    <button type="button" class="action-sheet-item" id="lmUncheck"${hasChecked ? "" : " disabled"}>
-      <span class="action-sheet-ico is-slate">${ICONS.undo}</span>
-      <span class="action-sheet-txt"><strong>Rimuovi tutte le spunte</strong><span class="muted small">Riporta tutti gli articoli fuori dal carrello</span></span>
-    </button>
-    <button type="button" class="action-sheet-item is-danger" id="lmClear"${hasFiltered ? "" : " disabled"}>
-      <span class="action-sheet-ico is-danger">${ICONS.trash}</span>
-      <span class="action-sheet-txt"><strong>${hasFilters ? "Rimuovi articoli filtrati" : "Svuota lista corrente"}</strong><span class="muted small">${hasFilters ? `Rimuove i ${filteredItems.length} articoli visibili dai filtri attivi` : "Rimuove tutti gli articoli dalla lista attiva"}</span></span>
-    </button>
+  const body = `<div class="action-sheet-groups">
+    <div class="action-sheet-group">
+      <button type="button" class="action-sheet-item" id="lmSave"${hasItems ? "" : " disabled"}>
+        <span class="action-sheet-ico is-blue">${ICONS.folder}</span>
+        <span class="action-sheet-txt"><strong>Salva lista con nome</strong><span class="muted small">Salva questa spesa come modello riutilizzabile</span></span>
+      </button>
+      <button type="button" class="action-sheet-item" id="lmLoad"${savedLists.length ? "" : " disabled"}>
+        <span class="action-sheet-ico is-green">${ICONS.listCheck}</span>
+        <span class="action-sheet-txt"><strong>Carica lista salvata</strong><span class="muted small">${savedLists.length} ${savedLists.length === 1 ? "lista disponibile" : "liste disponibili"}</span></span>
+      </button>
+    </div>
+    <div class="action-sheet-group">
+      <button type="button" class="action-sheet-item" id="lmUncheck"${hasChecked ? "" : " disabled"}>
+        <span class="action-sheet-ico is-slate">${ICONS.undo}</span>
+        <span class="action-sheet-txt"><strong>Rimuovi tutte le spunte</strong><span class="muted small">Riporta tutti gli articoli fuori dal carrello</span></span>
+      </button>
+      <button type="button" class="action-sheet-item is-danger" id="lmClear"${hasFiltered ? "" : " disabled"}>
+        <span class="action-sheet-ico is-danger">${ICONS.trash}</span>
+        <span class="action-sheet-txt"><strong>${hasFilters ? "Rimuovi articoli filtrati" : "Svuota lista corrente"}</strong><span class="muted small">${hasFilters ? `Rimuove i ${filteredItems.length} articoli visibili dai filtri attivi` : "Rimuove tutti gli articoli dalla lista attiva"}</span></span>
+      </button>
+    </div>
+    <div class="action-sheet-group">
+      <button type="button" class="action-sheet-item" id="lmArchive"${hasItems ? "" : " disabled"}>
+        <span class="action-sheet-ico is-amber">${ICONS.receipt}</span>
+        <span class="action-sheet-txt"><strong>Archivia spesa corrente</strong><span class="muted small">Congela prezzi e crea gli scontrini in archivio</span></span>
+      </button>
+    </div>
   </div>`;
 
-  modal("Opzioni lista", body, [], { sheet: true, blueHeader: true, closeButton: true, backdropClose: false });
+  modal("Opzioni lista", body, [], { alignTop: true, blueHeader: true, closeButton: true, backdropClose: false });
 
-  $("#lmSave")?.addEventListener("click", () => { closeModal(false); openSavedListsWindow("save"); });
-  $("#lmLoad")?.addEventListener("click", () => { closeModal(false); openSavedListsWindow("load"); });
-  $("#lmArchive")?.addEventListener("click", () => { closeModal(false); openArchiveCurrentListModal({ returnPage: "list" }); });
+  $("#lmSave")?.addEventListener("click", () => {
+    closeModal(false);
+    openSavedListsWindow("save", { onClose: () => openListMenu() });
+  });
+  $("#lmLoad")?.addEventListener("click", () => {
+    closeModal(false);
+    openSavedListsWindow("load", { onClose: () => openListMenu() });
+  });
+  $("#lmArchive")?.addEventListener("click", () => {
+    closeModal(false);
+    openArchiveCurrentListModal({
+      returnPage: "list",
+      onCancel: () => {
+        setPage("list", { clearStack: true });
+        setTimeout(() => openListMenu(), 0);
+      }
+    });
+  });
   $("#lmUncheck")?.addEventListener("click", async () => {
     closeModal(false);
     const prev = await snapshotItems();
@@ -546,12 +571,11 @@ export async function openListMenu() {
     });
   });
   $("#lmClear")?.addEventListener("click", async () => {
-    closeModal(false);
     const title = hasFilters ? `Rimuovi ${filteredItems.length} articoli filtrati` : "Svuota lista";
     const msg = hasFilters
       ? "Rimuovere dalla lista solo gli articoli filtrati attualmente visibili?"
       : "Rimuovere tutti gli articoli dalla lista attiva?";
-    const yes = await confirmDialog(title, msg, hasFilters ? "Rimuovi" : "Svuota", { cancelFirst: true, blueHeader: true });
+    const yes = await confirmDialog(title, msg, hasFilters ? "Rimuovi" : "Svuota", { overlay: true, cancelFirst: true, blueHeader: true });
     if (!yes) return;
     const prev = await snapshotItems();
     const prevCur = await currentSavedListId();
@@ -565,6 +589,7 @@ export async function openListMenu() {
       await setCurrentSavedList(null);
     }
     await renderList();
+    await openListMenu();
     showUndoToast(hasFilters ? "Articoli filtrati rimossi" : "Lista svuotata", async () => {
       await replaceItems(prev);
       await setCurrentSavedList(prevCur);
@@ -587,10 +612,18 @@ export async function openAddItem() {
     inListProductIds: inListSet,
     createNewLabel: "Crea nuovo articolo e aggiungi",
     onSelect: async (prod, ctx) => {
-      await openNewListItemEditor(prod.id, { preselectedStoreId: ctx?.selectedStore || null });
+      await openNewListItemEditor(prod.id, {
+        preselectedStoreId: ctx?.selectedStore || null,
+        onReturn: () => openAddItem()
+      });
     },
     onCreateNew: (prefillName, ctx) => {
-      openProductForm(null, "list", null, null, ctx?.selectedCategory || null, [], null, {
+      openProductForm(null, "list", null, async () => {
+        state.page = "list";
+        state.pageStack = [];
+        await render();
+        await openAddItem();
+      }, ctx?.selectedCategory || null, [], null, {
         prefillName,
         presetStore: ctx?.selectedStore || (initStore !== "all" ? initStore : null),
         defaultAddToList: true
@@ -603,7 +636,7 @@ export async function openAddItem() {
 async function openReplaceItemPicker(itemId, returnOpts = {}) {
   const [item, curItems] = await Promise.all([getOne("shoppingListItems", itemId), activeItems()]);
   if (!item) return;
-  const curProd = await getOne("products", item.productId);
+  const activeProd = returnOpts.pendingReplaceProduct || returnOpts.pendingProductSave?.product || await getOne("products", item.productId);
   const inListOthers = new Set(curItems.filter((x) => x.id !== itemId).map((x) => x.productId));
   const reopenEditorIfNeeded = async (opts = {}) => {
     if (!returnOpts.returnToEditor) return;
@@ -612,19 +645,39 @@ async function openReplaceItemPicker(itemId, returnOpts = {}) {
 
   await openProductPickerModal({
     title: "Sostituisci articolo",
-    initialStoreId: item.storeId || "all",
-    initialCategoryId: curProd?.categoryId || "all",
+    initialStoreId: (returnOpts.draftItem?.storeId ?? item.storeId) || "all",
+    initialCategoryId: activeProd?.categoryId || "all",
     showStoreFilter: true,
     showCategoryFilter: true,
-    excludeProductIds: new Set([item.productId]),
+    excludeProductIds: new Set([activeProd?.id || item.productId]),
     inListProductIds: inListOthers,
     createNewLabel: "Crea nuovo sostituto",
     onClose: returnOpts.returnToEditor
-      ? () => reopenEditorIfNeeded({ draftItem: returnOpts.draftItem, pendingProductSave: returnOpts.pendingProductSave })
+      ? () => reopenEditorIfNeeded({
+        draftItem: returnOpts.draftItem,
+        pendingProductSave: returnOpts.pendingProductSave,
+        pendingReplaceProduct: returnOpts.pendingReplaceProduct
+      })
       : undefined,
     onSelect: async (nextProd) => {
+      const baseQty = Number(returnOpts.draftItem?.quantity ?? item.quantity) || 1;
+      const isNextInt = isConfezionePackaging(nextProd.packaging, nextProd.unit) || nextProd.unit === "pz";
+      const nextQty = isNextInt ? Math.max(1, Math.min(9999, Math.round(baseQty))) : baseQty;
+      if (returnOpts.returnToEditor) {
+        // Sostituzione differita: si salva solo premendo Salva o Nel carrello in "In corsia"
+        const nextDraft = {
+          ...(returnOpts.draftItem || {}),
+          quantity: nextQty,
+          manualAmountMinor: null,
+          manualUnitPriceMinor: null
+        };
+        await openItemEditor(item.id, {
+          draftItem: nextDraft,
+          pendingReplaceProduct: nextProd
+        });
+        return;
+      }
       const prevItem = { ...item };
-      const nextQty = nextProd.unit === "pz" ? Math.max(1, Math.round(Number(item.quantity) || 1)) : (Number(item.quantity) || 1);
       await putOne("shoppingListItems", {
         ...item,
         productId: nextProd.id,
@@ -634,25 +687,37 @@ async function openReplaceItemPicker(itemId, returnOpts = {}) {
         updatedAt: now()
       });
       await renderList();
-      if (returnOpts.returnToEditor) {
-        await openItemEditor(item.id);
-      } else {
-        showUndoToast("Articolo sostituito", async () => {
-          await putOne("shoppingListItems", prevItem);
-          if (state.page === "list") await renderList();
-        });
-      }
+      showUndoToast("Articolo sostituito", async () => {
+        await putOne("shoppingListItems", prevItem);
+        if (state.page === "list") await renderList();
+      });
     },
     onCreateNew: (prefillName, ctx) => {
       openProductForm(null, returnOpts.returnToEditor ? "editor" : "replaceItem", null, async (res) => {
+        state.page = "list";
+        state.pageStack = [];
+        await render();
         if (!res?.saved || !res.product) {
-          state.page = "list";
-          state.pageStack = [];
-          await render();
-          await reopenEditorIfNeeded({ draftItem: returnOpts.draftItem, pendingProductSave: returnOpts.pendingProductSave });
+          await openReplaceItemPicker(item.id, returnOpts);
           return;
         }
-        const nextQty = res.product.unit === "pz" ? Math.max(1, Math.round(Number(item.quantity) || 1)) : (Number(item.quantity) || 1);
+        const baseQty = Number(returnOpts.draftItem?.quantity ?? item.quantity) || 1;
+        const isNextInt = isConfezionePackaging(res.product.packaging, res.product.unit) || res.product.unit === "pz";
+        const nextQty = isNextInt ? Math.max(1, Math.min(9999, Math.round(baseQty))) : baseQty;
+        if (returnOpts.returnToEditor) {
+          const nextDraft = {
+            ...(returnOpts.draftItem || {}),
+            quantity: nextQty,
+            manualAmountMinor: null,
+            manualUnitPriceMinor: null
+          };
+          await openItemEditor(item.id, {
+            draftItem: nextDraft,
+            pendingReplaceProduct: res.product,
+            pendingProductSave: res.pendingProductSave || null
+          });
+          return;
+        }
         await putOne("shoppingListItems", {
           ...item,
           productId: res.product.id,
@@ -661,13 +726,10 @@ async function openReplaceItemPicker(itemId, returnOpts = {}) {
           manualUnitPriceMinor: null,
           updatedAt: now()
         });
-        state.page = "list";
-        state.pageStack = [];
-        await render();
-        await reopenEditorIfNeeded();
-      }, ctx?.selectedCategory || curProd?.categoryId || null, [], null, {
+        await renderList();
+      }, ctx?.selectedCategory || activeProd?.categoryId || null, [], null, {
         prefillName,
-        presetStore: item.storeId || ctx?.selectedStore || null
+        presetStore: (returnOpts.draftItem?.storeId ?? item.storeId) || ctx?.selectedStore || null
       });
     }
   });
@@ -675,17 +737,19 @@ async function openReplaceItemPicker(itemId, returnOpts = {}) {
 
 // Editor rapido "In corsia" per aggiungere un nuovo articolo scelto dal picker
 export async function openNewListItemEditor(productId, opts = {}) {
-  const [prod, storesList, assocs, prices, stg] = await Promise.all([
+  const [prod, storesList, assocs, prices, cats, stg] = await Promise.all([
     getOne("products", productId),
     allStoresSorted(),
     getAll("productStores"),
     getAll("productPrices"),
+    allCategoriesSorted(),
     settings()
   ]);
   if (!prod) return;
 
   const prodStores = assocs.filter((a) => a.productId === productId).map((a) => a.storeId);
   const priceLookup = buildPriceLookup(prices);
+  const catName = prod.categoryId ? (cats.find((c) => c.id === prod.categoryId)?.name || "") : "";
 
   let defaultStore = opts.preselectedStoreId || "";
   if (!defaultStore && state.selectedStore !== "all" && state.selectedStore !== "__none__") {
@@ -699,6 +763,7 @@ export async function openNewListItemEditor(productId, opts = {}) {
   await openUnifiedItemSheet({
     mode: "add",
     product: prod,
+    categoryName: catName,
     item: {
       id: null,
       productId,
@@ -709,21 +774,23 @@ export async function openNewListItemEditor(productId, opts = {}) {
       checked: false
     },
     storesList,
-    priceLookup
+    priceLookup,
+    onReturn: typeof opts.onReturn === "function" ? opts.onReturn : undefined
   });
 }
 
 // Editor "In corsia" per modificare quantità, negozio, listino, sconto, anagrafica o sostituzione di un articolo in lista
 async function openItemEditor(itemId, extra = {}) {
-  const [item, storesList, prices] = await Promise.all([
+  const [item, storesList, prices, cats] = await Promise.all([
     getOne("shoppingListItems", itemId),
     allStoresSorted(),
-    getAll("productPrices")
+    getAll("productPrices"),
+    allCategoriesSorted()
   ]);
   if (!item) return;
 
   const dbProd = await getOne("products", item.productId);
-  const prod = extra.pendingProductSave?.product || dbProd;
+  const prod = extra.pendingProductSave?.product || extra.pendingReplaceProduct || dbProd;
   if (!prod) return;
 
   const priceLookup = buildPriceLookup(prices);
@@ -735,22 +802,28 @@ async function openItemEditor(itemId, extra = {}) {
     }
   }
 
+  const catName = extra.pendingProductSave?.pendingCategory?.name
+    || (prod.categoryId ? (cats.find((c) => c.id === prod.categoryId)?.name || "") : "");
+
   const draftItem = extra.draftItem ? { ...item, ...extra.draftItem } : item;
 
   await openUnifiedItemSheet({
     mode: "edit",
     product: prod,
+    categoryName: catName,
     item: draftItem,
     storesList,
     priceLookup,
-    pendingProductSave: extra.pendingProductSave || null
+    pendingProductSave: extra.pendingProductSave || null,
+    pendingReplaceProduct: extra.pendingReplaceProduct || null
   });
 }
 
-async function openUnifiedItemSheet({ mode, product, item, storesList, priceLookup, pendingProductSave = null }) {
+async function openUnifiedItemSheet({ mode, product, categoryName = "", item, storesList, priceLookup, pendingProductSave = null, pendingReplaceProduct = null, onReturn = undefined }) {
   const isAdd = mode === "add";
   const dp = productDisplayParts(product);
   const du = displayUnit(product);
+  const isIntQty = isConfezionePackaging(product.packaging, product.unit) || product.unit === "pz";
 
   const initStoreId = item.storeId || "";
   const getCatalogPriceFor = (sid) => {
@@ -790,20 +863,23 @@ async function openUnifiedItemSheet({ mode, product, item, storesList, priceLook
     ? `<span class="sfuso-unit-orange">${esc(du)}</span>`
     : esc(du);
 
+  const hasPendingChanges = !!(pendingProductSave || pendingReplaceProduct);
+
   const body = `
     <div class="aisle-sheet">
       <div class="aisle-prod-head">
         <div class="aisle-prod-title">${dp.titleHtml}</div>
         ${dp.brand ? `<div class="aisle-prod-brand brand-bold-blue">${esc(dp.brand)}</div>` : ""}
-        ${pendingProductSave ? `<div class="aisle-pending-note">Modifiche anagrafica pronte: premi Salva per confermarle.</div>` : ""}
+        ${categoryName ? `<div class="aisle-prod-dept">${esc(categoryName)}</div>` : ""}
+        ${hasPendingChanges ? `<div class="aisle-pending-note">Modifiche pronte: premi Salva o Nel carrello per confermarle.</div>` : ""}
         ${quickToolsHtml}
       </div>
 
-      <div class="field">
-        <label for="aisleQty">Quantit\xE0 (${unitLabelHtml})</label>
-        <div class="qty-stepper">
+      <div class="field inline-field-row aisle-qty-row">
+        <label for="aisleQty" class="inline-field-lbl">Quantit\xE0 (${unitLabelHtml})</label>
+        <div class="qty-stepper inline-qty-stepper">
           <button type="button" class="step-btn" id="aisleQtyMinus" aria-label="Diminuisci">\u2212</button>
-          <input type="text" inputmode="${product.unit === "pz" ? "numeric" : "decimal"}" class="tnum" id="aisleQty" value="${esc(fmtQtyUnit(item.quantity, product.unit))}" autocomplete="off">
+          <input type="text" inputmode="${isIntQty ? "numeric" : "decimal"}" enterkeyhint="next" class="tnum" id="aisleQty" value="${esc(fmtQtyUnit(item.quantity, isIntQty ? "pz" : product.unit))}" autocomplete="off">
           <button type="button" class="step-btn" id="aisleQtyPlus" aria-label="Aumenta">+</button>
         </div>
       </div>
@@ -816,25 +892,27 @@ async function openUnifiedItemSheet({ mode, product, item, storesList, priceLook
       <div class="aisle-grid-2">
         <div class="field">
           <label for="aisleListPrice">Listino (\u20AC/${unitLabelHtml})</label>
-          <input type="text" inputmode="decimal" class="tnum" id="aisleListPrice" placeholder="N/D" value="${esc(fmtEurInput(initListMinor))}" autocomplete="off"${!curStoreId ? " disabled" : ""}>
+          <input type="text" inputmode="decimal" enterkeyhint="next" class="tnum" id="aisleListPrice" placeholder="N/D" value="${esc(fmtEurInput(initListMinor))}" autocomplete="off"${!curStoreId ? " disabled" : ""}>
         </div>
         <div class="field">
           <label for="aislePromoPrice">Scontato (\u20AC/${unitLabelHtml})</label>
           <div class="input-clear-wrap">
-            <input type="text" inputmode="decimal" class="tnum has-fixed-clear" id="aislePromoPrice" data-no-global-undo="1" value="${initFree ? "" : esc(fmtEurInput(initPromoMinor))}" autocomplete="off"${initFree ? " disabled" : ""}>
+            <input type="text" inputmode="decimal" enterkeyhint="done" class="tnum has-fixed-clear" id="aislePromoPrice" data-no-global-undo="1" value="${initFree ? "" : esc(fmtEurInput(initPromoMinor))}" autocomplete="off"${initFree ? " disabled" : ""}>
             <button type="button" class="input-clear-btn is-always-visible" id="aisleClearPromoBtn" aria-label="Annulla prezzo scontato" title="Annulla prezzo scontato"${initFree ? " disabled" : ""}>\u00D7</button>
           </div>
         </div>
       </div>
 
-      <label class="check-line" style="margin:2px 0 12px">
-        <input type="checkbox" id="aisleFreeOffer"${initFree ? " checked" : ""}>
-        <span>Offerta gratuita (0,00 \u20AC)</span>
-      </label>
+      <div class="check-line-wrap" style="margin:2px 0 12px">
+        <label class="check-line check-line-fit">
+          <input type="checkbox" class="cb-3d" id="aisleFreeOffer"${initFree ? " checked" : ""}>
+          <span>Offerta gratuita (0,00 \u20AC)</span>
+        </label>
+      </div>
 
       <div class="aisle-subtotal-bar">
         <div>
-          <span class="aisle-sub-lbl">Subtotale riga</span>
+          <span class="aisle-sub-lbl">SUBTOTALE RIGA</span>
           <span class="aisle-sub-save is-green small tnum" id="aisleSaveHint"></span>
         </div>
         <strong class="aisle-sub-val tnum" id="aisleSubtotalVal">0,00 \u20AC</strong>
@@ -844,15 +922,15 @@ async function openUnifiedItemSheet({ mode, product, item, storesList, priceLook
 
   const saveAction = async (markChecked = null) => {
     const qty = parseQty($("#aisleQty").value);
-    if (!qtyValid(qty, product.unit)) {
-      showToast(product.unit === "pz" ? "Inserisci una quantit\xE0 intera positiva." : "Inserisci una quantit\xE0 valida.");
+    if (!qtyValid(qty, product.unit, product.packaging)) {
+      showToast(isIntQty ? "Inserisci un numero intero da 1 a 9999." : "Inserisci una quantit\xE0 valida (max 9999, 3 decimali).");
       return;
     }
     const storeId = $("#aisleStore").value || null;
     const listPriceRaw = ($("#aisleListPrice").value || "").trim();
     const listPriceMinor = storeId ? eurosFromInput(listPriceRaw) : null;
     if (storeId && Number.isNaN(listPriceMinor)) {
-      showToast("Controlla il prezzo di listino.");
+      showToast("Controlla il prezzo di listino (0\u20139999, max 2 decimali).");
       return;
     }
 
@@ -863,7 +941,7 @@ async function openUnifiedItemSheet({ mode, product, item, storesList, priceLook
       const promoRaw = ($("#aislePromoPrice").value || "").trim();
       const parsedPromo = eurosFromInput(promoRaw);
       if (Number.isNaN(parsedPromo)) {
-        showToast("Controlla il prezzo scontato.");
+        showToast("Controlla il prezzo scontato (0\u20139999, max 2 decimali).");
         return;
       }
       promoUnitMinor = parsedPromo !== null && parsedPromo >= 0 ? parsedPromo : null;
@@ -888,9 +966,9 @@ async function openUnifiedItemSheet({ mode, product, item, storesList, priceLook
 
     if (isAdd) {
       await actuallyAddItem(targetProductId, storeId, qty, manualAmountMinor, manualUnitPriceMinor);
-      closeModal(false);
       await renderList();
       showToast("Articolo aggiunto alla lista");
+      closeModal(true);
     } else {
       const nextChecked = markChecked !== null ? markChecked : !!item.checked;
       const beforeItems = await activeItems();
@@ -926,7 +1004,7 @@ async function openUnifiedItemSheet({ mode, product, item, storesList, priceLook
 
   const buttons = isAdd
     ? [
-      { label: "Annulla", class: "btn-plain", action: () => closeModal(false) },
+      { label: "Annulla", class: "btn-plain", action: () => closeModal(true) },
       { label: "Aggiungi alla lista", class: "btn-primary", action: () => saveAction(false) }
     ]
     : (!item.checked
@@ -940,11 +1018,12 @@ async function openUnifiedItemSheet({ mode, product, item, storesList, priceLook
       ]);
 
   modal(isAdd ? "Aggiungi alla lista" : "In corsia", body, buttons, {
-    sheet: true,
+    alignTop: true,
     blueHeader: true,
     stickyFooter: true,
     closeButton: true,
-    backdropClose: false
+    backdropClose: false,
+    onClose: isAdd ? onReturn : undefined
   });
 
   wireCustomDropdown("aisleStore");
@@ -957,6 +1036,10 @@ async function openUnifiedItemSheet({ mode, product, item, storesList, priceLook
   const clearPromoBtn = $("#aisleClearPromoBtn");
   const subValEl = $("#aisleSubtotalVal");
   const saveHintEl = $("#aisleSaveHint");
+
+  bindNumericValidation(qtyInp, isIntQty ? { type: "int", min: 1, max: 9999 } : { type: "decimal", max: 9999, maxDecimals: 3 });
+  bindNumericValidation(listPrInp, { type: "decimal", max: 9999, maxDecimals: 2 });
+  bindNumericValidation(promoPrInp, { type: "decimal", max: 9999, maxDecimals: 2 });
 
   selectAllOnFocus(qtyInp);
   selectAllOnFocus(listPrInp);
@@ -991,14 +1074,16 @@ async function openUnifiedItemSheet({ mode, product, item, storesList, priceLook
 
   $("#aisleQtyMinus")?.addEventListener("click", () => {
     const cur = parseQty(qtyInp.value);
-    const next = quantityStepValue(Number.isFinite(cur) && cur > 0 ? cur : 1, product.unit, -1);
-    qtyInp.value = fmtQtyUnit(next, product.unit);
+    const stepU = isIntQty ? "pz" : product.unit;
+    const next = quantityStepValue(Number.isFinite(cur) && cur > 0 ? cur : 1, stepU, -1);
+    qtyInp.value = fmtQtyUnit(next, stepU);
     recalcSubtotal();
   });
   $("#aisleQtyPlus")?.addEventListener("click", () => {
     const cur = parseQty(qtyInp.value);
-    const next = quantityStepValue(Number.isFinite(cur) && cur > 0 ? cur : 1, product.unit, 1);
-    qtyInp.value = fmtQtyUnit(next, product.unit);
+    const stepU = isIntQty ? "pz" : product.unit;
+    const next = quantityStepValue(Number.isFinite(cur) && cur > 0 ? cur : 1, stepU, 1);
+    qtyInp.value = fmtQtyUnit(next, stepU);
     recalcSubtotal();
   });
 
@@ -1057,6 +1142,34 @@ async function openUnifiedItemSheet({ mode, product, item, storesList, priceLook
     if (c !== null && !Number.isNaN(c)) promoPrInp.value = fmtEurInput(c);
   });
 
+  // Navigazione con Invio tra i campi e chiusura tastiera sull'ultima casella
+  qtyInp.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.keyCode === 13) {
+      e.preventDefault();
+      if (listPrInp && !listPrInp.disabled) listPrInp.focus();
+      else if (promoPrInp && !promoPrInp.disabled) promoPrInp.focus();
+      else { qtyInp.blur(); releaseModalKeyboard(); }
+    }
+  });
+  listPrInp.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.keyCode === 13) {
+      e.preventDefault();
+      const c = eurosFromInput(listPrInp.value);
+      if (c !== null && !Number.isNaN(c)) listPrInp.value = fmtEurInput(c);
+      if (promoPrInp && !promoPrInp.disabled) promoPrInp.focus();
+      else { listPrInp.blur(); releaseModalKeyboard(); }
+    }
+  });
+  promoPrInp.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.keyCode === 13) {
+      e.preventDefault();
+      const c = eurosFromInput(promoPrInp.value);
+      if (c !== null && !Number.isNaN(c)) promoPrInp.value = fmtEurInput(c);
+      promoPrInp.blur();
+      releaseModalKeyboard();
+    }
+  });
+
   const buildDraftSnapshot = () => ({
     storeId: storeInp.value || null,
     quantity: parseQty(qtyInp.value) || item.quantity,
@@ -1068,7 +1181,7 @@ async function openUnifiedItemSheet({ mode, product, item, storesList, priceLook
     const draftSnapshot = buildDraftSnapshot();
     closeModal(false);
     openProductForm(
-      item.productId,
+      product.id,
       "editor",
       null,
       async (res) => {
@@ -1076,9 +1189,17 @@ async function openUnifiedItemSheet({ mode, product, item, storesList, priceLook
         state.pageStack = [];
         await render();
         if (res?.saved && res.pendingProductSave) {
-          await openItemEditor(item.id, { pendingProductSave: res.pendingProductSave, draftItem: draftSnapshot });
+          await openItemEditor(item.id, {
+            pendingProductSave: res.pendingProductSave,
+            pendingReplaceProduct,
+            draftItem: draftSnapshot
+          });
         } else {
-          await openItemEditor(item.id, { pendingProductSave, draftItem: draftSnapshot });
+          await openItemEditor(item.id, {
+            pendingProductSave,
+            pendingReplaceProduct,
+            draftItem: draftSnapshot
+          });
         }
       },
       null,
@@ -1093,7 +1214,8 @@ async function openUnifiedItemSheet({ mode, product, item, storesList, priceLook
     openReplaceItemPicker(item.id, {
       returnToEditor: true,
       draftItem: draftSnapshot,
-      pendingProductSave
+      pendingProductSave,
+      pendingReplaceProduct
     });
   });
 
