@@ -47,10 +47,19 @@ export const state = {
     dateFilter: { mode: "all", month: "", from: "", to: "", day: "" }
   },
   statsFilters: {
-    period: "month", // "month" | "quarter" | "year" | "all"
-    storeKey: "all",
+    tab: "overview", // "overview" | "breakdown" | "prices"
+    dateFilter: { mode: "all", month: "", from: "", to: "", day: "" },
+    storeKeys: [],
+    categoryKeys: [],
+    receiptName: "",
+    monthlyView: "chart", // "chart" | "list"
+    selectedMonthKey: "",
+    storeSortMetric: "spent", // "spent" | "count" | "items"
+    showAllCats: false,
+    priceRespectFilters: false,
     queryProductId: "",
-    queryProductSearch: ""
+    queryProductSearch: "",
+    selectedPricePointIdx: -1
   },
   catScrollY: 0,
   listScrollY: 0,

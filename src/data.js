@@ -1,9 +1,9 @@
-// Costanti statiche, unità di misura, palette colori, icone SVG stile Office 365 / Fluent UI e guida v. 1.98
+// Costanti statiche, unità di misura, palette colori, icone SVG stile Office 365 / Fluent UI e guida v. 1.99
 import { OFFICE_ICONS } from "./components/OfficeIcons.tsx";
 
 export const CART_CELEBRATION_DATA_URI = "./CarrelloSpesa.webp";
 export const APP_NAME = "SpesaSuMisura";
-export const APP_VERSION = "1.98";
+export const APP_VERSION = "1.99";
 export const MAX_SAVED_LISTS = 10;
 export const DB_NAME = "spesaSuMisuraDB";
 export const DB_VERSION = 3;
@@ -99,8 +99,8 @@ export const GUIDE_HTML = `<div class="guide-text">
     <p>Terminata la spesa, premi <strong>Archivia</strong> per congelare i prezzi reali in uno scontrino storico immutabile, con supporto per sacchetti, buoni e detrazioni cassa.</p>
   </div>
   <div class="guide-section">
-    <h3>4. STATS <span class="guide-h-sub">(Analisi e storico prezzi)</span></h3>
-    <p>Analizza la spesa per periodo, negozio e reparto e consulta la <strong>Query storico prezzi</strong> per confrontare l'andamento del prezzo di ogni articolo tra i vari negozi.</p>
+    <h3>4. STATS <span class="guide-h-sub">(Andamento, Ripartizione e Prezzi)</span></h3>
+    <p>Consulta consuntivo mensile, medie mensili e settimanali con scostamento ultimi 30 giorni, quote per supermercato e reparto e il grafico dell'<strong>andamento prezzi</strong> di ogni articolo, filtrando per periodo, negozi, reparti e nome spesa.</p>
   </div>
   <div class="guide-section">
     <h3>BACKUP DEI DATI</h3>

@@ -31,7 +31,7 @@ const IT_MONTHS = [
   "Luglio", "Agosto", "Settembre", "Ottobre", "Novembre", "Dicembre"
 ];
 
-function todayIsoDate() {
+export function todayIsoDate() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
@@ -56,7 +56,7 @@ export function fmtIsoDate(isoDate, fallbackIsoTs) {
   return dt.toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit", year: "numeric" });
 }
 
-function fmtShortIsoDate(isoDate) {
+export function fmtShortIsoDate(isoDate) {
   if (typeof isoDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(isoDate)) {
     const [y, m, d] = isoDate.split("-");
     return `${d}/${m}/${y.slice(-2)}`;
@@ -1236,7 +1236,7 @@ export async function renderArchive() {
   paint();
 }
 
-function openDateFilterSheet(receipts, df, onApply) {
+export function openDateFilterSheet(receipts, df, onApply, opts = {}) {
   const IT_WEEKDAYS = ["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"];
   const todayIso = todayIsoDate();
   const toIso = (y, mIdx, d) => {
@@ -1286,13 +1286,21 @@ function openDateFilterSheet(receipts, df, onApply) {
   let viewMonth = initP.mIdx; // 0..11
   let pickerView = "days"; // "days" | "months"
 
+  const todayP = parseIsoParts(todayIso);
   const last30From = shiftIsoDays(todayIso, -29);
   const last30To = todayIso;
+  const last90From = shiftIsoDays(todayIso, -89);
+  const yearFrom = `${todayP.y}-01-01`;
   const allCount = receipts.length;
   let last30Count = 0;
+  let last90Count = 0;
+  let yearCount = 0;
   for (const r of receipts) {
     const iso = receiptIsoDate(r);
-    if (iso && iso >= last30From && iso <= last30To) last30Count++;
+    if (!iso) continue;
+    if (iso >= last30From && iso <= last30To) last30Count++;
+    if (iso >= last90From && iso <= last30To) last90Count++;
+    if (iso >= yearFrom && iso <= last30To) yearCount++;
   }
 
   const normalizedRange = () => {
@@ -1367,6 +1375,8 @@ function openDateFilterSheet(receipts, df, onApply) {
     const isViewMonthActive = draft.mode === "month" && draft.month === viewYm;
     const rng = draft.mode === "range" ? normalizedRange() : { from: "", to: "" };
     const isLast30Active = draft.mode === "range" && rng.from === last30From && rng.to === last30To;
+    const isLast90Active = draft.mode === "range" && rng.from === last90From && rng.to === last30To;
+    const isYearActive = draft.mode === "range" && rng.from === yearFrom && rng.to === last30To;
 
     let bodyGridHtml = "";
     if (pickerView === "months") {
@@ -1454,10 +1464,14 @@ function openDateFilterSheet(receipts, df, onApply) {
     }
 
     sheetEl.innerHTML = `
-      <div class="df-quick-row">
+      <div class="df-quick-row${opts.statsPresets ? " is-wrap" : ""}">
         <button type="button" class="filter-chip${isAllActive ? " active" : ""}" data-df-quick="all">Tutte <span class="chip-cnt tnum">${allCount}</span></button>
         <button type="button" class="filter-chip${isViewMonthActive ? " active" : ""}" data-df-quick="month">Tutto il mese <span class="chip-cnt tnum">${viewMonthCount}</span></button>
         <button type="button" class="filter-chip${isLast30Active ? " active" : ""}" data-df-quick="last30">Ultimi 30 gg <span class="chip-cnt tnum">${last30Count}</span></button>
+        ${opts.statsPresets ? `
+          <button type="button" class="filter-chip${isLast90Active ? " active" : ""}" data-df-quick="last90">90 gg <span class="chip-cnt tnum">${last90Count}</span></button>
+          <button type="button" class="filter-chip${isYearActive ? " active" : ""}" data-df-quick="year">Anno ${todayP.y} <span class="chip-cnt tnum">${yearCount}</span></button>
+        ` : ""}
       </div>
 
       <div class="df-cal-card">
@@ -1505,9 +1519,9 @@ function openDateFilterSheet(receipts, df, onApply) {
           draft.from = "";
           draft.to = "";
           pickerView = "days";
-        } else if (q === "last30") {
+        } else if (q === "last30" || q === "last90" || q === "year") {
           draft.mode = "range";
-          draft.from = last30From;
+          draft.from = q === "last30" ? last30From : (q === "last90" ? last90From : yearFrom);
           draft.to = last30To;
           draft.month = "";
           draft.day = "";
