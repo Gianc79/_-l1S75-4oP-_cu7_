@@ -53,8 +53,11 @@ export const state = {
     categoryKeys: [],
     receiptName: "",
     monthlyView: "chart", // "chart" | "list"
+    summaryPeriod: "monthly", // "monthly" | "weekly"
     selectedMonthKey: "",
+    selectedWeekKey: "",
     storeSortMetric: "spent", // "spent" | "count" | "items"
+    deptSortMetric: "spent", // "spent" | "count" | "items"
     showAllCats: false,
     priceRespectFilters: false,
     queryProductId: "",

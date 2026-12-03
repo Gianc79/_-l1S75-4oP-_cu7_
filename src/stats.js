@@ -1,4 +1,4 @@
-// Cruscotto Statistiche v. 1.99 — Andamento, Ripartizione Supermercati/Reparti e Storico Prezzi
+// Cruscotto Statistiche v. 2.00 — Andamento, Ripartizione Negozi/Reparti e Storico Prezzi
 import { state } from "./state.js";
 import { ICONS, SVG_FILTER_CLEAR } from "./data.js";
 import {
@@ -21,6 +21,8 @@ import {
   attachSearchClear,
   closeModal,
   modal,
+  releaseModalKeyboard,
+  resetGlobalInputUndoBaseline,
   updateHeader
 } from "./ui.js";
 import {
@@ -28,7 +30,6 @@ import {
   fmtIsoDate,
   fmtShortIsoDate,
   openDateFilterSheet,
-  openReceiptDetailWindow,
   receiptIsoDate,
   resolveReceiptItem,
   resolveReceiptStore,
@@ -55,7 +56,9 @@ const DEPT_PALETTE = [
   "#7c3aed",
   "#be123c",
   "#0f766e",
-  "#4f46e5"
+  "#4f46e5",
+  "#b45309",
+  "#0369a1"
 ];
 
 function parseIsoParts(iso) {
@@ -120,10 +123,54 @@ function enumerateMonths(startYm, endYm) {
   return out;
 }
 
+function mondayOfIso(iso) {
+  const p = parseIsoParts(iso);
+  if (!p) return "";
+  const dt = new Date(p.y, p.m - 1, p.d);
+  const dow = (dt.getDay() + 6) % 7; // 0=Lun .. 6=Dom
+  dt.setDate(dt.getDate() - dow);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+}
+
+function enumerateWeeks(startMondayIso, endMondayIso) {
+  if (!parseIsoParts(startMondayIso) || !parseIsoParts(endMondayIso)) return [];
+  const out = [];
+  let cur = startMondayIso;
+  let guard = 0;
+  while (cur <= endMondayIso && guard < 260) {
+    out.push(cur);
+    cur = shiftIsoDays(cur, 7);
+    guard++;
+  }
+  return out;
+}
+
+function fmtWeekRangeShort(mondayIso) {
+  const sundayIso = shiftIsoDays(mondayIso, 6);
+  return `${mondayIso.slice(8, 10)}/${mondayIso.slice(5, 7)} \u2013 ${sundayIso.slice(8, 10)}/${sundayIso.slice(5, 7)}`;
+}
+
+function fmtWeekYearLabel(mondayIso) {
+  const sundayIso = shiftIsoDays(mondayIso, 6);
+  const y1 = mondayIso.slice(0, 4);
+  const y2 = sundayIso.slice(0, 4);
+  return y1 === y2 ? y1 : `${y1}/${y2.slice(-2)}`;
+}
+
+function fmtWeekFullTitle(mondayIso) {
+  const sundayIso = shiftIsoDays(mondayIso, 6);
+  return `${fmtShortIsoDate(mondayIso)} \u2013 ${fmtShortIsoDate(sundayIso)}`;
+}
+
 function fmtPct(val, decimals = 1) {
   if (!Number.isFinite(val)) return "0%";
   const rounded = Math.round(val * Math.pow(10, decimals)) / Math.pow(10, decimals);
   return `${rounded.toLocaleString("it-IT", { minimumFractionDigits: decimals > 0 && rounded % 1 !== 0 ? decimals : 0, maximumFractionDigits: decimals })}%`;
+}
+
+function fmtPctFixed(val, decimals = 1) {
+  const safe = Number.isFinite(val) ? val : 0;
+  return `${safe.toLocaleString("it-IT", { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}%`;
 }
 
 function fmtCompactEuro(minor) {
@@ -157,7 +204,6 @@ function getDateFilterLabel(df) {
     if (df.from && df.to) {
       if (df.to === todayIso) {
         if (df.from === shiftIsoDays(todayIso, -29)) return "Ultimi 30 gg";
-        if (df.from === shiftIsoDays(todayIso, -89)) return "Ultimi 90 gg";
         if (df.from === `${todayIso.slice(0, 4)}-01-01`) return `Anno ${todayIso.slice(0, 4)}`;
       }
       return `${fmtShortIsoDate(df.from)}\u2013${fmtShortIsoDate(df.to)}`;
@@ -224,20 +270,23 @@ function computeSpanBounds(scopedReceipts, df, todayIso) {
   return { startIso: minIso, endIso, days: diffDaysInclusive(minIso, endIso), includesToday: true };
 }
 
-function buildMonthlyBarChartSvg(months, avgMonthlyMinor, selectedYm) {
-  const count = months.length;
+function buildPeriodBarChartSvg(series, avgMinor, selectedKey, periodMode = "monthly") {
+  const count = series.length;
+  const isWeekly = periodMode === "weekly";
+  const isFit = count <= 6;
   const padL = 44;
-  const padR = 14;
+  const padR = 12;
   const padT = 22;
   const padB = 34;
-  const slotW = count <= 4 ? 64 : (count <= 6 ? 50 : 44);
-  const innerW = Math.max(240, count * slotW);
+  const baseInnerW = 264; // 6 barre da 44px ciascuna
+  const slotW = isFit ? (baseInnerW / Math.max(1, count)) : 44;
+  const innerW = isFit ? baseInnerW : (count * slotW);
   const svgW = padL + innerW + padR;
   const svgH = 196;
   const plotH = svgH - padT - padB;
 
-  const maxData = months.reduce((mx, m) => Math.max(mx, m.spentMinor), 0);
-  const peak = Math.max(maxData, avgMonthlyMinor || 0, 100);
+  const maxData = series.reduce((mx, m) => Math.max(mx, m.spentMinor), 0);
+  const peak = Math.max(maxData, avgMinor || 0, 100);
   const yMax = Math.ceil((peak * 1.12) / 100) * 100;
 
   const yFor = (minor) => padT + plotH - (Math.max(0, minor) / yMax) * plotH;
@@ -251,32 +300,37 @@ function buildMonthlyBarChartSvg(months, avgMonthlyMinor, selectedYm) {
     <text x="${padL - 6}" y="${(t.y + 3.5).toFixed(1)}" text-anchor="end" class="stats-svg-axis tnum">${esc(fmtCompactEuro(t.val))}</text>
   `).join("");
 
-  const avgY = avgMonthlyMinor > 0 ? yFor(avgMonthlyMinor) : null;
+  const avgY = avgMinor > 0 ? yFor(avgMinor) : null;
   const avgLineHtml = avgY !== null ? `
     <line x1="${padL}" y1="${avgY.toFixed(1)}" x2="${svgW - padR}" y2="${avgY.toFixed(1)}" class="stats-svg-avg-line"/>
     <rect x="${svgW - padR - 42}" y="${(avgY - 15).toFixed(1)}" width="42" height="14" rx="4" class="stats-svg-avg-pill"/>
     <text x="${svgW - padR - 21}" y="${(avgY - 5).toFixed(1)}" text-anchor="middle" class="stats-svg-avg-lbl">Media</text>
   ` : "";
 
-  const barW = Math.min(28, Math.max(18, slotW - 18));
-  const barsHtml = months.map((m, idx) => {
+  const barW = Math.min(28, Math.max(18, Math.round(slotW * 0.54)));
+  const barsHtml = series.map((m, idx) => {
     const cx = padL + idx * slotW + slotW / 2;
     const x = cx - barW / 2;
     const rawH = (m.spentMinor / yMax) * plotH;
     const h = m.spentMinor > 0 ? Math.max(4, rawH) : 2;
     const y = padT + plotH - h;
-    const isSel = m.ym === selectedYm;
+    const isSel = m.key === selectedKey;
     const isZero = m.spentMinor === 0;
-    const shortM = IT_MONTHS_SHORT[Number(m.ym.slice(5, 7)) - 1] || m.ym.slice(5, 7);
-    const yr = m.ym.slice(2, 4);
-    const showYear = idx === 0 || m.ym.slice(5, 7) === "01" || idx === count - 1;
+    const shortLbl = isWeekly
+      ? `${m.key.slice(8, 10)}/${m.key.slice(5, 7)}`
+      : (IT_MONTHS_SHORT[Number(m.key.slice(5, 7)) - 1] || m.key.slice(5, 7));
+    const yr = m.key.slice(2, 4);
+    const showYear = isWeekly
+      ? (idx === 0 || (idx > 0 && series[idx - 1].key.slice(0, 4) !== m.key.slice(0, 4)) || idx === count - 1)
+      : (idx === 0 || m.key.slice(5, 7) === "01" || idx === count - 1);
+    const ariaLbl = isWeekly ? fmtWeekFullTitle(m.key) : fmtYmLabel(m.key, true);
     const valLbl = m.spentMinor > 0 ? fmtCompactEuro(m.spentMinor) : "";
     return `
-      <g class="stats-bar-group${isSel ? " is-selected" : ""}${isZero ? " is-zero" : ""}" data-select-month="${esc(m.ym)}" role="button" tabindex="0" aria-label="${esc(fmtYmLabel(m.ym, true))}: ${esc(money(m.spentMinor))}">
-        <rect x="${(cx - slotW / 2).toFixed(1)}" y="${padT}" width="${slotW}" height="${plotH + padB}" fill="transparent"/>
+      <g class="stats-bar-group${isSel ? " is-selected" : ""}${isZero ? " is-zero" : ""}" data-select-period="${esc(m.key)}" role="button" tabindex="0" aria-label="${esc(ariaLbl)}: ${esc(money(m.spentMinor))}">
+        <rect x="${(cx - slotW / 2).toFixed(1)}" y="${padT}" width="${slotW.toFixed(1)}" height="${plotH + padB}" fill="transparent"/>
         <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW}" height="${h.toFixed(1)}" rx="5" class="stats-svg-bar"/>
-        ${(isSel || count <= 7) && valLbl ? `<text x="${cx.toFixed(1)}" y="${Math.max(12, y - 5).toFixed(1)}" text-anchor="middle" class="stats-svg-bar-val tnum">${esc(valLbl)}</text>` : ""}
-        <text x="${cx.toFixed(1)}" y="${(padT + plotH + 15).toFixed(1)}" text-anchor="middle" class="stats-svg-xlabel">${esc(shortM)}</text>
+        ${(isSel || isFit) && valLbl ? `<text x="${cx.toFixed(1)}" y="${Math.max(12, y - 5).toFixed(1)}" text-anchor="middle" class="stats-svg-bar-val tnum">${esc(valLbl)}</text>` : ""}
+        <text x="${cx.toFixed(1)}" y="${(padT + plotH + 15).toFixed(1)}" text-anchor="middle" class="stats-svg-xlabel${isWeekly ? " tnum" : ""}">${esc(shortLbl)}</text>
         ${showYear ? `<text x="${cx.toFixed(1)}" y="${(padT + plotH + 27).toFixed(1)}" text-anchor="middle" class="stats-svg-xyear tnum">'${esc(yr)}</text>` : ""}
       </g>
     `;
@@ -284,7 +338,7 @@ function buildMonthlyBarChartSvg(months, avgMonthlyMinor, selectedYm) {
 
   return `
     <div class="stats-chart-scroll" id="statsMonthlyChartScroll">
-      <svg class="stats-chart-svg" viewBox="0 0 ${svgW} ${svgH}" width="${svgW}" height="${svgH}" role="img" aria-label="Grafico consuntivo mensile">
+      <svg class="stats-chart-svg${isFit ? " is-fit" : ""}" viewBox="0 0 ${svgW} ${svgH}" ${isFit ? "" : `width="${svgW}" height="${svgH}"`} role="img" aria-label="${isWeekly ? "Grafico consuntivo settimanale" : "Grafico consuntivo mensile"}">
         ${gridHtml}
         ${barsHtml}
         ${avgLineHtml}
@@ -409,7 +463,7 @@ export async function renderStatsSection(host) {
   const cMap = Object.fromEntries(cats.map((c) => [c.id, c]));
   const sMap = Object.fromEntries(storesList.map((s) => [s.id, s]));
 
-  // Normalizzazione stato filtri Stats v. 1.99
+  // Normalizzazione stato filtri Stats v. 2.00
   const sf = state.statsFilters;
   if (!["overview", "breakdown", "prices"].includes(sf.tab)) sf.tab = "overview";
   if (!sf.dateFilter || typeof sf.dateFilter !== "object") {
@@ -419,7 +473,9 @@ export async function renderStatsSection(host) {
   if (!Array.isArray(sf.categoryKeys)) sf.categoryKeys = [];
   if (typeof sf.receiptName !== "string") sf.receiptName = "";
   if (!["chart", "list"].includes(sf.monthlyView)) sf.monthlyView = "chart";
-  if (!["spent", "count", "items"].includes(sf.storeSortMetric)) sf.storeSortMetric = "spent";
+  if (!["monthly", "weekly"].includes(sf.summaryPeriod)) sf.summaryPeriod = "monthly";
+  if (typeof sf.selectedWeekKey !== "string") sf.selectedWeekKey = "";
+  if (!["spent", "count", "items"].includes(sf.deptSortMetric)) sf.deptSortMetric = "spent";
 
   const df = sf.dateFilter;
   const todayIso = todayIsoDate();
@@ -463,6 +519,7 @@ export async function renderStatsSection(host) {
       id: r.id,
       iso,
       ym: iso ? iso.slice(0, 7) : "",
+      weekKey: iso ? mondayOfIso(iso) : "",
       store: rs,
       storeKey,
       name: recName,
@@ -589,6 +646,7 @@ export async function renderStatsSection(host) {
   let anyAdjustments = false;
 
   const byMonth = new Map();
+  const byWeek = new Map();
   const byStore = new Map();
   const byCategory = new Map();
   const topProdSpend = new Map();
@@ -602,13 +660,26 @@ export async function renderStatsSection(host) {
 
     if (ev.rec.ym) {
       if (!byMonth.has(ev.rec.ym)) {
-        byMonth.set(ev.rec.ym, { ym: ev.rec.ym, spentMinor: 0, count: 0, itemsCount: 0, savingsMinor: 0 });
+        byMonth.set(ev.rec.ym, { key: ev.rec.ym, ym: ev.rec.ym, spentMinor: 0, listMinor: 0, count: 0, itemsCount: 0, savingsMinor: 0 });
       }
       const mAcc = byMonth.get(ev.rec.ym);
       mAcc.spentMinor += ev.spentMinor;
+      mAcc.listMinor += ev.listMinor;
       mAcc.count += 1;
       mAcc.itemsCount += ev.itemsCount;
       mAcc.savingsMinor += ev.savingsMinor;
+    }
+
+    if (ev.rec.weekKey) {
+      if (!byWeek.has(ev.rec.weekKey)) {
+        byWeek.set(ev.rec.weekKey, { key: ev.rec.weekKey, spentMinor: 0, listMinor: 0, count: 0, itemsCount: 0, savingsMinor: 0 });
+      }
+      const wAcc = byWeek.get(ev.rec.weekKey);
+      wAcc.spentMinor += ev.spentMinor;
+      wAcc.listMinor += ev.listMinor;
+      wAcc.count += 1;
+      wAcc.itemsCount += ev.itemsCount;
+      wAcc.savingsMinor += ev.savingsMinor;
     }
 
     const sk = ev.rec.storeKey;
@@ -620,6 +691,7 @@ export async function renderStatsSection(host) {
     stAcc.count += 1;
     stAcc.itemsCount += ev.itemsCount;
 
+    const seenCatsInReceipt = new Set();
     for (const it of ev.scopedItems) {
       const lineTotal = Number.isFinite(it.raw.lineTotalMinor) ? it.raw.lineTotalMinor : 0;
       if (!byCategory.has(it.catKey)) {
@@ -628,12 +700,17 @@ export async function renderStatsSection(host) {
           name: it.res.resolvedCategoryName,
           isNone: it.res.categoryIsNone,
           spentMinor: 0,
+          receiptCount: 0,
           itemsCount: 0
         });
       }
       const cAcc = byCategory.get(it.catKey);
       cAcc.spentMinor += lineTotal;
       cAcc.itemsCount += 1;
+      if (!seenCatsInReceipt.has(it.catKey)) {
+        seenCatsInReceipt.add(it.catKey);
+        cAcc.receiptCount += 1;
+      }
 
       if (!topProdSpend.has(it.prodKey)) {
         topProdSpend.set(it.prodKey, {
@@ -731,7 +808,7 @@ export async function renderStatsSection(host) {
   const weekCompareLabel = span.includesToday ? "Ultimi 7 gg" : "Vs media storica";
   const { has: hasWeekDelta, tone: weekDeltaTone, arrow: weekDeltaArrow, text: weekDeltaText } = formatPaceDelta(weekCompareBaseMinor, weekCompareSubjectMinor);
 
-  // Serie mensile continua (KPI 1)
+  // Serie mensile e settimanale continua (KPI 1)
   const presentYms = [...byMonth.keys()].sort();
   let monthlySeries = [];
   if (presentYms.length) {
@@ -740,27 +817,44 @@ export async function renderStatsSection(host) {
       ? todayIso.slice(0, 7)
       : presentYms[presentYms.length - 1];
     const allYms = enumerateMonths(startYm, endYm);
-    monthlySeries = allYms.map((ym) => byMonth.get(ym) || { ym, spentMinor: 0, count: 0, itemsCount: 0, savingsMinor: 0 });
+    monthlySeries = allYms.map((ym) => byMonth.get(ym) || { key: ym, ym, spentMinor: 0, listMinor: 0, count: 0, itemsCount: 0, savingsMinor: 0 });
   }
-  if (!monthlySeries.some((m) => m.ym === sf.selectedMonthKey)) {
+  if (!monthlySeries.some((m) => m.key === sf.selectedMonthKey)) {
     const lastNonZero = [...monthlySeries].reverse().find((m) => m.spentMinor > 0);
-    sf.selectedMonthKey = lastNonZero ? lastNonZero.ym : (monthlySeries[monthlySeries.length - 1]?.ym || "");
+    sf.selectedMonthKey = lastNonZero ? lastNonZero.key : (monthlySeries[monthlySeries.length - 1]?.key || "");
   }
 
-  // Classifiche KPI 4 (Supermercati), KPI 5 (Reparti), Top 5 Articoli
+  const presentWeeks = [...byWeek.keys()].sort();
+  let weeklySeries = [];
+  if (presentWeeks.length) {
+    const startWk = presentWeeks[0];
+    const todayWk = mondayOfIso(todayIso);
+    const endWk = (!hasDateFilter && todayWk > presentWeeks[presentWeeks.length - 1])
+      ? todayWk
+      : presentWeeks[presentWeeks.length - 1];
+    const allWks = enumerateWeeks(startWk, endWk);
+    weeklySeries = allWks.map((wk) => byWeek.get(wk) || { key: wk, spentMinor: 0, listMinor: 0, count: 0, itemsCount: 0, savingsMinor: 0 });
+  }
+  if (!weeklySeries.some((w) => w.key === sf.selectedWeekKey)) {
+    const lastNonZeroW = [...weeklySeries].reverse().find((w) => w.spentMinor > 0);
+    sf.selectedWeekKey = lastNonZeroW ? lastNonZeroW.key : (weeklySeries[weeklySeries.length - 1]?.key || "");
+  }
+
+  // Classifiche KPI 4 (Negozi, sempre per Importo decrescente), KPI 5 (Reparti), Top 5 Articoli
   const storeRows = [...byStore.values()].map((s) => ({
     ...s,
     pctSpent: storeDenomSpent > 0 ? (s.spentMinor / storeDenomSpent) * 100 : 0,
     pctCount: storeDenomCount > 0 ? (s.count / storeDenomCount) * 100 : 0,
-    pctItems: storeDenomItems > 0 ? (s.itemsCount / storeDenomItems) * 100 : 0,
-    avgTicketMinor: s.count > 0 ? Math.round(s.spentMinor / s.count) : 0
+    pctItems: storeDenomItems > 0 ? (s.itemsCount / storeDenomItems) * 100 : 0
   }));
-  const metricValOf = (row) => (sf.storeSortMetric === "count" ? row.count : (sf.storeSortMetric === "items" ? row.itemsCount : row.spentMinor));
-  storeRows.sort((a, b) => metricValOf(b) - metricValOf(a) || b.spentMinor - a.spentMinor);
-  const maxStoreMetric = Math.max(1, storeRows[0] ? metricValOf(storeRows[0]) : 1);
+  storeRows.sort((a, b) => b.spentMinor - a.spentMinor || b.count - a.count);
+  const maxStoreSpent = Math.max(1, storeRows[0] ? storeRows[0].spentMinor : 1);
 
-  const catRows = [...byCategory.values()].sort((a, b) => b.spentMinor - a.spentMinor || b.itemsCount - a.itemsCount);
+  const deptMetricValOf = (row) => (sf.deptSortMetric === "count" ? row.receiptCount : (sf.deptSortMetric === "items" ? row.itemsCount : row.spentMinor));
+  const catRows = [...byCategory.values()].sort((a, b) => deptMetricValOf(b) - deptMetricValOf(a) || b.spentMinor - a.spentMinor || b.itemsCount - a.itemsCount);
   const totalCatSpent = catRows.reduce((acc, c) => acc + c.spentMinor, 0);
+  const totalCatItems = catRows.reduce((acc, c) => acc + c.itemsCount, 0);
+  const totalCatReceiptApps = catRows.reduce((acc, c) => acc + c.receiptCount, 0);
 
   const topProducts = [...topProdSpend.values()]
     .filter((p) => p.spentMinor > 0)
@@ -848,38 +942,50 @@ export async function renderStatsSection(host) {
       return `<div class="empty">Nessuna spesa corrisponde ai filtri applicati.<br>Prova ad ampliare il periodo o rimuovere un filtro.</div>`;
     }
 
-    const selIdx = monthlySeries.findIndex((m) => m.ym === sf.selectedMonthKey);
-    const selMonth = selIdx >= 0 ? monthlySeries[selIdx] : null;
-    const prevMonth = selIdx > 0 ? monthlySeries[selIdx - 1] : null;
-    let monthDeltaHtml = "";
-    if (selMonth && prevMonth && prevMonth.spentMinor > 0) {
-      const mDiff = ((selMonth.spentMinor - prevMonth.spentMinor) / prevMonth.spentMinor) * 100;
+    const isWeekly = sf.summaryPeriod === "weekly";
+    const activeSeries = isWeekly ? weeklySeries : monthlySeries;
+    const activeSelectedKey = isWeekly ? sf.selectedWeekKey : sf.selectedMonthKey;
+    const activeAvgMinor = isWeekly ? avgWeeklyMinor : avgMonthlyMinor;
+    const selIdx = activeSeries.findIndex((m) => m.key === activeSelectedKey);
+    const selItem = selIdx >= 0 ? activeSeries[selIdx] : null;
+    const prevItem = selIdx > 0 ? activeSeries[selIdx - 1] : null;
+    let periodDeltaHtml = "";
+    if (selItem && prevItem && prevItem.spentMinor > 0) {
+      const mDiff = ((selItem.spentMinor - prevItem.spentMinor) / prevItem.spentMinor) * 100;
       const mSign = mDiff > 0 ? "+" : "";
       const mCls = mDiff <= -3 ? "is-good" : (mDiff >= 3 ? "is-high" : "is-neutral");
-      monthDeltaHtml = `<span class="stats-delta-inline ${mCls} tnum">${mSign}${mDiff.toLocaleString("it-IT", { maximumFractionDigits: 1 })}% vs ${esc(IT_MONTHS_SHORT[Number(prevMonth.ym.slice(5, 7)) - 1])}</span>`;
+      const prevLbl = isWeekly
+        ? `${prevItem.key.slice(8, 10)}/${prevItem.key.slice(5, 7)}`
+        : (IT_MONTHS_SHORT[Number(prevItem.key.slice(5, 7)) - 1] || prevItem.key.slice(5, 7));
+      periodDeltaHtml = `<span class="stats-delta-inline ${mCls} tnum">${mSign}${mDiff.toLocaleString("it-IT", { maximumFractionDigits: 1 })}% vs ${esc(prevLbl)}</span>`;
     }
 
-    const monthlyMax = Math.max(1, ...monthlySeries.map((m) => m.spentMinor));
-    const monthlyListRows = [...monthlySeries].reverse().map((m, revIdx, arr) => {
-      const prev = arr[revIdx + 1];
-      let dTxt = "\u2014";
-      let dCls = "muted";
-      if (prev && prev.spentMinor > 0) {
-        const pct = ((m.spentMinor - prev.spentMinor) / prev.spentMinor) * 100;
-        dTxt = `${pct > 0 ? "+" : ""}${pct.toLocaleString("it-IT", { maximumFractionDigits: 1 })}%`;
-        dCls = pct <= -3 ? "is-green" : (pct >= 3 ? "stats-txt-high" : "muted");
-      }
-      const barPct = m.spentMinor > 0 ? Math.max(3, Math.round((m.spentMinor / monthlyMax) * 100)) : 0;
+    const periodMax = Math.max(1, ...activeSeries.map((m) => m.spentMinor));
+    const periodListRows = [...activeSeries].reverse().map((m) => {
+      const barPct = m.spentMinor > 0 ? Math.max(3, Math.round((m.spentMinor / periodMax) * 100)) : 0;
+      const col1Line1 = isWeekly
+        ? fmtWeekRangeShort(m.key)
+        : (IT_MONTHS_FULL[Number(m.key.slice(5, 7)) - 1] || m.key.slice(5, 7));
+      const col1Line2 = isWeekly ? fmtWeekYearLabel(m.key) : m.key.slice(0, 4);
+      const savPct = m.listMinor > 0 && m.savingsMinor > 0 ? (m.savingsMinor / m.listMinor) * 100 : 0;
+      const savTxt = m.spentMinor === 0
+        ? "\u2014"
+        : (savPct > 0 ? `-${fmtPctFixed(savPct, 1)}` : fmtPctFixed(0, 1));
+      const savCls = savPct > 0 ? "is-green" : "muted";
       return `
         <div class="stats-m-row${m.spentMinor === 0 ? " is-zero" : ""}">
-          <div class="stats-m-row-top">
-            <div class="stats-m-row-left">
-              <strong class="stats-m-name">${esc(fmtYmLabel(m.ym, true))}</strong>
-              <span class="muted small tnum">${m.count} ${m.count === 1 ? "spesa" : "spese"}</span>
+          <div class="stats-m-grid">
+            <div class="stats-m-col-period">
+              <strong class="stats-m-name${isWeekly ? " tnum" : ""}">${esc(col1Line1)}</strong>
+              <span class="stats-m-sub muted tnum">${esc(col1Line2)}</span>
             </div>
-            <div class="stats-m-row-right tnum">
-              <strong>${moneyGrouped(m.spentMinor)}</strong>
-              <span class="small ${dCls}">${esc(dTxt)}</span>
+            <div class="stats-m-col-count tnum">
+              <strong class="stats-m-count-val">${m.count}</strong>
+              <span class="stats-m-sub muted">${m.count === 1 ? "spesa" : "spese"}</span>
+            </div>
+            <div class="stats-m-col-amount tnum">
+              <strong class="stats-m-amt-val">${moneyGrouped(m.spentMinor)}</strong>
+              <span class="stats-m-sub ${savCls}">${esc(savTxt)}</span>
             </div>
           </div>
           <div class="bar-track stats-thin-track"><div class="bar-fill" style="width:${barPct}%"></div></div>
@@ -889,25 +995,17 @@ export async function renderStatsSection(host) {
 
     return `
       <section class="card stats-hero-card">
-        <div class="stats-hero-top">
-          <div class="stats-hero-main">
-            <span class="stats-eyebrow">Totale speso</span>
-            <strong class="stats-hero-amount tnum">${moneyGrouped(totalSpentMinor)}</strong>
-          </div>
-          ${totalSavingsMinor > 0 ? `
-            <div class="stats-hero-savings">
-              <span class="stats-eyebrow">Risparmio</span>
-              <strong class="stats-savings-val tnum">-${moneyGrouped(totalSavingsMinor)}</strong>
-              ${savingsPct > 0 ? `<span class="stats-savings-sub tnum">-${fmtPct(savingsPct, 1)} sul listino</span>` : ""}
-            </div>
-          ` : ""}
-        </div>
-        <div class="stats-hero-meta tnum">
-          <span><strong>${filteredEval.length}</strong> ${filteredEval.length === 1 ? "spesa" : "spese"}</span>
-          <span class="meta-sep" aria-hidden="true">\u00B7</span>
-          <span>Media <strong>${money(avgTicketMinor)}</strong>/spesa</span>
-          <span class="meta-sep" aria-hidden="true">\u00B7</span>
-          <span><strong>${totalItemsCount}</strong> art.</span>
+        <div class="stats-hero-grid">
+          <span class="stats-eyebrow">Totale speso</span>
+          <span class="stats-eyebrow stats-hero-right">${totalSavingsMinor > 0 ? "Risparmio" : ""}</span>
+          <strong class="stats-hero-amount tnum">${moneyGrouped(totalSpentMinor)}</strong>
+          ${totalSavingsMinor > 0
+            ? `<strong class="stats-savings-val stats-hero-right tnum">-${moneyGrouped(totalSavingsMinor)}</strong>`
+            : `<span class="stats-hero-right"></span>`}
+          <span class="stats-hero-sub tnum">${filteredEval.length} ${filteredEval.length === 1 ? "spesa" : "spese"}</span>
+          ${totalSavingsMinor > 0 && savingsPct > 0
+            ? `<span class="stats-savings-sub stats-hero-right tnum">-${fmtPct(savingsPct, 1)} sul listino</span>`
+            : `<span class="stats-hero-right"></span>`}
         </div>
         ${hasCatFilter ? `<div class="stats-footnote">Totali calcolati sugli articoli dei reparti selezionati.</div>` : ""}
       </section>
@@ -920,10 +1018,8 @@ export async function renderStatsSection(host) {
           </div>
           <strong class="stats-pace-val tnum kpi-val-fit">${moneyGrouped(avgMonthlyMinor)}</strong>
           <div class="stats-pace-compare">
-            <div class="stats-pace-compare-row">
-              <span class="muted small">${esc(compareLabel)}</span>
-              ${span.includesToday ? `<strong class="small tnum">${moneyGrouped(last30Minor)}</strong>` : `<strong class="small tnum">${moneyGrouped(histAvgMonthlyMinor)}</strong>`}
-            </div>
+            <span class="stats-pace-compare-lbl muted small">${esc(compareLabel)}</span>
+            <strong class="stats-pace-compare-amt small tnum">${span.includesToday ? moneyGrouped(last30Minor) : moneyGrouped(histAvgMonthlyMinor)}</strong>
             ${hasDelta ? `
               <div class="stats-delta-line ${deltaTone} tnum">
                 <span aria-hidden="true">${deltaArrow}</span>
@@ -941,10 +1037,8 @@ export async function renderStatsSection(host) {
           </div>
           <strong class="stats-pace-val tnum kpi-val-fit">${moneyGrouped(avgWeeklyMinor)}</strong>
           <div class="stats-pace-compare">
-            <div class="stats-pace-compare-row">
-              <span class="muted small">${esc(weekCompareLabel)}</span>
-              ${span.includesToday ? `<strong class="small tnum">${moneyGrouped(last7Minor)}</strong>` : `<strong class="small tnum">${moneyGrouped(histAvgWeeklyMinor)}</strong>`}
-            </div>
+            <span class="stats-pace-compare-lbl muted small">${esc(weekCompareLabel)}</span>
+            <strong class="stats-pace-compare-amt small tnum">${span.includesToday ? moneyGrouped(last7Minor) : moneyGrouped(histAvgWeeklyMinor)}</strong>
             ${hasWeekDelta ? `
               <div class="stats-delta-line ${weekDeltaTone} tnum">
                 <span aria-hidden="true">${weekDeltaArrow}</span>
@@ -959,42 +1053,46 @@ export async function renderStatsSection(host) {
       <section class="card stats-section">
         <div class="section-head">
           <div>
-            <h2 class="section-title">Consuntivo mensile</h2>
-            <span class="muted small tnum">${monthlySeries.length} ${monthlySeries.length === 1 ? "mese" : "mesi"} nel periodo</span>
+            <h2 class="section-title">Consuntivo</h2>
+            <span class="muted small tnum">${activeSeries.length} ${isWeekly ? (activeSeries.length === 1 ? "settimana" : "settimane") : (activeSeries.length === 1 ? "mese" : "mesi")} nel periodo</span>
           </div>
-          <div class="stats-mini-seg" role="tablist" aria-label="Vista consuntivo mensile">
+          <div class="stats-mini-seg" role="tablist" aria-label="Vista consuntivo">
             <button type="button" class="stats-mini-seg-btn${sf.monthlyView === "chart" ? " active" : ""}" data-monthly-view="chart">Grafico</button>
             <button type="button" class="stats-mini-seg-btn${sf.monthlyView === "list" ? " active" : ""}" data-monthly-view="list">Elenco</button>
           </div>
         </div>
 
+        <div class="stats-full-seg stats-full-seg-2" role="tablist" aria-label="Periodo consuntivo">
+          <button type="button" role="tab" class="stats-full-seg-btn${!isWeekly ? " active" : ""}" aria-selected="${!isWeekly}" data-summary-period="monthly">Mensile</button>
+          <button type="button" role="tab" class="stats-full-seg-btn${isWeekly ? " active" : ""}" aria-selected="${isWeekly}" data-summary-period="weekly">Settimanale</button>
+        </div>
+
         ${sf.monthlyView === "chart" ? `
-          ${selMonth ? `
+          ${selItem ? `
             <div class="stats-chart-inspector" id="statsMonthInspector">
               <div class="stats-insp-main">
-                <strong class="stats-insp-title">${esc(fmtYmLabel(selMonth.ym, true))}</strong>
-                <span class="stats-insp-val tnum">${moneyGrouped(selMonth.spentMinor)}</span>
+                <strong class="stats-insp-title${isWeekly ? " tnum" : ""}">${esc(isWeekly ? fmtWeekFullTitle(selItem.key) : fmtYmLabel(selItem.key, true))}</strong>
+                <span class="stats-insp-val tnum">${moneyGrouped(selItem.spentMinor)}</span>
               </div>
               <div class="stats-insp-sub tnum">
-                <span>${selMonth.count} ${selMonth.count === 1 ? "spesa" : "spese"}</span>
+                <span>${selItem.count} ${selItem.count === 1 ? "spesa" : "spese"}</span>
                 <span class="meta-sep" aria-hidden="true">\u00B7</span>
-                <span>${selMonth.itemsCount} art.</span>
-                ${selMonth.savingsMinor > 0 ? `<span class="meta-sep" aria-hidden="true">\u00B7</span><span class="is-green">-${money(selMonth.savingsMinor)}</span>` : ""}
-                ${monthDeltaHtml ? `<span class="meta-sep" aria-hidden="true">\u00B7</span>${monthDeltaHtml}` : ""}
+                <span>${selItem.itemsCount} art.</span>
+                ${selItem.savingsMinor > 0 ? `<span class="meta-sep" aria-hidden="true">\u00B7</span><span class="is-green">-${money(selItem.savingsMinor)}</span>` : ""}
+                ${periodDeltaHtml ? `<span class="meta-sep" aria-hidden="true">\u00B7</span>${periodDeltaHtml}` : ""}
               </div>
             </div>
           ` : ""}
-          ${buildMonthlyBarChartSvg(monthlySeries, avgMonthlyMinor, sf.selectedMonthKey)}
+          ${buildPeriodBarChartSvg(activeSeries, activeAvgMinor, activeSelectedKey, sf.summaryPeriod)}
         ` : `
-          <div class="stats-monthly-list">${monthlyListRows}</div>
+          <div class="stats-monthly-list">${periodListRows}</div>
         `}
       </section>
 
       ${topProducts.length ? `
         <section class="card stats-section">
           <div class="section-head">
-            <h2 class="section-title">Top articoli per spesa</h2>
-            <span class="section-meta">Tocca per prezzi</span>
+            <h2 class="section-title">Top 5 articoli acquistati</h2>
           </div>
           <div class="stats-top-prods">
             ${topProducts.map((p, idx) => `
@@ -1022,45 +1120,42 @@ export async function renderStatsSection(host) {
     }
 
     // Barra proporzionale multi-segmento per Reparti (KPI 5)
-    const stackedMax = Math.min(6, catRows.length);
+    const stackedMax = Math.min(10, catRows.length);
     const topCatsForBar = catRows.slice(0, stackedMax);
-    const otherCatsMinor = catRows.slice(stackedMax).reduce((acc, c) => acc + c.spentMinor, 0);
+    const stackDenom = sf.deptSortMetric === "count"
+      ? totalCatReceiptApps
+      : (sf.deptSortMetric === "items" ? totalCatItems : totalCatSpent);
+    const otherCatsVal = catRows.slice(stackedMax).reduce((acc, c) => acc + deptMetricValOf(c), 0);
     const stackedSegments = topCatsForBar.map((c, idx) => {
-      const pct = totalCatSpent > 0 ? (c.spentMinor / totalCatSpent) * 100 : 0;
-      return `<span class="stats-stack-seg" style="width:${pct.toFixed(2)}%;background:${DEPT_PALETTE[idx % DEPT_PALETTE.length]}" title="${esc(c.name)}: ${esc(fmtPct(pct, 1))}"></span>`;
+      const pct = stackDenom > 0 ? (deptMetricValOf(c) / stackDenom) * 100 : 0;
+      return `<span class="stats-stack-seg" style="width:${pct.toFixed(2)}%;background:${DEPT_PALETTE[idx % DEPT_PALETTE.length]}" title="${esc(c.name)}: ${esc(fmtPctFixed(pct, 1))}"></span>`;
     });
-    if (otherCatsMinor > 0 && totalCatSpent > 0) {
-      const pct = (otherCatsMinor / totalCatSpent) * 100;
-      stackedSegments.push(`<span class="stats-stack-seg" style="width:${pct.toFixed(2)}%;background:#94a3b8" title="Altri reparti: ${esc(fmtPct(pct, 1))}"></span>`);
+    if (otherCatsVal > 0 && stackDenom > 0) {
+      const pct = (otherCatsVal / stackDenom) * 100;
+      stackedSegments.push(`<span class="stats-stack-seg" style="width:${pct.toFixed(2)}%;background:#94a3b8" title="Altri reparti: ${esc(fmtPctFixed(pct, 1))}"></span>`);
     }
 
-    const visibleCatCount = sf.showAllCats ? catRows.length : Math.min(6, catRows.length);
+    const visibleCatCount = sf.showAllCats ? catRows.length : Math.min(10, catRows.length);
     const visibleCats = catRows.slice(0, visibleCatCount);
-    const maxCatMinor = Math.max(1, catRows[0]?.spentMinor || 1);
+    const maxCatMetric = Math.max(1, catRows[0] ? deptMetricValOf(catRows[0]) : 1);
+    const pctDenom = sf.deptSortMetric === "count"
+      ? filteredEval.length
+      : (sf.deptSortMetric === "items" ? totalCatItems : totalCatSpent);
 
     return `
       <section class="card stats-section">
-        <div class="section-head stats-section-head-stack">
-          <div class="stats-section-head-row">
-            <div>
-              <h2 class="section-title">Supermercati</h2>
-              <span class="muted small tnum">${storeRows.length} ${storeRows.length === 1 ? "negozio" : "negozi"}${hasStoreFilter ? " \u00B7 Quote su tutti i negozi" : ""}</span>
-            </div>
-            <div class="stats-mini-seg" role="tablist" aria-label="Ordina supermercati per">
-              <button type="button" class="stats-mini-seg-btn${sf.storeSortMetric === "spent" ? " active" : ""}" data-store-metric="spent">Importo</button>
-              <button type="button" class="stats-mini-seg-btn${sf.storeSortMetric === "count" ? " active" : ""}" data-store-metric="count">Spese</button>
-              <button type="button" class="stats-mini-seg-btn${sf.storeSortMetric === "items" ? " active" : ""}" data-store-metric="items">Articoli</button>
-            </div>
+        <div class="section-head">
+          <div class="stats-title-with-count">
+            <h2 class="section-title">Negozi</h2>
+            <span class="count-pill-circle tnum">${storeRows.length}</span>
           </div>
+          ${hasStoreFilter ? `<span class="muted small">Quote su tutti i negozi</span>` : ""}
         </div>
 
         <div class="stats-store-list">
           ${storeRows.map((row) => {
-            const wPct = Math.max(4, Math.round((metricValOf(row) / maxStoreMetric) * 100));
+            const wPct = Math.max(4, Math.round((row.spentMinor / maxStoreSpent) * 100));
             const barColor = row.store.bgColor || "#174f86";
-            const primaryShare = sf.storeSortMetric === "count"
-              ? fmtPct(row.pctCount, 1)
-              : (sf.storeSortMetric === "items" ? fmtPct(row.pctItems, 1) : fmtPct(row.pctSpent, 1));
             return `
               <div class="stats-store-item">
                 <div class="stats-store-item-head">
@@ -1068,26 +1163,25 @@ export async function renderStatsSection(host) {
                     ${row.store.isNone ? '<span class="it">Senza negozio</span>' : storeChipHtml(row.store, { defaultBold: true })}
                   </div>
                   <div class="stats-store-item-right tnum">
-                    <strong>${esc(primaryShare)}</strong>
-                    <span class="muted small">Media ${money(row.avgTicketMinor)}</span>
+                    <strong>${esc(fmtPct(row.pctSpent, 1))}</strong>
                   </div>
                 </div>
                 <div class="bar-track"><div class="bar-fill" style="width:${wPct}%;background-color:${esc(barColor)}"></div></div>
                 <div class="stats-store-metrics tnum">
-                  <div class="stats-sm-col${sf.storeSortMetric === "spent" ? " is-active" : ""}">
+                  <div class="stats-sm-col">
                     <span class="stats-sm-lbl">Importo</span>
                     <strong class="stats-sm-pct">${esc(fmtPct(row.pctSpent, 1))}</strong>
                     <span class="stats-sm-abs">${moneyGrouped(row.spentMinor)}</span>
                   </div>
-                  <div class="stats-sm-col${sf.storeSortMetric === "count" ? " is-active" : ""}">
-                    <span class="stats-sm-lbl">Spese</span>
+                  <div class="stats-sm-col">
+                    <span class="stats-sm-lbl">Nr. Spese</span>
                     <strong class="stats-sm-pct">${esc(fmtPct(row.pctCount, 1))}</strong>
                     <span class="stats-sm-abs">${row.count} ${row.count === 1 ? "spesa" : "spese"}</span>
                   </div>
-                  <div class="stats-sm-col${sf.storeSortMetric === "items" ? " is-active" : ""}">
-                    <span class="stats-sm-lbl">Articoli</span>
+                  <div class="stats-sm-col">
+                    <span class="stats-sm-lbl">Nr. Articoli</span>
                     <strong class="stats-sm-pct">${esc(fmtPct(row.pctItems, 1))}</strong>
-                    <span class="stats-sm-abs">${row.itemsCount} art.</span>
+                    <span class="stats-sm-abs">${row.itemsCount} ${row.itemsCount === 1 ? "articolo" : "articoli"}</span>
                   </div>
                 </div>
               </div>
@@ -1097,21 +1191,31 @@ export async function renderStatsSection(host) {
       </section>
 
       <section class="card stats-section">
-        <div class="section-head">
-          <div>
+        <div class="stats-dept-section-head">
+          <div class="stats-dept-title-row">
             <h2 class="section-title">Spesa per reparto</h2>
-            <span class="muted small tnum">${catRows.length} ${catRows.length === 1 ? "reparto" : "reparti"} \u00B7 Ordine decrescente</span>
+            <strong class="stats-dept-total tnum">${moneyGrouped(totalCatSpent)}</strong>
           </div>
-          <strong class="small tnum">${moneyGrouped(totalCatSpent)}</strong>
+          <span class="muted small tnum">${catRows.length} ${catRows.length === 1 ? "reparto" : "reparti"}</span>
         </div>
 
-        ${totalCatSpent > 0 ? `<div class="stats-stacked-bar" aria-hidden="true">${stackedSegments.join("")}</div>` : ""}
+        <div class="stats-full-seg stats-full-seg-3" role="tablist" aria-label="Metrica reparti">
+          <button type="button" role="tab" class="stats-full-seg-btn${sf.deptSortMetric === "spent" ? " active" : ""}" aria-selected="${sf.deptSortMetric === "spent"}" data-dept-metric="spent">Importo</button>
+          <button type="button" role="tab" class="stats-full-seg-btn${sf.deptSortMetric === "count" ? " active" : ""}" aria-selected="${sf.deptSortMetric === "count"}" data-dept-metric="count">Nr. Spese</button>
+          <button type="button" role="tab" class="stats-full-seg-btn${sf.deptSortMetric === "items" ? " active" : ""}" aria-selected="${sf.deptSortMetric === "items"}" data-dept-metric="items">Nr. Articoli</button>
+        </div>
 
-        <div class="stats-dept-list">
+        ${stackDenom > 0 ? `<div class="stats-stacked-bar" aria-hidden="true">${stackedSegments.join("")}</div>` : ""}
+
+        <div class="stats-dept-list${sf.deptSortMetric === "spent" ? " is-amount-col" : " is-count-col"}">
           ${visibleCats.map((row, idx) => {
-            const share = totalCatSpent > 0 ? (row.spentMinor / totalCatSpent) * 100 : 0;
-            const wPct = row.spentMinor > 0 ? Math.max(3, Math.round((row.spentMinor / maxCatMinor) * 100)) : 0;
+            const metricVal = deptMetricValOf(row);
+            const share = pctDenom > 0 ? (metricVal / pctDenom) * 100 : 0;
+            const wPct = metricVal > 0 ? Math.max(3, Math.round((metricVal / maxCatMetric) * 100)) : 0;
             const color = idx < stackedMax ? DEPT_PALETTE[idx % DEPT_PALETTE.length] : "#94a3b8";
+            const valText = sf.deptSortMetric === "spent"
+              ? moneyGrouped(row.spentMinor)
+              : String(metricVal);
             return `
               <div class="stats-dept-row">
                 <div class="stats-dept-head">
@@ -1119,10 +1223,8 @@ export async function renderStatsSection(host) {
                     <span class="stats-dept-swatch" style="background:${color}" aria-hidden="true"></span>
                     <span class="stats-dept-name${row.isNone ? " it" : ""}">${esc(row.name)}</span>
                   </span>
-                  <span class="stats-dept-val tnum">
-                    <strong>${esc(fmtPct(share, 1))}</strong>
-                    <span class="muted small">${money(row.spentMinor)} \u00B7 ${row.itemsCount} art.</span>
-                  </span>
+                  <strong class="stats-dept-pct tnum">${esc(fmtPctFixed(share, 1))}</strong>
+                  <span class="stats-dept-metric-val tnum">${esc(valText)}</span>
                 </div>
                 <div class="bar-track stats-thin-track"><div class="bar-fill" style="width:${wPct}%;background:${color}"></div></div>
               </div>
@@ -1130,12 +1232,12 @@ export async function renderStatsSection(host) {
           }).join("")}
         </div>
 
-        ${catRows.length > 6 ? `
+        ${catRows.length > 10 ? `
           <button type="button" class="stats-expand-btn" id="statsToggleAllCatsBtn">
-            ${sf.showAllCats ? "Mostra solo i primi 6 reparti" : `Mostra tutti i ${catRows.length} reparti`}
+            ${sf.showAllCats ? "Mostra solo i primi 10 reparti" : `Mostra tutti i ${catRows.length} reparti`}
           </button>
         ` : ""}
-        ${anyAdjustments && !hasCatFilter ? `<div class="stats-footnote">Percentuali calcolate sul subtotale articoli (escluse aggiunte/detrazioni di cassa).</div>` : ""}
+        ${anyAdjustments && !hasCatFilter && sf.deptSortMetric === "spent" ? `<div class="stats-footnote">Percentuali calcolate sul subtotale articoli (escluse aggiunte/detrazioni di cassa).</div>` : ""}
       </section>
     `;
   };
@@ -1166,11 +1268,9 @@ export async function renderStatsSection(host) {
       <div class="stats-page-head">
         <div class="stats-page-head-main">
           <h1 class="archive-page-title">Statistiche</h1>
-          <div class="stats-scope-row">
-            <div class="stats-scope-line tnum">${esc(scopeMetaParts.join(" \u00B7 "))}</div>
-            <button type="button" class="icon-btn-subtle filters-reset-btn${anyFilterActive ? "" : " dim"}" id="statsResetFiltersBtn" ${anyFilterActive ? "" : "disabled"} aria-label="Azzera filtri" title="Azzera filtri">${SVG_FILTER_CLEAR}</button>
-          </div>
+          <div class="stats-scope-line tnum">${esc(scopeMetaParts.join(" \u00B7 "))}</div>
         </div>
+        <button type="button" class="icon-btn-subtle filters-reset-btn${anyFilterActive ? "" : " dim"}" id="statsResetFiltersBtn" ${anyFilterActive ? "" : "disabled"} aria-label="Azzera filtri" title="Azzera filtri">${SVG_FILTER_CLEAR}</button>
       </div>
 
       <div class="stats-filter-bar">
@@ -1285,11 +1385,25 @@ export async function renderStatsSection(host) {
       renderStatsSection(host);
     });
   });
-  host.querySelectorAll("[data-select-month]").forEach((g) => {
+  host.querySelectorAll("[data-summary-period]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const next = btn.dataset.summaryPeriod;
+      if (sf.summaryPeriod === next) return;
+      sf.summaryPeriod = next;
+      renderStatsSection(host);
+    });
+  });
+  host.querySelectorAll("[data-select-period]").forEach((g) => {
     const pick = () => {
-      const ym = g.dataset.selectMonth;
-      if (!ym || ym === sf.selectedMonthKey) return;
-      sf.selectedMonthKey = ym;
+      const key = g.dataset.selectPeriod;
+      if (!key) return;
+      if (sf.summaryPeriod === "weekly") {
+        if (key === sf.selectedWeekKey) return;
+        sf.selectedWeekKey = key;
+      } else {
+        if (key === sf.selectedMonthKey) return;
+        sf.selectedMonthKey = key;
+      }
       renderStatsSection(host);
     };
     g.addEventListener("click", pick);
@@ -1300,6 +1414,7 @@ export async function renderStatsSection(host) {
   host.querySelectorAll("[data-jump-price-prod]").forEach((btn) => {
     btn.addEventListener("click", () => {
       sf.queryProductId = btn.dataset.jumpPriceProd;
+      sf.queryProductSearch = "";
       sf.selectedPricePointIdx = -1;
       sf.tab = "prices";
       renderStatsSection(host);
@@ -1307,10 +1422,11 @@ export async function renderStatsSection(host) {
   });
 
   // Eventi Tab Ripartizione
-  host.querySelectorAll("[data-store-metric]").forEach((btn) => {
+  host.querySelectorAll("[data-dept-metric]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      if (sf.storeSortMetric === btn.dataset.storeMetric) return;
-      sf.storeSortMetric = btn.dataset.storeMetric;
+      const next = btn.dataset.deptMetric;
+      if (sf.deptSortMetric === next) return;
+      sf.deptSortMetric = next;
       renderStatsSection(host);
     });
   });
@@ -1403,7 +1519,6 @@ function wirePricesTab({ archivedProductMap, archivedProductsList, sf }) {
             <div class="price-history-title">${selected.titleHtml}</div>
             <div class="muted small">${[selected.brand, selected.categoryName].filter(Boolean).map(esc).join(" \u00B7 ")}</div>
           </div>
-          <button type="button" class="btn-link" id="clearStatsProdBtn">Cambia</button>
         </div>
 
         ${pricedAsc.length ? `
@@ -1442,7 +1557,6 @@ function wirePricesTab({ archivedProductMap, archivedProductsList, sf }) {
                   ${selPt.isPromo ? `<span class="is-green small"> Promo</span>` : ""}
                   ${selPt.isPromo && selPt.listUnitPriceMinor ? ` <span class="old-price-strike">${moneyPerUnit(selPt.listUnitPriceMinor, selected.unit)}</span>` : ""}
                 </span>
-                <button type="button" class="btn-link small" data-open-rec="${esc(selPt.receiptId)}">Apri scontrino</button>
               </div>
             </div>
           ` : ""}
@@ -1471,15 +1585,17 @@ function wirePricesTab({ archivedProductMap, archivedProductsList, sf }) {
         <div class="price-history-list">
           ${selected.entries.map((e) => {
             const pText = e.priceMissing
-              ? '<span class="muted">N/D</span>'
-              : `<strong class="tnum${e.isPromo ? " is-promo-txt" : ""}">${moneyPerUnit(e.effectiveUnitPriceMinor, selected.unit)}</strong>${e.isPromo && e.listUnitPriceMinor ? ` <span class="old-price-strike tnum">${moneyPerUnit(e.listUnitPriceMinor, selected.unit)}</span>` : ""}`;
-            return `<button type="button" class="ph-entry" data-open-rec="${esc(e.receiptId)}">
-              <div class="ph-entry-left">
+              ? '<span class="is-nd-txt">N/D</span>'
+              : `<strong class="ph-price-val tnum${e.isPromo ? " is-promo-txt" : ""}">${moneyPerUnit(e.effectiveUnitPriceMinor, selected.unit)}</strong>`;
+            return `<div class="ph-entry is-static">
+              <div class="ph-entry-top">
                 <span class="ph-date tnum">${fmtIsoDate(e.date)}</span>
-                <span class="ph-store">${e.store.isNone ? '<span class="it">Senza negozio</span>' : storeChipHtml(e.store, { defaultBold: true })}</span>
               </div>
-              <div class="ph-entry-right">${pText} ${ICONS.chevronRight}</div>
-            </button>`;
+              <div class="ph-entry-bot">
+                <span class="ph-store">${e.store.isNone ? '<span class="it">Senza negozio</span>' : storeChipHtml(e.store, { defaultBold: true })}</span>
+                <span class="ph-price tnum">${pText}</span>
+              </div>
+            </div>`;
           }).join("")}
         </div>
       </div>
@@ -1490,12 +1606,6 @@ function wirePricesTab({ archivedProductMap, archivedProductsList, sf }) {
       pScroll.scrollLeft = pScroll.scrollWidth;
     }
 
-    $("#clearStatsProdBtn")?.addEventListener("click", () => {
-      sf.queryProductId = "";
-      sf.selectedPricePointIdx = -1;
-      renderQueryList();
-      renderSelectedProductHistory();
-    });
     qDetEl.querySelectorAll("[data-select-price-pt]").forEach((g) => {
       const pick = () => {
         sf.selectedPricePointIdx = Number(g.dataset.selectPricePt);
@@ -1505,9 +1615,6 @@ function wirePricesTab({ archivedProductMap, archivedProductsList, sf }) {
       g.addEventListener("keydown", (e) => {
         if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); }
       });
-    });
-    qDetEl.querySelectorAll("[data-open-rec]").forEach((btn) => {
-      btn.addEventListener("click", () => openReceiptDetailWindow(btn.dataset.openRec));
     });
   };
 
@@ -1540,7 +1647,13 @@ function wirePricesTab({ archivedProductMap, archivedProductsList, sf }) {
     qResEl.querySelectorAll("[data-pick-hist-prod]").forEach((btn) => {
       btn.addEventListener("click", () => {
         sf.queryProductId = btn.dataset.pickHistProd;
+        sf.queryProductSearch = "";
         sf.selectedPricePointIdx = -1;
+        qInp.value = "";
+        const clearBtn = qInp.parentElement?.querySelector(".search-clear");
+        if (clearBtn) clearBtn.hidden = true;
+        qInp.blur();
+        releaseModalKeyboard();
         renderQueryList();
         renderSelectedProductHistory();
       });
@@ -1600,7 +1713,7 @@ function wirePricesTab({ archivedProductMap, archivedProductsList, sf }) {
 function openStatsFiltersSheet({ resolvedReceipts, storeEntries, catEntries, topReceiptNames, sf, df, evaluateReceipt, onApply }) {
   const draftStores = new Set(sf.storeKeys || []);
   const draftCats = new Set(sf.categoryKeys || []);
-  let draftName = sf.receiptName || "";
+  let draftName = (sf.receiptName || "").slice(0, 20);
 
   const countMatching = () => {
     const nq = searchNorm(draftName);
@@ -1638,7 +1751,7 @@ function openStatsFiltersSheet({ resolvedReceipts, storeEntries, catEntries, top
       action: () => {
         sf.storeKeys = [...draftStores];
         sf.categoryKeys = [...draftCats];
-        sf.receiptName = draftName.trim();
+        sf.receiptName = draftName.trim().slice(0, 20);
         closeModal(false);
         onApply();
       }
@@ -1656,6 +1769,7 @@ function openStatsFiltersSheet({ resolvedReceipts, storeEntries, catEntries, top
 
   const renderSheet = () => {
     if (!sheetEl) return;
+    const prevCatScroll = sheetEl.querySelector(".stats-adv-chips-scroll")?.scrollTop || 0;
     sheetEl.innerHTML = `
       <div class="stats-adv-group">
         <div class="stats-adv-group-head">
@@ -1689,11 +1803,11 @@ function openStatsFiltersSheet({ resolvedReceipts, storeEntries, catEntries, top
 
       <div class="stats-adv-group">
         <div class="stats-adv-group-head">
-          <span class="stats-adv-label">Nome spesa</span>
+          <span class="stats-adv-label">Nome spesa <span class="label-hint">(max 20)</span></span>
           <span class="muted small">Note o lista origine</span>
         </div>
         <div class="search-wrap">
-          <input type="search" id="statsAdvNameInput" class="search-input" maxlength="30" placeholder="Es. Spesa settimanale, Festa\u2026" autocomplete="off" value="${esc(draftName)}">
+          <input type="search" id="statsAdvNameInput" class="search-input" maxlength="20" enterkeyhint="done" autocomplete="off" value="${esc(draftName)}">
         </div>
         ${topReceiptNames.length ? `
           <div class="stats-adv-chips" style="margin-top:8px">
@@ -1705,6 +1819,9 @@ function openStatsFiltersSheet({ resolvedReceipts, storeEntries, catEntries, top
         ` : ""}
       </div>
     `;
+
+    const catScrollEl = sheetEl.querySelector(".stats-adv-chips-scroll");
+    if (catScrollEl && prevCatScroll > 0) catScrollEl.scrollTop = prevCatScroll;
 
     syncApplyBadge();
 
@@ -1730,12 +1847,14 @@ function openStatsFiltersSheet({ resolvedReceipts, storeEntries, catEntries, top
 
     const nameInp = $("#statsAdvNameInput");
     if (nameInp) {
+      nameInp.dataset.undoInitial = draftName;
       attachSearchClear(nameInp, () => {
         draftName = "";
         syncApplyBadge();
         sheetEl.querySelectorAll("[data-adv-name]").forEach((b) => b.classList.remove("active"));
       });
       nameInp.addEventListener("input", () => {
+        if (nameInp.value.length > 20) nameInp.value = nameInp.value.slice(0, 20);
         draftName = nameInp.value;
         const curN = searchNorm(draftName);
         sheetEl.querySelectorAll("[data-adv-name]").forEach((b) => {
@@ -1743,11 +1862,35 @@ function openStatsFiltersSheet({ resolvedReceipts, storeEntries, catEntries, top
         });
         syncApplyBadge();
       });
+      nameInp.addEventListener("blur", () => {
+        nameInp.value = nameInp.value.trim().slice(0, 20);
+        draftName = nameInp.value;
+        const clearBtn = nameInp.parentElement?.querySelector(".search-clear");
+        if (clearBtn) clearBtn.hidden = !nameInp.value;
+        const curN = searchNorm(draftName);
+        sheetEl.querySelectorAll("[data-adv-name]").forEach((b) => {
+          b.classList.toggle("active", curN && searchNorm(b.dataset.advName) === curN);
+        });
+        syncApplyBadge();
+      });
+      nameInp.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.keyCode === 13) {
+          e.preventDefault();
+          nameInp.value = nameInp.value.trim().slice(0, 20);
+          draftName = nameInp.value;
+          resetGlobalInputUndoBaseline(nameInp, nameInp.value);
+          const clearBtn = nameInp.parentElement?.querySelector(".search-clear");
+          if (clearBtn) clearBtn.hidden = !nameInp.value;
+          syncApplyBadge();
+          nameInp.blur();
+          releaseModalKeyboard();
+        }
+      });
     }
 
     sheetEl.querySelectorAll("[data-adv-name]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const val = btn.dataset.advName || "";
+        const val = (btn.dataset.advName || "").slice(0, 20);
         draftName = searchNorm(draftName) === searchNorm(val) ? "" : val;
         renderSheet();
       });

@@ -523,7 +523,7 @@ function bindBackdropScrollGuard(backdropEl) {
   if (!backdropEl || backdropEl.dataset.scrollGuardBound) return;
   backdropEl.dataset.scrollGuardBound = "1";
   backdropEl.addEventListener("touchmove", (e) => {
-    const scrollable = e.target?.closest?.(".modal-scroll-body, .modal-body, .custom-dropdown-menu, .store-filter-menu, .chip-scroll, .arch-search-suggest");
+    const scrollable = e.target?.closest?.(".modal-scroll-body, .modal-body, .custom-dropdown-menu, .store-filter-menu, .chip-scroll, .arch-search-suggest, .stats-adv-chips-scroll");
     if (!scrollable) {
       if (e.cancelable) e.preventDefault();
       return;

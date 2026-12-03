@@ -1289,17 +1289,14 @@ export function openDateFilterSheet(receipts, df, onApply, opts = {}) {
   const todayP = parseIsoParts(todayIso);
   const last30From = shiftIsoDays(todayIso, -29);
   const last30To = todayIso;
-  const last90From = shiftIsoDays(todayIso, -89);
   const yearFrom = `${todayP.y}-01-01`;
   const allCount = receipts.length;
   let last30Count = 0;
-  let last90Count = 0;
   let yearCount = 0;
   for (const r of receipts) {
     const iso = receiptIsoDate(r);
     if (!iso) continue;
     if (iso >= last30From && iso <= last30To) last30Count++;
-    if (iso >= last90From && iso <= last30To) last90Count++;
     if (iso >= yearFrom && iso <= last30To) yearCount++;
   }
 
@@ -1375,7 +1372,6 @@ export function openDateFilterSheet(receipts, df, onApply, opts = {}) {
     const isViewMonthActive = draft.mode === "month" && draft.month === viewYm;
     const rng = draft.mode === "range" ? normalizedRange() : { from: "", to: "" };
     const isLast30Active = draft.mode === "range" && rng.from === last30From && rng.to === last30To;
-    const isLast90Active = draft.mode === "range" && rng.from === last90From && rng.to === last30To;
     const isYearActive = draft.mode === "range" && rng.from === yearFrom && rng.to === last30To;
 
     let bodyGridHtml = "";
@@ -1469,7 +1465,6 @@ export function openDateFilterSheet(receipts, df, onApply, opts = {}) {
         <button type="button" class="filter-chip${isViewMonthActive ? " active" : ""}" data-df-quick="month">Tutto il mese <span class="chip-cnt tnum">${viewMonthCount}</span></button>
         <button type="button" class="filter-chip${isLast30Active ? " active" : ""}" data-df-quick="last30">Ultimi 30 gg <span class="chip-cnt tnum">${last30Count}</span></button>
         ${opts.statsPresets ? `
-          <button type="button" class="filter-chip${isLast90Active ? " active" : ""}" data-df-quick="last90">90 gg <span class="chip-cnt tnum">${last90Count}</span></button>
           <button type="button" class="filter-chip${isYearActive ? " active" : ""}" data-df-quick="year">Anno ${todayP.y} <span class="chip-cnt tnum">${yearCount}</span></button>
         ` : ""}
       </div>
@@ -1519,9 +1514,9 @@ export function openDateFilterSheet(receipts, df, onApply, opts = {}) {
           draft.from = "";
           draft.to = "";
           pickerView = "days";
-        } else if (q === "last30" || q === "last90" || q === "year") {
+        } else if (q === "last30" || q === "year") {
           draft.mode = "range";
-          draft.from = q === "last30" ? last30From : (q === "last90" ? last90From : yearFrom);
+          draft.from = q === "last30" ? last30From : yearFrom;
           draft.to = last30To;
           draft.month = "";
           draft.day = "";
