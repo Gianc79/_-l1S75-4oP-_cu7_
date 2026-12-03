@@ -177,6 +177,15 @@ export function applyDropdownSearch(container, rows, rawQuery, getLabel, opts = 
 
 export const money = (cents) => new Intl.NumberFormat("it-IT", { style: "currency", currency: "EUR" }).format((cents || 0) / 100);
 
+export function moneyGrouped(cents) {
+  const n = (cents || 0) / 100;
+  const neg = n < 0;
+  const fixed = Math.abs(n).toFixed(2);
+  const [intPart, decPart] = fixed.split(".");
+  const groupedInt = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  return `${neg ? "-" : ""}${groupedInt},${decPart}\u00A0\u20AC`;
+}
+
 export const moneyPlain = (cents) => ((cents || 0) / 100).toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export const assignUnit = (u) => u === "pz." ? "pz" : u;

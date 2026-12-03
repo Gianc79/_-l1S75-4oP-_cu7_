@@ -193,7 +193,7 @@ export async function openSavedListsWindow(mode = "load", opts = {}) {
     save
       ? [
         { label: "Annulla", class: "btn-plain", action: () => closeModal(true) },
-        { label: "Salva", class: "btn-primary", action: doSave }
+        { id: "savedSaveConfirmBtn", label: "Salva", class: "btn-primary", disabled: true, action: doSave }
       ]
       : [
         { label: "Chiudi", class: "btn-plain", action: () => closeModal(true) },
@@ -213,12 +213,14 @@ export async function openSavedListsWindow(mode = "load", opts = {}) {
 
   const root = $("#modalRoot");
   const savedNameInp = $("#savedListName");
+  const saveBtn = $("#savedSaveConfirmBtn");
   const loadBtn = $("#savedLoadConfirmBtn");
 
   const syncSelectionUI = () => {
     root.querySelectorAll("[data-saved-row]").forEach((x) => {
       x.classList.toggle("is-saved-selected", x.dataset.savedRow === selId);
     });
+    if (saveBtn) saveBtn.disabled = !(savedNameInp?.value || "").trim();
     if (loadBtn) loadBtn.disabled = !selId;
   };
 
@@ -265,7 +267,7 @@ export async function openSavedListsWindow(mode = "load", opts = {}) {
         <input type="text" class="saved-rename-input" data-no-global-undo="1" maxlength="20" enterkeyhint="done" value="${esc(l.name)}" autocomplete="off" aria-label="Nuovo nome lista">
         <div class="saved-rename-icons">
           <button type="button" class="saved-rename-ico-btn is-cancel" data-ren-cancel aria-label="Annulla" title="Annulla">\u00D7</button>
-          <button type="button" class="saved-rename-ico-btn is-confirm" data-ren-save aria-label="Conferma" title="Conferma">${ICONS.check}</button>
+          <button type="button" class="saved-rename-ico-btn is-confirm" data-ren-save disabled aria-label="Conferma" title="Conferma">${ICONS.check}</button>
         </div>
       </div>
     `;
@@ -276,6 +278,14 @@ export async function openSavedListsWindow(mode = "load", opts = {}) {
     const saveRenBtn = overlay.querySelector("[data-ren-save]");
     const cancelRenBtn = overlay.querySelector("[data-ren-cancel]");
     selectAllOnFocus(renInp);
+
+    const syncRenSaveBtn = () => {
+      if (!saveRenBtn) return;
+      const v = (renInp?.value || "").trim();
+      saveRenBtn.disabled = !v || v === l.name;
+    };
+    renInp?.addEventListener("input", syncRenSaveBtn);
+    syncRenSaveBtn();
 
     const commitRename = async () => {
       const name = (renInp?.value || "").trim();

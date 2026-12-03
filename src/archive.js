@@ -1,7 +1,7 @@
 // Archivio spese (Scontrini), dettaglio scontrino a piena pagina, aggiunte/detrazioni cassa e wizard archiviazione (v. 1.97)
 import { state } from "./state.js";
 import { ICONS, PENCIL_SVG, SVG_FILTER_CLEAR, TRASH_OFFICE } from "./data.js";
-import { $, assignUnit, bindNumericValidation, buildPriceLookup, computeListItemPricing, esc, eurosFromInput, extractProductFields, filterBySearch, fitSingleLineTitles, fmtQtyUnit, formatProductNetParts, formatTitleWithNetHtml, isConfezionePackaging, isPiecePackUnit, money, moneyPerUnit, norm, now, parsePackPieces, parseQty, productDisplayParts, searchNorm, storeChipHtml, storeHasColors, uuid } from "./calculations.js";
+import { $, assignUnit, bindNumericValidation, buildPriceLookup, computeListItemPricing, esc, eurosFromInput, extractProductFields, filterBySearch, fitSingleLineTitles, fmtQtyUnit, formatProductNetParts, formatTitleWithNetHtml, isConfezionePackaging, isPiecePackUnit, money, moneyGrouped, moneyPerUnit, norm, now, parsePackPieces, parseQty, productDisplayParts, searchNorm, storeChipHtml, storeHasColors, uuid } from "./calculations.js";
 import { activeItems, delOne, getAll, getOne, putOne, txDone } from "./storage.js";
 import { attachSearchClear, bindSuggestDropdownSelection, bindSwipeDelete, closeModal, confirmDialog, customDropdown, goBack, modal, releaseModalKeyboard, resetGlobalInputUndoBaseline, selectAllOnFocus, setPage, showToast, showUndoToast, singleFilterHtml, swipeWrap, updateHeader, updateSingleFilterUI, wireCustomDropdown, wireSingleFilter } from "./ui.js";
 import { currentSavedListId } from "./history.js";
@@ -1010,8 +1010,8 @@ export async function renderArchive() {
           <span class="count-pill-circle tnum">${matchedItems.length}</span>
         </div>
         <div class="archive-box-totals tnum">
-          <strong class="archive-box-subtotal">${money(totalMinor)}</strong>
-          ${totalSavings > 0 ? `<span class="archive-box-savings savings-green">-${money(totalSavings)}</span>` : ""}
+          <strong class="archive-box-subtotal">${moneyGrouped(totalMinor)}</strong>
+          ${totalSavings > 0 ? `<span class="archive-box-savings savings-green">-${moneyGrouped(totalSavings)}</span>` : ""}
         </div>
       `;
 
@@ -1091,8 +1091,8 @@ export async function renderArchive() {
         <span class="count-pill-circle tnum">${filtered.length}</span>
       </div>
       <div class="archive-box-totals tnum">
-        <strong class="archive-box-subtotal">${money(totalMinor)}</strong>
-        ${totalSavings > 0 ? `<span class="archive-box-savings savings-green">-${money(totalSavings)}</span>` : ""}
+        <strong class="archive-box-subtotal">${moneyGrouped(totalMinor)}</strong>
+        ${totalSavings > 0 ? `<span class="archive-box-savings savings-green">-${moneyGrouped(totalSavings)}</span>` : ""}
       </div>
     `;
 
@@ -1789,13 +1789,22 @@ export async function renderReceiptDetail(receiptId) {
             const du = receiptItemDisplayUnit(it);
             const qtyStr = `${fmtQtyUnit(it.quantity, it.unitSnapshot || "pz")} ${du}`;
             const hasEff = !it.priceMissing && it.effectiveUnitPriceMinor !== null && it.effectiveUnitPriceMinor !== undefined;
+            const hasList = it.listUnitPriceMinor !== null && it.listUnitPriceMinor !== undefined && Number(it.listUnitPriceMinor) > 0;
+            let discPctHtml = "";
+            if (hasEff && hasList && (it.isPromo || it.effectiveUnitPriceMinor === 0) && it.effectiveUnitPriceMinor < it.listUnitPriceMinor) {
+              const diff = it.listUnitPriceMinor - it.effectiveUnitPriceMinor;
+              const discPct = Math.floor((diff * 200 + it.listUnitPriceMinor) / (it.listUnitPriceMinor * 2));
+              if (discPct > 0) {
+                discPctHtml = `<span class="rec-promo-disc-pct tnum">-${discPct}%</span>`;
+              }
+            }
             let unitPriceHtml = "";
             if (!hasEff) {
               unitPriceHtml = `<span class="is-nd-txt">N/D \u20AC/${esc(du)}</span>`;
             } else if (it.effectiveUnitPriceMinor === 0) {
-              unitPriceHtml = '<span class="promo-price-badge">Gratis</span>';
+              unitPriceHtml = `${discPctHtml}<span class="promo-price-badge">Gratis</span>`;
             } else if (it.isPromo) {
-              unitPriceHtml = `<span class="promo-price-badge tnum">${esc(moneyPerUnit(it.effectiveUnitPriceMinor, du))}</span>`;
+              unitPriceHtml = `${discPctHtml}<span class="promo-price-badge tnum">${esc(moneyPerUnit(it.effectiveUnitPriceMinor, du))}</span>`;
             } else {
               unitPriceHtml = `<span class="tnum">${esc(moneyPerUnit(it.effectiveUnitPriceMinor, du))}</span>`;
             }
@@ -2039,7 +2048,7 @@ export async function renderReceiptDetail(receiptId) {
           <input type="text" inputmode="decimal" enterkeyhint="done" class="saved-rename-input tnum" data-no-global-undo="1" value="${fmtEurVal(target.amountMinor)}" placeholder="0,00" autocomplete="off" aria-label="Importo ${esc(target.label)}">
           <div class="saved-rename-icons">
             <button type="button" class="saved-rename-ico-btn is-cancel" data-adj-edit-cancel aria-label="Annulla" title="Annulla">\u00D7</button>
-            <button type="button" class="saved-rename-ico-btn is-confirm" data-adj-edit-save aria-label="Conferma" title="Conferma">${ICONS.check}</button>
+            <button type="button" class="saved-rename-ico-btn is-confirm" data-adj-edit-save disabled aria-label="Conferma" title="Conferma">${ICONS.check}</button>
           </div>
         </div>
       `;
@@ -2051,6 +2060,15 @@ export async function renderReceiptDetail(receiptId) {
       const saveEditBtn = overlay.querySelector("[data-adj-edit-save]");
       selectAllOnFocus(editInp);
       bindNumericValidation(editInp, { type: "decimal", max: 9999.99, maxDecimals: 2 });
+
+      const syncEditSaveState = () => {
+        if (!saveEditBtn) return;
+        const raw = (editInp?.value || "").trim();
+        const parsed = eurosFromInput(raw);
+        saveEditBtn.disabled = !raw || (!Number.isNaN(parsed) && parsed === target.amountMinor);
+      };
+      editInp?.addEventListener("input", syncEditSaveState);
+      syncEditSaveState();
 
       const commitEdit = async () => {
         const amt = eurosFromInput(editInp?.value || "");

@@ -3149,6 +3149,12 @@ input[type="checkbox"].cb-3d:disabled {
   align-items: center;
 }
 
+.prod-add-subtotal-bar {
+  margin-top: 12px;
+  background: rgba(255, 255, 255, 0.85);
+  border-color: #c5dcf3;
+}
+
 /* =========================================================
    PICKER, ACTION SHEET, SAVED LISTS, GUIDE & ABOUT
    ========================================================= */
@@ -3459,8 +3465,12 @@ input[type="checkbox"].cb-3d:disabled {
   color: #ffffff;
 }
 
-.saved-rename-ico-btn.is-confirm:active {
+.saved-rename-ico-btn.is-confirm:active:not(:disabled) {
   transform: scale(0.92);
+}
+
+.saved-rename-ico-btn:disabled {
+  opacity: 0.4;
 }
 
 .saved-rename-ico-btn svg {
@@ -4275,6 +4285,22 @@ input[type="checkbox"].cb-3d:disabled {
   width: 100%;
   display: flex;
   cursor: default;
+}
+
+.list-row.prod-card-row.rec-prod-card-row .shop-row-unitprice {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+}
+
+.rec-promo-disc-pct {
+  font-style: normal;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--emerald);
+  line-height: 1.2;
+  white-space: nowrap;
 }
 
 .rec-item-card {

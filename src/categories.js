@@ -201,6 +201,8 @@ export function openNewCategoryWindow(onCreated) {
       inpEl.value = "";
       resetGlobalInputUndoBaseline(inpEl, "");
       setStatus(relinked ? "Reparto ricollegato." : "Reparto creato.", "success");
+      const createBtnEl = $("#catCreateBtn");
+      if (createBtnEl) createBtnEl.disabled = true;
       inpEl.focus();
     }
   };
@@ -216,15 +218,18 @@ export function openNewCategoryWindow(onCreated) {
     </div>`,
     [
       { label: "Chiudi", class: "btn-plain", action: () => closeModal(false) },
-      { label: "Crea reparto", class: "btn-primary", action: add }
+      { id: "catCreateBtn", label: "Crea reparto", class: "btn-primary", disabled: true, action: add }
     ],
     { alignTop: true, blueHeader: true, closeButton: true, backdropClose: false }
   );
 
   const inp = input();
+  const createBtn = $("#catCreateBtn");
+  const syncCreateBtn = () => { if (createBtn) createBtn.disabled = !(inp?.value || "").trim(); };
   forceUppercaseInput(inp);
   if (inp) inp.dataset.undoInitial = "";
-  inp?.addEventListener("input", () => setStatus(""));
+  inp?.addEventListener("input", () => { setStatus(""); syncCreateBtn(); });
+  syncCreateBtn();
   inp?.addEventListener("keydown", (e) => {
     if (e.key === "Enter" || e.keyCode === 13) { e.preventDefault(); add(); }
   });

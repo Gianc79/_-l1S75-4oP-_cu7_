@@ -289,15 +289,18 @@ export function openStoreForm() {
     </div>`,
     [
       { label: "Annulla", class: "btn-plain", action: () => closeModal(false) },
-      { label: "Configura percorso", class: "btn-primary", action: submitStore }
+      { id: "storeCreateBtn", label: "Configura percorso", class: "btn-primary", disabled: true, action: submitStore }
     ],
     { alignTop: true, blueHeader: true, closeButton: true, backdropClose: false }
   );
 
   const inp = $("#storeName");
+  const createBtn = $("#storeCreateBtn");
+  const syncCreateBtn = () => { if (createBtn) createBtn.disabled = !(inp?.value || "").trim(); };
   forceUppercaseInput(inp);
   if (inp) inp.dataset.undoInitial = "";
-  inp?.addEventListener("input", () => setStatus(""));
+  inp?.addEventListener("input", () => { setStatus(""); syncCreateBtn(); });
+  syncCreateBtn();
   inp?.addEventListener("keydown", (e) => {
     if (e.key === "Enter" || e.keyCode === 13) {
       e.preventDefault();
@@ -491,6 +494,8 @@ function openStoreColorModal(s, previewText, onSaved) {
   };
   let draftBg = normHex6(s.bgColor);
   let draftText = normHex6(s.textColor);
+  const initBg = draftBg;
+  const initText = draftText;
   let activeTab = "bg";
 
   const body = `<div class="color-picker-modal">
@@ -521,8 +526,10 @@ function openStoreColorModal(s, previewText, onSaved) {
   modal("Colori negozio", body, [
     { label: "Annulla", class: "btn-plain", action: () => closeModal(false) },
     {
+      id: "cpApplyBtn",
       label: "Applica",
       class: "btn-primary",
+      disabled: true,
       action: async () => {
         s.bgColor = draftBg;
         s.textColor = draftText;
@@ -537,6 +544,7 @@ function openStoreColorModal(s, previewText, onSaved) {
   const sampleEl = $("#cpPreviewSample"), metaEl = $("#cpPreviewMeta");
   const bgDot = $("#cpTabBgDot"), textDot = $("#cpTabTextDot");
   const defBtn = $("#cpDefaultBtn");
+  const applyBtn = $("#cpApplyBtn");
   const inR = $("#cpInR"), inG = $("#cpInG"), inB = $("#cpInB"), inHex = $("#cpInHex");
   const curVal = () => activeTab === "bg" ? draftBg : draftText;
   const setCurVal = (hex) => { if (activeTab === "bg") draftBg = hex; else draftText = hex; };
@@ -572,6 +580,7 @@ function openStoreColorModal(s, previewText, onSaved) {
       if (inB) inB.value = String(rgb.b);
       if (inHex) inHex.value = shownHex;
     }
+    if (applyBtn) applyBtn.disabled = draftBg === initBg && draftText === initText;
   };
 
   document.querySelectorAll("[data-cp-tab]").forEach((t) => t.addEventListener("click", () => { activeTab = t.dataset.cpTab; renderColorUI(); }));

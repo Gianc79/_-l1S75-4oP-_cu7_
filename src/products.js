@@ -1,7 +1,7 @@
 // Gestione articoli (catalogo) e scheda anagrafica completa a piena pagina (v. 1.95)
 import { state } from "./state.js";
 import { ICONS, PROD_BRAND_MAX, PROD_CONFEZIONE_UNITS, PROD_NAME_MAX, PROD_SFUSO_UNITS, SVG_FILTER_CLEAR, TRASH_OFFICE } from "./data.js";
-import { $, bindNumericValidation, buildPriceLookup, composeProductDescription, computeListItemPricing, displayUnit, esc, eurosFromInput, extractProductFields, filterBySearch, fitSingleLineTitles, fitStoreChipLabels, fmtQtyUnit, formatPackQtyValue, formatProductNetParts, formatTitleWithNetHtml, isConfezionePackaging, isLengthPackUnit, isPiecePackUnit, isVolumePackUnit, moneyPerUnit, norm, now, packQtyPlaceholderFor, packQtyValid, parsePackPieces, parseQty, productAutocompleteCandidates, productDisplayParts, productInStore, productSearchText, qtyValid, quantityStepValue, salesUnitForPackaging, storeChipHtml, storeHasColors, storesDescFor, uuid } from "./calculations.js";
+import { $, bindNumericValidation, buildPriceLookup, composeProductDescription, computeListItemPricing, displayUnit, esc, eurosFromInput, extractProductFields, filterBySearch, fitSingleLineTitles, fitStoreChipLabels, fmtQtyUnit, formatPackQtyValue, formatProductNetParts, formatTitleWithNetHtml, isConfezionePackaging, isLengthPackUnit, isPiecePackUnit, isVolumePackUnit, money, moneyPerUnit, norm, now, packQtyPlaceholderFor, packQtyValid, parsePackPieces, parseQty, productAutocompleteCandidates, productDisplayParts, productInStore, productSearchText, qtyValid, quantityStepValue, salesUnitForPackaging, storeChipHtml, storeHasColors, storesDescFor, uuid } from "./calculations.js";
 import { activeItems, allCategoriesSorted, allProductsSorted, allStoresSorted, getAll, getOne, putOne, settings, txDone } from "./storage.js";
 import { attachSearchAutocomplete, attachSearchClear, bindSwipeDelete, closeModal, confirmDialog, customDropdown, forceUppercaseInput, goBack, modal, releaseModalKeyboard, selectAllOnFocus, setDropdownValue, setPage, showToast, singleFilterHtml, swipeWrap, updateHeader, updateSingleFilterUI, wireCustomDropdown, wireSingleFilter } from "./ui.js";
 import { createCategoryRecord } from "./categories.js";
@@ -627,6 +627,10 @@ export async function renderProductForm() {
                 </label>
               </div>
             </div>
+            <div class="aisle-subtotal-bar prod-add-subtotal-bar">
+              <span class="aisle-sub-lbl">Subtotale</span>
+              <strong class="aisle-sub-val tnum" id="addNewProdSubtotalVal">N/D</strong>
+            </div>
           </div>
         </section>
       ` : ""}
@@ -634,7 +638,7 @@ export async function renderProductForm() {
       <div class="sticky-form-footer">
         <button type="button" class="btn btn-plain" id="prodCancelBtn">Annulla</button>
         ${productId ? `<button type="button" class="btn btn-create-new" id="prodSaveAsNewBtn" disabled>Crea nuovo</button>` : ""}
-        <button type="button" class="btn btn-primary" id="prodSaveBtn">Salva</button>
+        <button type="button" class="btn btn-primary" id="prodSaveBtn" disabled>Salva</button>
       </div>
     </div>
   `;
@@ -656,6 +660,8 @@ export async function renderProductForm() {
   const descPreview = $("#prodDescPreview");
   const storesDescEl = $("#prodStoresDesc");
   const saveAsNewBtn = $("#prodSaveAsNewBtn");
+  const saveBtn = $("#prodSaveBtn");
+  const addSubtotalValEl = $("#addNewProdSubtotalVal");
 
   let lastConfUnit = initialPackaging === "confezione" ? initialPackUnit : "g";
   let lastConfQty = initialPackaging === "confezione" && !initialIsConfPz ? initFields.packQtyStr : "";
@@ -741,6 +747,81 @@ export async function renderProductForm() {
     desc: buildCoreDescKey(initFields.itemName, initFields.brand, initialPackQtyDisplay, initFields.packUnit, initFields.packaging, initialPackPiecesDisplay)
   }) : "";
 
+  const normMoneySnap = (raw) => {
+    const t = String(raw || "").trim();
+    if (!t) return "";
+    const parsed = eurosFromInput(t);
+    return Number.isNaN(parsed) ? `raw:${t}` : String(parsed);
+  };
+  const normQtySnap = (raw) => {
+    const t = String(raw || "").trim();
+    if (!t) return "";
+    const parsed = parseQty(t);
+    return Number.isFinite(parsed) ? String(Math.round(parsed * 1e3) / 1e3) : `raw:${t}`;
+  };
+  const getFormStateSnapshot = () => {
+    const storesSnap = [...document.querySelectorAll("[data-store-check]")].map((cb) => ({
+      id: cb.dataset.storeCheck,
+      on: cb.checked,
+      pr: cb.checked ? normMoneySnap($("#price-" + cb.dataset.storeCheck)?.value) : ""
+    }));
+    const addOn = !!$("#addNewProdToList")?.checked;
+    const addSnap = showAddToListCard
+      ? (addOn ? {
+        on: true,
+        cart: !!$("#addNewProdChecked")?.checked,
+        store: $("#addNewProdStore")?.value || "",
+        qty: normQtySnap($("#addNewProdQty")?.value),
+        free: !!$("#addNewProdFreeOffer")?.checked,
+        disc: $("#addNewProdFreeOffer")?.checked ? "" : normMoneySnap($("#addNewProdDiscount")?.value)
+      } : { on: false })
+      : null;
+    const isSf = packInp.value === "sfuso";
+    const isConfPz = !isSf && isPiecePackUnit(packUnitInp.value);
+    return JSON.stringify({
+      name: String(itemNameInp.value || "").trim().replace(/\s+/g, " "),
+      brand: String(currentSuggestion || brandInp.value || "").trim().replace(/\s+/g, " ").toLocaleUpperCase("it"),
+      cat: $("#prodCategory")?.value || "",
+      pack: packInp.value,
+      unit: packUnitInp.value,
+      qty: isSf || isConfPz ? "" : normQtySnap(packQtyInp.value),
+      pcs: isSf ? "" : String(packPiecesInp.value || "").trim(),
+      stores: storesSnap,
+      add: addSnap
+    });
+  };
+  const initialFormSnapshot = getFormStateSnapshot();
+
+  const syncAddToListSubtotal = () => {
+    if (!showAddToListCard || !addSubtotalValEl) return;
+    const qty = parseQty($("#addNewProdQty")?.value || "");
+    const validQ = Number.isFinite(qty) && qty > 0 ? qty : 0;
+    const isFree = !!$("#addNewProdFreeOffer")?.checked;
+    let effUnit = null;
+    if (isFree) {
+      effUnit = 0;
+    } else {
+      const promoM = eurosFromInput($("#addNewProdDiscount")?.value || "");
+      if (promoM !== null && !Number.isNaN(promoM) && promoM >= 0) {
+        effUnit = promoM;
+      } else {
+        const addStoreId = $("#addNewProdStore")?.value || "";
+        if (addStoreId) {
+          const storeCb = document.querySelector(`[data-store-check="${CSS.escape(addStoreId)}"]`);
+          if (storeCb?.checked) {
+            const listM = eurosFromInput($("#price-" + addStoreId)?.value || "");
+            if (listM !== null && !Number.isNaN(listM) && listM >= 0) effUnit = listM;
+          }
+        }
+      }
+    }
+    if (effUnit === null || validQ <= 0) {
+      addSubtotalValEl.textContent = "N/D";
+    } else {
+      addSubtotalValEl.textContent = money(Math.round(effUnit * validQ));
+    }
+  };
+
   const getPreviewStoreAndPrices = () => {
     const addChecked = !!$("#addNewProdToList")?.checked;
     const addStoreId = addChecked ? ($("#addNewProdStore")?.value || "") : "";
@@ -785,6 +866,10 @@ export async function renderProductForm() {
     });
     descPreview.innerHTML = html;
     fitSingleLineTitles(descPreview);
+    syncAddToListSubtotal();
+    if (saveBtn) {
+      saveBtn.disabled = getFormStateSnapshot() === initialFormSnapshot;
+    }
     if (saveAsNewBtn) {
       const coreKey = buildCoreDescKey(
         itemNameInp.value,
@@ -1025,6 +1110,7 @@ export async function renderProductForm() {
   // Optional add-to-list wiring
   if (showAddToListCard) {
     const addCb = $("#addNewProdToList");
+    const addCheckedCb = $("#addNewProdChecked");
     const addDet = $("#addNewProdDetails");
     const addStoreInp = $("#addNewProdStore");
     const addQtyInp = $("#addNewProdQty");
@@ -1045,6 +1131,7 @@ export async function renderProductForm() {
       addDet.classList.toggle("hidden", !addCb.checked);
       syncPreview();
     });
+    addCheckedCb?.addEventListener("change", syncPreview);
     addStoreInp?.addEventListener("change", syncPreview);
     $("#addNewProdQtyMinus").addEventListener("click", () => {
       const su = salesUnitForPackaging(packInp.value, packUnitInp.value);
@@ -1052,6 +1139,7 @@ export async function renderProductForm() {
       const cur = parseQty(addQtyInp.value);
       const next = quantityStepValue(Number.isFinite(cur) && cur > 0 ? cur : 1, stepU, -1);
       addQtyInp.value = fmtQtyUnit(next, stepU);
+      syncPreview();
     });
     $("#addNewProdQtyPlus").addEventListener("click", () => {
       const su = salesUnitForPackaging(packInp.value, packUnitInp.value);
@@ -1059,7 +1147,10 @@ export async function renderProductForm() {
       const cur = parseQty(addQtyInp.value);
       const next = quantityStepValue(Number.isFinite(cur) && cur > 0 ? cur : 1, stepU, 1);
       addQtyInp.value = fmtQtyUnit(next, stepU);
+      syncPreview();
     });
+    addQtyInp.addEventListener("input", syncPreview);
+    addQtyInp.addEventListener("blur", syncPreview);
     addQtyInp.addEventListener("keydown", (e) => {
       if (e.key === "Enter" || e.keyCode === 13) {
         e.preventDefault();
@@ -1143,13 +1234,17 @@ function openInlineCategoryCreator(existingPending, onCreated) {
     `<div class="field" style="margin-bottom:0"><label for="newCatName">Nome reparto <span class="label-hint">(max 25)</span></label><input id="newCatName" type="text" maxlength="25" enterkeyhint="done" placeholder="Es. FRUTTA" autocapitalize="characters"></div>`,
     [
       { label: "Chiudi", class: "btn-plain", action: () => closeModal(false) },
-      { label: "Crea reparto", class: "btn-primary", action: submit }
+      { id: "inlineCatCreateBtn", label: "Crea reparto", class: "btn-primary", disabled: true, action: submit }
     ],
     { alignTop: true, blueHeader: true, closeButton: true, backdropClose: false }
   );
   const inp = $("#newCatName");
+  const createBtn = $("#inlineCatCreateBtn");
+  const syncCreateBtn = () => { if (createBtn) createBtn.disabled = !(inp?.value || "").trim(); };
   forceUppercaseInput(inp);
   if (inp) inp.dataset.undoInitial = "";
+  inp?.addEventListener("input", syncCreateBtn);
+  syncCreateBtn();
   inp?.addEventListener("keydown", (e) => {
     if (e.key === "Enter" || e.keyCode === 13) { e.preventDefault(); submit(); }
   });
