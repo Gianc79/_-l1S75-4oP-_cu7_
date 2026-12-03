@@ -382,28 +382,56 @@ export async function openSavedListsWindow(mode = "load", opts = {}) {
     if (!l) return false;
     const yes = await confirmDialog("Elimina lista", `La lista \u201C${esc(l.name)}\u201D verr\xE0 rimossa definitivamente.`, "Elimina", { overlay: true, cancelFirst: true, blueHeader: true });
     if (!yes) return false;
+    const deletedList = JSON.parse(JSON.stringify(l));
+    const wasInUse = l.id === curId;
+    const prevItems = wasInUse ? await snapshotItems() : null;
     await delOne("savedLists", l.id);
-    if (l.id === curId) {
+    if (wasInUse) {
       await replaceItems([]);
       await setCurrentSavedList(null);
     }
     await render();
     await openSavedListsWindow(mode, opts);
-    showToast("Lista eliminata");
+    showUndoToast("Lista eliminata", async () => {
+      await putOne("savedLists", deletedList);
+      if (wasInUse) {
+        await replaceItems(prevItems || []);
+        await setCurrentSavedList(deletedList.id);
+      }
+      await render();
+      if ($("#savedListsContainer")) await openSavedListsWindow(mode, opts);
+    });
   });
 
   $("#delAllSavedBtn")?.addEventListener("click", async () => {
     if (!lists.length) return;
     const yes = await confirmDialog("Elimina tutte le liste", "Tutte le liste salvate verranno rimosse definitivamente.", "Elimina tutte", { overlay: true, cancelFirst: true, blueHeader: true });
     if (!yes) return;
-    for (const l of lists) await delOne("savedLists", l.id);
-    if (curId) {
+    const deletedLists = lists.map((l) => JSON.parse(JSON.stringify(l)));
+    const prevCurId = curId;
+    const prevItems = prevCurId ? await snapshotItems() : null;
+    const tx = state.db.transaction("savedLists", "readwrite");
+    const os = tx.objectStore("savedLists");
+    for (const l of lists) os.delete(l.id);
+    await txDone(tx);
+    if (prevCurId) {
       await replaceItems([]);
       await setCurrentSavedList(null);
     }
     await render();
     await openSavedListsWindow(mode, opts);
-    showToast("Liste eliminate");
+    showUndoToast(deletedLists.length === 1 ? "Lista eliminata" : "Liste eliminate", async () => {
+      const undoTx = state.db.transaction("savedLists", "readwrite");
+      const undoOs = undoTx.objectStore("savedLists");
+      for (const l of deletedLists) undoOs.put(l);
+      await txDone(undoTx);
+      if (prevCurId) {
+        await replaceItems(prevItems || []);
+        await setCurrentSavedList(prevCurId);
+      }
+      await render();
+      if ($("#savedListsContainer")) await openSavedListsWindow(mode, opts);
+    });
   });
 }
 

@@ -38,7 +38,7 @@ export async function renderStatsSection(host) {
   ]);
 
   if (!receiptsRaw.length) {
-    host.innerHTML = `<div class="empty"><strong>Nessuna spesa archiviata.</strong><br>Archivia la tua prima spesa per consultare statistiche per negozio, reparto e storico prezzi degli articoli.</div>`;
+    host.innerHTML = `<div class="empty"><strong>Nessuna spesa archiviata.</strong><br>Archivia la tua prima spesa per consultare statistiche.</div>`;
     return;
   }
 

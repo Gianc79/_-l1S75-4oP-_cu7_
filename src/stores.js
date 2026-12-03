@@ -7,6 +7,7 @@ import { attachSearchAutocomplete, attachSearchClear, bindSwipeDelete, closeModa
 import { openNewCategoryWindow } from "./categories.js";
 import { countArchivedReceiptsForStore, deleteStaleTombstonesInTx, findOrphanStoreMatch, prepareFrozenReceiptsForStoreDelete, promptArchiveRelink, unifyOrphanStoreIdsInTx } from "./archive.js";
 import { renderCatalog } from "./catalog.js";
+import { render } from "./router.js";
 
 export async function renderStores() {
   if (state.page === "catalog" && state.catalogTab === "stores") {
@@ -71,7 +72,7 @@ export async function renderStoresSection(host, preloaded = null) {
       `, "swipe-compact");
     }).join("") : `
       <div class="empty">
-        ${ss.length ? "Nessun negozio trovato." : "<strong>Nessun negozio configurato.</strong><br>Crea i tuoi punti vendita per personalizzarne colori e percorso tra i reparti."}
+        ${ss.length ? "Nessun negozio trovato." : 'Il catalogo dei Negozi \xE8 ancora vuoto.<br>Clicca su "Nuovo negozio" per iniziare ad aggiungerli.'}
       </div>
     `;
 
@@ -109,9 +110,12 @@ export async function renderStoresSection(host, preloaded = null) {
         { cancelFirst: true }
       );
       if (!yes) return false;
-      await performDeleteStores([stObj]);
+      const undo = await performDeleteStores([stObj]);
       await renderCatalog();
-      showToast("Negozio eliminato");
+      showUndoToast("Negozio eliminato", async () => {
+        await undo();
+        await render();
+      });
     });
   };
 
@@ -143,10 +147,15 @@ export async function renderStoresSection(host, preloaded = null) {
       { cancelFirst: true }
     );
     if (!yes) return;
-    await performDeleteStores(targets);
+    const prevQuery = state.storesSearchQuery;
+    const undo = await performDeleteStores(targets);
     state.storesSearchQuery = "";
     await renderCatalog();
-    showToast(targets.length === 1 ? "Negozio eliminato" : "Negozi eliminati");
+    showUndoToast(targets.length === 1 ? "Negozio eliminato" : "Negozi eliminati", async () => {
+      await undo();
+      state.storesSearchQuery = prevQuery;
+      await render();
+    });
   });
 }
 
@@ -167,29 +176,42 @@ async function performDeleteStores(targets) {
   const storeIdsSet = new Set(targets.map((x) => x.id));
   const frozenReceipts = prepareFrozenReceiptsForStoreDelete(storeIdsSet, pMap, cMap, sMap, routes, receipts);
 
+  const deletedStores = targets.map((x) => ({ ...x }));
+  const deletedRoutes = routes.filter((r) => storeIdsSet.has(r.storeId)).map((r) => ({ ...r }));
+  const deletedProductStores = ps.filter((x) => storeIdsSet.has(x.storeId)).map((x) => ({ ...x }));
+  const deletedProductPrices = pp.filter((x) => storeIdsSet.has(x.storeId)).map((x) => ({ ...x }));
+  const affectedItems = its.filter((x) => x.storeId && storeIdsSet.has(x.storeId)).map((x) => ({ ...x }));
+  const frozenIds = new Set(frozenReceipts.map((r) => r.id));
+  const prevReceipts = receipts.filter((r) => frozenIds.has(r.id)).map((r) => JSON.parse(JSON.stringify(r)));
+  const prevSettings = (st0 && st0.defaultStoreId && storeIdsSet.has(st0.defaultStoreId)) ? { ...st0 } : null;
+  const tombstoneIds = [];
+
   const tx = state.db.transaction(
     ["stores", "storeCategoryRoutes", "productStores", "productPrices", "shoppingListItems", "settings", "archivedReceipts", "tombstones"],
     "readwrite"
   );
-  for (const r of routes) if (storeIdsSet.has(r.storeId)) tx.objectStore("storeCategoryRoutes").delete(r.id);
-  for (const x of ps) if (storeIdsSet.has(x.storeId)) tx.objectStore("productStores").delete(x.id);
-  for (const x of pp) if (storeIdsSet.has(x.storeId)) tx.objectStore("productPrices").delete(x.id);
-  for (const x of its) {
-    if (x.storeId && storeIdsSet.has(x.storeId)) {
-      tx.objectStore("shoppingListItems").put({ ...x, storeId: null, updatedAt: now() });
-    }
+  for (const r of deletedRoutes) tx.objectStore("storeCategoryRoutes").delete(r.id);
+  for (const x of deletedProductStores) tx.objectStore("productStores").delete(x.id);
+  for (const x of deletedProductPrices) tx.objectStore("productPrices").delete(x.id);
+  for (const x of affectedItems) {
+    tx.objectStore("shoppingListItems").put({ ...x, storeId: null, updatedAt: now() });
   }
   for (const fr of frozenReceipts) tx.objectStore("archivedReceipts").put(fr);
-  if (st0 && st0.defaultStoreId && storeIdsSet.has(st0.defaultStoreId)) {
-    tx.objectStore("settings").put({ ...st0, defaultStoreId: null });
+  if (prevSettings) {
+    tx.objectStore("settings").put({ ...prevSettings, defaultStoreId: null });
   }
   for (const x of targets) {
     tx.objectStore("stores").delete(x.id);
-    tx.objectStore("tombstones").put({ id: uuid(), entityType: "store", entityId: x.id, deletedAt: now(), revision: Date.now() });
+    const tid = uuid();
+    tombstoneIds.push(tid);
+    tx.objectStore("tombstones").put({ id: tid, entityType: "store", entityId: x.id, deletedAt: now(), revision: Date.now() });
   }
   await txDone(tx);
 
-  if (storeIdsSet.has(state.selectedStore)) {
+  const changedSelection = storeIdsSet.has(state.selectedStore);
+  const prevSelectedStore = state.selectedStore;
+  const prevSelectedStores = Array.isArray(state.selectedStores) ? [...state.selectedStores] : ["all"];
+  if (changedSelection) {
     state.selectedStore = "all";
     state.selectedStores = ["all"];
     try {
@@ -197,6 +219,30 @@ async function performDeleteStores(targets) {
       localStorage.setItem("spesaSuMisura.selectedStores", JSON.stringify(["all"]));
     } catch (_) {}
   }
+
+  return async () => {
+    const undoTx = state.db.transaction(
+      ["stores", "storeCategoryRoutes", "productStores", "productPrices", "shoppingListItems", "settings", "archivedReceipts", "tombstones"],
+      "readwrite"
+    );
+    for (const s of deletedStores) undoTx.objectStore("stores").put(s);
+    for (const r of deletedRoutes) undoTx.objectStore("storeCategoryRoutes").put(r);
+    for (const x of deletedProductStores) undoTx.objectStore("productStores").put(x);
+    for (const x of deletedProductPrices) undoTx.objectStore("productPrices").put(x);
+    for (const x of affectedItems) undoTx.objectStore("shoppingListItems").put(x);
+    for (const r of prevReceipts) undoTx.objectStore("archivedReceipts").put(r);
+    if (prevSettings) undoTx.objectStore("settings").put(prevSettings);
+    for (const tid of tombstoneIds) undoTx.objectStore("tombstones").delete(tid);
+    await txDone(undoTx);
+    if (changedSelection) {
+      state.selectedStore = prevSelectedStore;
+      state.selectedStores = prevSelectedStores;
+      try {
+        localStorage.setItem("spesaSuMisura.selectedStore", prevSelectedStore);
+        localStorage.setItem("spesaSuMisura.selectedStores", JSON.stringify(prevSelectedStores));
+      } catch (_) {}
+    }
+  };
 }
 
 export function openStoreForm() {

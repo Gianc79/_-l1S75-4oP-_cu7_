@@ -3,11 +3,12 @@ import { state } from "./state.js";
 import { ICONS, PROD_BRAND_MAX, PROD_CONFEZIONE_UNITS, PROD_NAME_MAX, PROD_SFUSO_UNITS, SVG_FILTER_CLEAR, TRASH_OFFICE } from "./data.js";
 import { $, bindNumericValidation, buildPriceLookup, composeProductDescription, computeListItemPricing, displayUnit, esc, eurosFromInput, extractProductFields, filterBySearch, fitSingleLineTitles, fitStoreChipLabels, fmtQtyUnit, formatPackQtyValue, formatProductNetParts, formatTitleWithNetHtml, isConfezionePackaging, isLengthPackUnit, isPiecePackUnit, isVolumePackUnit, money, moneyPerUnit, norm, now, packQtyPlaceholderFor, packQtyValid, parsePackPieces, parseQty, productAutocompleteCandidates, productDisplayParts, productInStore, productSearchText, qtyValid, quantityStepValue, salesUnitForPackaging, storeChipHtml, storeHasColors, storesDescFor, uuid } from "./calculations.js";
 import { activeItems, allCategoriesSorted, allProductsSorted, allStoresSorted, getAll, getOne, putOne, settings, txDone } from "./storage.js";
-import { attachSearchAutocomplete, attachSearchClear, bindSwipeDelete, closeModal, confirmDialog, customDropdown, forceUppercaseInput, goBack, modal, releaseModalKeyboard, selectAllOnFocus, setDropdownValue, setPage, showToast, singleFilterHtml, swipeWrap, updateHeader, updateSingleFilterUI, wireCustomDropdown, wireSingleFilter } from "./ui.js";
+import { attachSearchAutocomplete, attachSearchClear, bindSwipeDelete, closeModal, confirmDialog, customDropdown, forceUppercaseInput, goBack, modal, releaseModalKeyboard, selectAllOnFocus, setDropdownValue, setPage, showToast, showUndoToast, singleFilterHtml, swipeWrap, updateHeader, updateSingleFilterUI, wireCustomDropdown, wireSingleFilter } from "./ui.js";
 import { createCategoryRecord } from "./categories.js";
 import { countArchivedReceiptsForProduct, deleteStaleTombstonesInTx, findOrphanProductMatch, prepareFrozenReceiptsForProductDelete, promptArchiveRelink, unifyOrphanProductIdsInTx } from "./archive.js";
 import { actuallyAddItem, openNewListItemEditor } from "./shoppingList.js";
 import { renderCatalog } from "./catalog.js";
+import { render } from "./router.js";
 
 export async function renderProducts() {
   if (state.page === "catalog" && state.catalogTab === "products") {
@@ -119,9 +120,12 @@ export async function renderProductsSection(host, preloaded = null, isStillActiv
       : "";
     const yes = await confirmDialog("Elimina articolo", `Eliminare definitivamente <strong>${esc(productDisplayParts(p).title)}</strong>?${archMsg}`, "Elimina", { cancelFirst: true });
     if (!yes) return false;
-    await performDeleteProducts([p]);
+    const undo = await performDeleteProducts([p]);
     await renderCatalog();
-    showToast("Articolo eliminato");
+    showUndoToast("Articolo eliminato", async () => {
+      await undo();
+      await render();
+    });
   };
 
   const getBaseProducts = () => {
@@ -198,7 +202,7 @@ export async function renderProductsSection(host, preloaded = null, isStillActiv
       delAllBtn.classList.toggle("dim", !filtered.length);
     }
     if (!filtered.length) {
-      listEl.innerHTML = `<div class="empty">${products.length ? "Nessun articolo corrisponde ai filtri." : "Il catalogo \xE8 vuoto. Crea il primo articolo con il pulsante qui sopra."}</div>`;
+      listEl.innerHTML = `<div class="empty">${products.length ? "Nessun articolo corrisponde ai filtri." : 'Il catalogo degli Articoli \xE8 ancora vuoto.<br>Clicca su "Nuovo articolo" per iniziare ad aggiungerli.'}</div>`;
       return;
     }
 
@@ -308,9 +312,12 @@ export async function renderProductsSection(host, preloaded = null, isStillActiv
       { cancelFirst: true }
     );
     if (!yes) return;
-    await performDeleteProducts(targets);
+    const undo = await performDeleteProducts(targets);
     await renderCatalog();
-    showToast(targets.length === 1 ? "Articolo eliminato" : "Articoli eliminati");
+    showUndoToast(targets.length === 1 ? "Articolo eliminato" : "Articoli eliminati", async () => {
+      await undo();
+      await render();
+    });
   });
 
   paint();
@@ -328,16 +335,38 @@ async function performDeleteProducts(targets) {
   const cMap = Object.fromEntries(allCats.map((c) => [c.id, c]));
   const idSet = new Set(targets.map((p) => p.id));
   const frozenReceipts = prepareFrozenReceiptsForProductDelete(idSet, pMap, cMap, receipts);
+
+  const deletedProds = targets.map((p) => ({ ...p }));
+  const deletedAssocs = associations.filter((x) => idSet.has(x.productId)).map((x) => ({ ...x }));
+  const deletedPrices = prices.filter((x) => idSet.has(x.productId)).map((x) => ({ ...x }));
+  const deletedItems = items.filter((x) => idSet.has(x.productId)).map((x) => ({ ...x }));
+  const frozenIds = new Set(frozenReceipts.map((r) => r.id));
+  const prevReceipts = receipts.filter((r) => frozenIds.has(r.id)).map((r) => JSON.parse(JSON.stringify(r)));
+  const tombstoneIds = [];
+
   const tx = state.db.transaction(["products", "productStores", "productPrices", "shoppingListItems", "archivedReceipts", "tombstones"], "readwrite");
   for (const p of targets) {
     tx.objectStore("products").delete(p.id);
-    tx.objectStore("tombstones").put({ id: uuid(), entityType: "product", entityId: p.id, deletedAt: now(), revision: Date.now() });
+    const tid = uuid();
+    tombstoneIds.push(tid);
+    tx.objectStore("tombstones").put({ id: tid, entityType: "product", entityId: p.id, deletedAt: now(), revision: Date.now() });
   }
-  for (const x of associations) if (idSet.has(x.productId)) tx.objectStore("productStores").delete(x.id);
-  for (const x of prices) if (idSet.has(x.productId)) tx.objectStore("productPrices").delete(x.id);
-  for (const x of items) if (idSet.has(x.productId)) tx.objectStore("shoppingListItems").delete(x.id);
+  for (const x of deletedAssocs) tx.objectStore("productStores").delete(x.id);
+  for (const x of deletedPrices) tx.objectStore("productPrices").delete(x.id);
+  for (const x of deletedItems) tx.objectStore("shoppingListItems").delete(x.id);
   for (const fr of frozenReceipts) tx.objectStore("archivedReceipts").put(fr);
   await txDone(tx);
+
+  return async () => {
+    const undoTx = state.db.transaction(["products", "productStores", "productPrices", "shoppingListItems", "archivedReceipts", "tombstones"], "readwrite");
+    for (const p of deletedProds) undoTx.objectStore("products").put(p);
+    for (const x of deletedAssocs) undoTx.objectStore("productStores").put(x);
+    for (const x of deletedPrices) undoTx.objectStore("productPrices").put(x);
+    for (const x of deletedItems) undoTx.objectStore("shoppingListItems").put(x);
+    for (const r of prevReceipts) undoTx.objectStore("archivedReceipts").put(r);
+    for (const tid of tombstoneIds) undoTx.objectStore("tombstones").delete(tid);
+    await txDone(undoTx);
+  };
 }
 
 // Apertura editor articolo come pagina a pieno schermo (niente modali annidate!)
@@ -628,7 +657,9 @@ export async function renderProductForm() {
               </div>
             </div>
             <div class="aisle-subtotal-bar prod-add-subtotal-bar">
-              <span class="aisle-sub-lbl">Subtotale</span>
+              <div>
+                <span class="aisle-sub-lbl">SUBTOTALE</span>
+              </div>
               <strong class="aisle-sub-val tnum" id="addNewProdSubtotalVal">N/D</strong>
             </div>
           </div>

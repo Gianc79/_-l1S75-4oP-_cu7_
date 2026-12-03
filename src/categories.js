@@ -62,7 +62,7 @@ export async function renderCategoriesSection(host, preloaded = null) {
           <span class="row-chevron">${ICONS.chevronRight}</span>
         </div>
       `, "swipe-compact");
-    }).join("") : `<div class="empty">${cats.length ? "Nessun reparto trovato." : "Non hai ancora creato reparti. Creane uno con il pulsante qui sopra."}</div>`;
+    }).join("") : `<div class="empty">${cats.length ? "Nessun reparto trovato." : 'Il catalogo dei Reparti \xE8 ancora vuoto.<br>Clicca su "Nuovo reparto" per iniziare ad aggiungerli.'}</div>`;
 
     list.querySelectorAll("[data-cat-open]").forEach((b) => {
       b.addEventListener("click", () => {
@@ -82,9 +82,12 @@ export async function renderCategoriesSection(host, preloaded = null) {
       if (archivedCount > 0) msgLines.push(`Presente in <strong>${archivedCount} ${archivedCount === 1 ? "spesa archiviata" : "spese archiviate"}</strong>.`);
       const yes = await confirmDialog("Elimina reparto", msgLines.join("<br>"), "Elimina", { cancelFirst: true });
       if (!yes) return false;
-      await performDeleteCategories([c], cats);
+      const undo = await performDeleteCategories([c], cats);
       await renderCatalog();
-      showToast("Reparto eliminato");
+      showUndoToast("Reparto eliminato", async () => {
+        await undo();
+        await render();
+      });
     });
   };
 
@@ -108,10 +111,15 @@ export async function renderCategoriesSection(host, preloaded = null) {
     const dlgTitle = isFiltered ? `Elimina ${targets.length} reparti filtrati` : "Elimina tutti i reparti";
     const yes = await confirmDialog(dlgTitle, "I reparti selezionati verranno rimossi. Gli articoli resteranno nel catalogo come \u201CSenza reparto\u201D.", "Elimina", { cancelFirst: true });
     if (!yes) return;
-    await performDeleteCategories(targets, cats);
+    const prevQuery = state.catsSearchQuery;
+    const undo = await performDeleteCategories(targets, cats);
     state.catsSearchQuery = "";
     await renderCatalog();
-    showToast(targets.length === 1 ? "Reparto eliminato" : "Reparti eliminati");
+    showUndoToast(targets.length === 1 ? "Reparto eliminato" : "Reparti eliminati", async () => {
+      await undo();
+      state.catsSearchQuery = prevQuery;
+      await render();
+    });
   });
 }
 
@@ -125,15 +133,35 @@ async function performDeleteCategories(targets, allCatsList) {
   const cMap = Object.fromEntries(allCatsList.map((x) => [x.id, x]));
   const catIds = new Set(targets.map((c) => c.id));
   const frozenReceipts = prepareFrozenReceiptsForCategoryDelete(catIds, pMap, cMap, receipts);
+
+  const deletedCats = targets.map((c) => ({ ...c }));
+  const affectedProds = prods.filter((x) => x.categoryId && catIds.has(x.categoryId)).map((x) => ({ ...x }));
+  const deletedRoutes = routes.filter((r) => catIds.has(r.categoryId)).map((r) => ({ ...r }));
+  const frozenIds = new Set(frozenReceipts.map((r) => r.id));
+  const prevReceipts = receipts.filter((r) => frozenIds.has(r.id)).map((r) => JSON.parse(JSON.stringify(r)));
+  const tombstoneIds = [];
+
   const tx = state.db.transaction(["categories", "products", "storeCategoryRoutes", "archivedReceipts", "tombstones"], "readwrite");
   for (const c of targets) {
     tx.objectStore("categories").delete(c.id);
-    tx.objectStore("tombstones").put({ id: uuid(), entityType: "category", entityId: c.id, deletedAt: now(), revision: Date.now() });
+    const tid = uuid();
+    tombstoneIds.push(tid);
+    tx.objectStore("tombstones").put({ id: tid, entityType: "category", entityId: c.id, deletedAt: now(), revision: Date.now() });
   }
-  for (const x of prods) if (x.categoryId && catIds.has(x.categoryId)) tx.objectStore("products").put({ ...x, categoryId: null, updatedAt: now() });
-  for (const r of routes) if (catIds.has(r.categoryId)) tx.objectStore("storeCategoryRoutes").delete(r.id);
+  for (const x of affectedProds) tx.objectStore("products").put({ ...x, categoryId: null, updatedAt: now() });
+  for (const r of deletedRoutes) tx.objectStore("storeCategoryRoutes").delete(r.id);
   for (const fr of frozenReceipts) tx.objectStore("archivedReceipts").put(fr);
   await txDone(tx);
+
+  return async () => {
+    const undoTx = state.db.transaction(["categories", "products", "storeCategoryRoutes", "archivedReceipts", "tombstones"], "readwrite");
+    for (const c of deletedCats) undoTx.objectStore("categories").put(c);
+    for (const x of affectedProds) undoTx.objectStore("products").put(x);
+    for (const r of deletedRoutes) undoTx.objectStore("storeCategoryRoutes").put(r);
+    for (const r of prevReceipts) undoTx.objectStore("archivedReceipts").put(r);
+    for (const tid of tombstoneIds) undoTx.objectStore("tombstones").delete(tid);
+    await txDone(undoTx);
+  };
 }
 
 export async function createCategoryRecord(name) {

@@ -5,7 +5,7 @@ export const state = {
   CART_CELEBRATION_IMG: CART_CELEBRATION_DATA_URI,
   db: undefined,
   page: "list",
-  catalogTab: "categories", // "categories" | "stores" | "products"
+  catalogTab: "stores", // "stores" | "categories" | "products"
   archiveTab: "receipts",
   selectedStore: "all",
   selectedStores: ["all"],

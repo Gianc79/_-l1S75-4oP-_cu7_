@@ -15,7 +15,7 @@ export async function renderCatalog() {
     getAll("categories")
   ]);
 
-  const tab = ["categories", "stores", "products"].includes(state.catalogTab) ? state.catalogTab : "categories";
+  const tab = ["stores", "categories", "products"].includes(state.catalogTab) ? state.catalogTab : "stores";
   state.catalogTab = tab;
 
   const sortedCats = [...cats].sort((a, b) => a.name.localeCompare(b.name, "it", { sensitivity: "base" }));
@@ -26,11 +26,11 @@ export async function renderCatalog() {
   $("#appMain").innerHTML = `
     <div class="hub-page">
       <div class="seg-control catalog-seg-control" role="tablist" aria-label="Sezioni del catalogo">
-        <button type="button" role="tab" class="seg-btn${tab === "categories" ? " active" : ""}" aria-selected="${tab === "categories"}" data-cat-tab="categories">
-          <span>Reparti</span><span class="seg-count tnum">${cats.length}</span>
-        </button>
         <button type="button" role="tab" class="seg-btn${tab === "stores" ? " active" : ""}" aria-selected="${tab === "stores"}" data-cat-tab="stores">
           <span>Negozi</span><span class="seg-count tnum">${storesList.length}</span>
+        </button>
+        <button type="button" role="tab" class="seg-btn${tab === "categories" ? " active" : ""}" aria-selected="${tab === "categories"}" data-cat-tab="categories">
+          <span>Reparti</span><span class="seg-count tnum">${cats.length}</span>
         </button>
         <button type="button" role="tab" class="seg-btn${tab === "products" ? " active" : ""}" aria-selected="${tab === "products"}" data-cat-tab="products">
           <span>Articoli</span><span class="seg-count tnum">${prods.length}</span>

@@ -938,122 +938,17 @@ export function bindSuggestDropdownSelection(suggestEl, onSelect, opts = {}) {
   });
 }
 
-export function attachSearchAutocomplete(inp, opts = {}) {
+export function attachSearchAutocomplete(inp, _opts = {}) {
   const noop = { hide() {}, refresh() {} };
   if (!inp) return noop;
-  const getCandidates = typeof opts.getCandidates === "function" ? opts.getCandidates : () => [];
-  const onApply = typeof opts.onApply === "function" ? opts.onApply : null;
-  const checkUpper = typeof opts.isUppercase === "function" ? opts.isUppercase : () => !!opts.isUppercase;
-  const maxLen = Number.isInteger(opts.maxLength) && opts.maxLength > 0
-    ? opts.maxLength
-    : (inp.maxLength > 0 ? inp.maxLength : 0);
-  const limit = Number.isInteger(opts.limit) && opts.limit > 0 ? opts.limit : 6;
-
-  let suggestEl = opts.suggestEl || null;
-  if (!suggestEl) {
-    const hostBox = inp.closest(".search-box") || inp.parentElement;
-    if (!hostBox) return noop;
-    suggestEl = document.createElement("div");
-    suggestEl.className = "arch-search-suggest search-suggest-list";
-    suggestEl.setAttribute("role", "listbox");
-    suggestEl.hidden = true;
-    hostBox.appendChild(suggestEl);
-  }
-
-  let activeIdx = -1;
-  let isPressingSuggest = false;
-  const hide = () => {
-    activeIdx = -1;
-    if (suggestEl) {
-      suggestEl.hidden = true;
-      suggestEl.innerHTML = "";
-    }
-  };
-
-  const renderSuggestions = () => {
-    if (!suggestEl || !inp.isConnected) return;
-    const raw = (inp.value || "").trim();
-    const qNorm = searchNorm(raw);
-    if (!qNorm || document.activeElement !== inp) {
-      hide();
-      return;
-    }
-    const candidates = getCandidates() || [];
-    const matches = filterBySearch(candidates, raw, (x) => x)
-      .filter((x) => searchNorm(x) !== qNorm)
-      .slice(0, limit);
-    if (!matches.length) {
-      hide();
-      return;
-    }
-    activeIdx = -1;
-    suggestEl.innerHTML = matches.map((val, idx) => (
-      `<button type="button" class="arch-suggest-item" role="option" data-suggest-idx="${idx}" data-suggest-val="${esc(val)}">${highlightAutocompleteMatch(val, raw)}</button>`
-    )).join("");
-    suggestEl.hidden = false;
-  };
-
-  const applySuggestion = (val) => {
-    let finalVal = checkUpper() ? String(val || "").toLocaleUpperCase("it") : String(val || "");
-    if (maxLen > 0) finalVal = finalVal.slice(0, maxLen);
-    inp.value = finalVal;
-    const clr = inp.parentElement?.querySelector(".search-clear");
-    if (clr) clr.hidden = !finalVal;
-    hide();
-    if (onApply) onApply(finalVal);
-    else inp.dispatchEvent(new Event("input", { bubbles: true }));
-    inp.blur();
-    releaseModalKeyboard();
-  };
-
-  inp.addEventListener("input", renderSuggestions);
-  inp.addEventListener("compositionend", renderSuggestions);
-  inp.addEventListener("focus", () => {
-    if ((inp.value || "").trim()) renderSuggestions();
-  });
-  inp.addEventListener("blur", () => {
-    setTimeout(() => {
-      if (document.activeElement !== inp && !isPressingSuggest) hide();
-    }, 150);
-  });
   inp.addEventListener("keydown", (e) => {
-    if (!suggestEl || suggestEl.hidden) {
-      if (e.key === "Enter" || e.keyCode === 13) {
-        e.preventDefault();
-        inp.blur();
-        releaseModalKeyboard();
-      }
-      return;
-    }
-    const items = [...suggestEl.querySelectorAll(".arch-suggest-item")];
-    if (e.key === "ArrowDown") {
+    if (e.key === "Enter" || e.keyCode === 13) {
       e.preventDefault();
-      activeIdx = (activeIdx + 1) % items.length;
-      items.forEach((el, i) => el.classList.toggle("is-active", i === activeIdx));
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      activeIdx = (activeIdx - 1 + items.length) % items.length;
-      items.forEach((el, i) => el.classList.toggle("is-active", i === activeIdx));
-    } else if (e.key === "Enter" || e.keyCode === 13) {
-      e.preventDefault();
-      if (activeIdx >= 0 && items[activeIdx]) {
-        applySuggestion(items[activeIdx].dataset.suggestVal);
-      } else {
-        hide();
-        inp.blur();
-        releaseModalKeyboard();
-      }
-    } else if (e.key === "Escape") {
-      e.preventDefault();
-      hide();
+      inp.blur();
+      releaseModalKeyboard();
     }
   });
-
-  bindSuggestDropdownSelection(suggestEl, (val) => applySuggestion(val), {
-    onPressChange: (pressed) => { isPressingSuggest = pressed; }
-  });
-
-  return { hide, refresh: renderSuggestions };
+  return noop;
 }
 
 export function setDropdownValue(id, val) {
@@ -1137,7 +1032,7 @@ export function goBack(fallbackPage = "list") {
   }
 }
 
-export function openCatalogTab(tab = "categories") {
+export function openCatalogTab(tab = "stores") {
   state.catalogTab = tab;
   setPage("catalog", { clearStack: true });
 }
