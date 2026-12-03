@@ -1216,7 +1216,7 @@ export async function renderArchive() {
     const dlgMsg = hasFilter
       ? "Gli scontrini filtrati attualmente in elenco verranno rimossi dall\u2019archivio spese."
       : "Tutti gli scontrini presenti nell\u2019archivio spese verranno rimossi.";
-    const yes = await confirmDialog(dlgTitle, dlgMsg, hasFilter ? "Elimina" : "Elimina tutti", { cancelFirst: true });
+    const yes = await confirmDialog(dlgTitle, dlgMsg, hasFilter ? "Elimina" : "Elimina tutti", { cancelFirst: true, blueHeader: true });
     if (!yes) return;
     const deletedSnapshot = targets.map((r) => ({ ...r }));
     const tx = state.db.transaction("archivedReceipts", "readwrite");

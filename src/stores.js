@@ -72,7 +72,7 @@ export async function renderStoresSection(host, preloaded = null) {
       `, "swipe-compact");
     }).join("") : `
       <div class="empty">
-        ${ss.length ? "Nessun negozio trovato." : 'Il catalogo dei Negozi \xE8 ancora vuoto.<br>Clicca su "Nuovo negozio" per iniziare ad aggiungerli.'}
+        ${ss.length ? "Nessun negozio trovato." : '<strong>Il catalogo dei Negozi \xE8 ancora vuoto.</strong><br>Clicca su "Nuovo negozio" per iniziare ad aggiungerli.'}
       </div>
     `;
 

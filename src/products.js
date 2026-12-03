@@ -202,7 +202,7 @@ export async function renderProductsSection(host, preloaded = null, isStillActiv
       delAllBtn.classList.toggle("dim", !filtered.length);
     }
     if (!filtered.length) {
-      listEl.innerHTML = `<div class="empty">${products.length ? "Nessun articolo corrisponde ai filtri." : 'Il catalogo degli Articoli \xE8 ancora vuoto.<br>Clicca su "Nuovo articolo" per iniziare ad aggiungerli.'}</div>`;
+      listEl.innerHTML = `<div class="empty">${products.length ? "Nessun articolo corrisponde ai filtri." : '<strong>Il catalogo degli Articoli \xE8 ancora vuoto.</strong><br>Clicca su "Nuovo articolo" per iniziare ad aggiungerli.'}</div>`;
       return;
     }
 

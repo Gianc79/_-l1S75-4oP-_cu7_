@@ -62,7 +62,7 @@ export async function renderCategoriesSection(host, preloaded = null) {
           <span class="row-chevron">${ICONS.chevronRight}</span>
         </div>
       `, "swipe-compact");
-    }).join("") : `<div class="empty">${cats.length ? "Nessun reparto trovato." : 'Il catalogo dei Reparti \xE8 ancora vuoto.<br>Clicca su "Nuovo reparto" per iniziare ad aggiungerli.'}</div>`;
+    }).join("") : `<div class="empty">${cats.length ? "Nessun reparto trovato." : '<strong>Il catalogo dei Reparti \xE8 ancora vuoto.</strong><br>Clicca su "Nuovo reparto" per iniziare ad aggiungerli.'}</div>`;
 
     list.querySelectorAll("[data-cat-open]").forEach((b) => {
       b.addEventListener("click", () => {
