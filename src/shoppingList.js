@@ -588,7 +588,7 @@ export async function openListMenu(opts = {}) {
       if (it.checked) os.put({ ...it, checked: false, updatedAt: now() });
     }
     await txDone(tx);
-    await renderList();
+    await setPage("list", { remember: false, clearStack: true });
     showUndoToast("Spunte rimosse", async () => {
       await replaceItems(prev);
       await renderList();
@@ -601,6 +601,7 @@ export async function openListMenu(opts = {}) {
       : "Rimuovere tutti gli articoli dalla lista attiva?";
     const yes = await confirmDialog(title, msg, hasFilters ? "Rimuovi" : "Svuota", { overlay: true, cancelFirst: true, blueHeader: true });
     if (!yes) return;
+    closeModal(false);
     const prev = await snapshotItems();
     const prevCur = await currentSavedListId();
     if (hasFilters) {
@@ -612,8 +613,7 @@ export async function openListMenu(opts = {}) {
       await replaceItems([]);
       await setCurrentSavedList(null);
     }
-    await renderList();
-    await openListMenu();
+    await setPage("list", { remember: false, clearStack: true });
     showUndoToast(hasFilters ? "Articoli filtrati rimossi" : "Lista svuotata", async () => {
       await replaceItems(prev);
       await setCurrentSavedList(prevCur);
@@ -626,17 +626,24 @@ export async function openListMenu(opts = {}) {
 export async function openAddItem(opts = {}) {
   const curItems = await activeItems();
   const inListSet = new Set(curItems.map((i) => i.productId));
-  const initStore = state.selectedStore && state.selectedStore !== "__none__" ? state.selectedStore : "all";
+  const avs = state.addItemViewState || (state.addItemViewState = { store: "all", cat: "all", query: "", scrollTop: 0 });
 
   await openProductPickerModal({
     title: "Aggiungi alla lista",
-    initialStoreId: initStore,
+    initialStoreId: avs.store || "all",
+    initialCategoryId: avs.cat || "all",
+    initialQuery: avs.query || "",
     showStoreFilter: true,
     showCategoryFilter: true,
     inListProductIds: inListSet,
     createNewLabel: "Crea nuovo articolo e aggiungi",
     keepOpenOnSelect: true,
     instant: !!opts?.instant,
+    onFilterChange: ({ store, cat, query }) => {
+      avs.store = store || "all";
+      avs.cat = cat || "all";
+      avs.query = query || "";
+    },
     onSelect: async (prod, ctx) => {
       await openNewListItemEditor(prod.id, {
         preselectedStoreId: ctx?.selectedStore || null,
@@ -652,7 +659,7 @@ export async function openAddItem(opts = {}) {
         await render();
       }, ctx?.selectedCategory || null, [], null, {
         prefillName,
-        presetStore: ctx?.selectedStore || (initStore !== "all" ? initStore : null),
+        presetStore: ctx?.selectedStore || (avs.store && avs.store !== "all" && avs.store !== "__none__" ? avs.store : null),
         defaultAddToList: true
       });
     }
@@ -772,9 +779,9 @@ async function openReplaceItemPicker(itemId, returnOpts = {}) {
   });
 }
 
-// Editor rapido "In corsia" per aggiungere un nuovo articolo scelto dal picker
+// Editor rapido "Modifica assegnazioni" per aggiungere un nuovo articolo scelto dal picker
 export async function openNewListItemEditor(productId, opts = {}) {
-  const [prod, storesList, assocs, prices, cats, stg] = await Promise.all([
+  const [dbProd, storesList, assocs, prices, cats, stg] = await Promise.all([
     getOne("products", productId),
     allStoresSorted(),
     getAll("productStores"),
@@ -782,11 +789,21 @@ export async function openNewListItemEditor(productId, opts = {}) {
     allCategoriesSorted(),
     settings()
   ]);
+  const prod = opts.pendingProductSave?.product || dbProd;
   if (!prod) return;
 
-  const prodStores = assocs.filter((a) => a.productId === productId).map((a) => a.storeId);
+  const prodStores = opts.pendingProductSave?.selectedStores
+    ? opts.pendingProductSave.selectedStores
+    : assocs.filter((a) => a.productId === productId).map((a) => a.storeId);
   const priceLookup = buildPriceLookup(prices);
-  const catName = prod.categoryId ? (cats.find((c) => c.id === prod.categoryId)?.name || "") : "";
+  if (opts.pendingProductSave?.priceRecords) {
+    for (const s of storesList) priceLookup.delete(`${prod.id}|${s.id}`);
+    for (const pr of opts.pendingProductSave.priceRecords) {
+      priceLookup.set(`${prod.id}|${pr.storeId}`, { productId: prod.id, storeId: pr.storeId, amountMinor: pr.amountMinor });
+    }
+  }
+  const catName = opts.pendingProductSave?.pendingCategory?.name
+    || (prod.categoryId ? (cats.find((c) => c.id === prod.categoryId)?.name || "") : "");
 
   let defaultStore = opts.preselectedStoreId || "";
   if (!defaultStore && state.selectedStore !== "all" && state.selectedStore !== "__none__") {
@@ -797,22 +814,32 @@ export async function openNewListItemEditor(productId, opts = {}) {
     defaultStore = stg.defaultStoreId;
   }
 
+  const baseItem = {
+    id: null,
+    productId: prod.id,
+    storeId: defaultStore || null,
+    quantity: 1,
+    manualAmountMinor: null,
+    manualUnitPriceMinor: null,
+    checked: false
+  };
+  const draftItem = opts.draftItem ? { ...baseItem, ...opts.draftItem, productId: prod.id } : baseItem;
+  if (isConfezionePackaging(prod.packaging, prod.unit) || prod.unit === "pz") {
+    draftItem.quantity = Math.max(1, Math.min(9999, Math.round(Number(draftItem.quantity) || 1)));
+  }
+
   await openUnifiedItemSheet({
     mode: "add",
     product: prod,
+    sourceProductId: productId,
     categoryName: catName,
-    item: {
-      id: null,
-      productId,
-      storeId: defaultStore || null,
-      quantity: 1,
-      manualAmountMinor: null,
-      manualUnitPriceMinor: null,
-      checked: false
-    },
+    item: draftItem,
+    savedItem: null,
     storesList,
     priceLookup,
-    onReturn: typeof opts.onReturn === "function" ? opts.onReturn : undefined
+    pendingProductSave: opts.pendingProductSave || null,
+    onReturn: typeof opts.onReturn === "function" ? opts.onReturn : undefined,
+    instant: !!opts.instant
   });
 }
 
@@ -843,12 +870,17 @@ async function openItemEditor(itemId, extra = {}) {
     || (prod.categoryId ? (cats.find((c) => c.id === prod.categoryId)?.name || "") : "");
 
   const draftItem = extra.draftItem ? { ...item, ...extra.draftItem } : item;
+  if (isConfezionePackaging(prod.packaging, prod.unit) || prod.unit === "pz") {
+    draftItem.quantity = Math.max(1, Math.min(9999, Math.round(Number(draftItem.quantity) || 1)));
+  }
 
   await openUnifiedItemSheet({
     mode: "edit",
     product: prod,
+    sourceProductId: item.productId,
     categoryName: catName,
     item: draftItem,
+    savedItem: item,
     storesList,
     priceLookup,
     pendingProductSave: extra.pendingProductSave || null,
@@ -857,7 +889,7 @@ async function openItemEditor(itemId, extra = {}) {
   });
 }
 
-async function openUnifiedItemSheet({ mode, product, categoryName = "", item, storesList, priceLookup, pendingProductSave = null, pendingReplaceProduct = null, onReturn = undefined, instant = false }) {
+async function openUnifiedItemSheet({ mode, product, sourceProductId = null, categoryName = "", item, savedItem = null, storesList, priceLookup, pendingProductSave = null, pendingReplaceProduct = null, onReturn = undefined, instant = false }) {
   const isAdd = mode === "add";
   const dp = productDisplayParts(product);
   const du = displayUnit(product);
@@ -873,13 +905,23 @@ async function openUnifiedItemSheet({ mode, product, categoryName = "", item, st
   let curStoreId = initStoreId;
   const initListMinor = getCatalogPriceFor(curStoreId);
 
-  let initPromoMinor = null;
-  if (item.manualUnitPriceMinor !== null && item.manualUnitPriceMinor !== undefined) {
-    initPromoMinor = item.manualUnitPriceMinor;
-  } else if (item.manualAmountMinor !== null && item.manualAmountMinor !== undefined && Number(item.quantity) > 0) {
-    initPromoMinor = Math.round(item.manualAmountMinor / Number(item.quantity));
-  }
+  const resolveItemPromoMinor = (src) => {
+    if (!src) return null;
+    if (src.manualUnitPriceMinor !== null && src.manualUnitPriceMinor !== undefined) {
+      return src.manualUnitPriceMinor;
+    }
+    if (src.manualAmountMinor !== null && src.manualAmountMinor !== undefined && Number(src.quantity) > 0) {
+      return Math.round(src.manualAmountMinor / Number(src.quantity));
+    }
+    return null;
+  };
+  const initPromoMinor = resolveItemPromoMinor(item);
   const initFree = initPromoMinor === 0;
+
+  const baseSavedItem = savedItem || item;
+  const savedStoreId = baseSavedItem.storeId || "";
+  const savedQty = Number(baseSavedItem.quantity) || 1;
+  const savedPromoMinor = resolveItemPromoMinor(baseSavedItem);
 
   const storeOptions = [{ id: "", name: "Senza negozio" }].concat(
     storesList.map((s) => {
@@ -890,18 +932,27 @@ async function openUnifiedItemSheet({ mode, product, categoryName = "", item, st
     })
   );
 
-  const quickToolsHtml = !isAdd ? `
+  const quickToolsHtml = isAdd ? `
+    <div class="aisle-quick-tools">
+      <button type="button" class="btn btn-secondary btn-small" id="aisleEditProductBtn">${ICONS.pencil}<span>Modifica</span></button>
+    </div>
+  ` : `
     <div class="aisle-quick-tools">
       <button type="button" class="btn btn-secondary btn-small" id="aisleEditProductBtn">${ICONS.pencil}<span>Modifica</span></button>
       <button type="button" class="btn btn-secondary btn-small" id="aisleReplaceBtn">${ICONS.replace}<span>Sostituisci</span></button>
     </div>
-  ` : "";
+  `;
 
   const unitLabelHtml = dp.isSfuso
     ? `<span class="sfuso-unit-orange">${esc(du)}</span>`
     : esc(du);
 
   const hasPendingChanges = !!(pendingProductSave || pendingReplaceProduct);
+  const pendingNoteText = isAdd
+    ? 'Modifiche pronte: premi Metti nel carrello o Aggiungi alla lista per confermare, o &quot;x&quot; per annullare.'
+    : (!item.checked
+      ? 'Modifiche pronte: premi Salva modifiche o Metti nel carrello per confermare, o &quot;x&quot; per annullare.'
+      : 'Modifiche pronte: premi Salva modifiche per confermare, o &quot;x&quot; per annullare.');
 
   const body = `
     <div class="aisle-sheet">
@@ -909,7 +960,7 @@ async function openUnifiedItemSheet({ mode, product, categoryName = "", item, st
         <div class="aisle-prod-title">${dp.titleHtml}</div>
         ${dp.brand ? `<div class="aisle-prod-brand brand-bold-blue">${esc(dp.brand)}</div>` : ""}
         ${categoryName ? `<div class="aisle-prod-dept">${esc(categoryName)}</div>` : ""}
-        ${hasPendingChanges ? `<div class="aisle-pending-note">Modifiche pronte: premi Salva o Metti nel carrello per confermare, o &quot;x&quot; per annullare.</div>` : ""}
+        ${hasPendingChanges ? `<div class="aisle-pending-note">${pendingNoteText}</div>` : ""}
         ${quickToolsHtml}
       </div>
 
@@ -1048,15 +1099,15 @@ async function openUnifiedItemSheet({ mode, product, categoryName = "", item, st
     ]
     : (!item.checked
       ? [
-        { label: "Salva", class: "btn-primary", action: () => saveAction(false) },
+        { id: "aisleSaveBtn", label: "Salva modifiche", labelHtml: "Salva<br>modifiche", class: "btn-primary", disabled: !hasPendingChanges, action: () => saveAction(false) },
         { label: "Metti nel carrello", labelHtml: "Metti nel<br>carrello", class: "btn-create-new", action: () => saveAction(true) }
       ]
       : [
         { label: "Annulla", class: "btn-plain", action: () => closeModal(false) },
-        { label: "Salva modifiche", class: "btn-primary", action: () => saveAction(true) }
+        { id: "aisleSaveBtn", label: "Salva modifiche", class: "btn-primary", disabled: !hasPendingChanges, action: () => saveAction(true) }
       ]);
 
-  modal(isAdd ? "Aggiungi alla lista" : "In corsia", body, buttons, {
+  modal(isAdd ? "Modifica assegnazioni" : "In corsia", body, buttons, {
     alignTop: true,
     blueHeader: true,
     stickyFooter: true,
@@ -1077,6 +1128,7 @@ async function openUnifiedItemSheet({ mode, product, categoryName = "", item, st
   const clearPromoBtn = $("#aisleClearPromoBtn");
   const subValEl = $("#aisleSubtotalVal");
   const saveHintEl = $("#aisleSaveHint");
+  const saveBtnEl = $("#aisleSaveBtn");
 
   bindNumericValidation(qtyInp, isIntQty ? { type: "int", min: 1, max: 9999 } : { type: "decimal", max: 9999, maxDecimals: 3 });
   bindNumericValidation(listPrInp, { type: "decimal", max: 9999.99, maxDecimals: 2 });
@@ -1087,12 +1139,32 @@ async function openUnifiedItemSheet({ mode, product, categoryName = "", item, st
   selectAllOnFocus(promoPrInp);
   if (listPrInp) listPrInp.dataset.undoInitial = fmtEurInput(initListMinor);
 
+  const syncSaveBtnState = () => {
+    if (isAdd || !saveBtnEl) return;
+    if (hasPendingChanges) {
+      saveBtnEl.disabled = false;
+      return;
+    }
+    const curStore = storeInp.value || "";
+    const curQty = parseQty(qtyInp.value);
+    const qtyChanged = !Number.isFinite(curQty) || Math.abs(curQty - savedQty) > 1e-6;
+    const storeChanged = curStore !== savedStoreId;
+    const curListMinor = curStore ? eurosFromInput(listPrInp.value) : null;
+    const origListMinor = curStore ? getCatalogPriceFor(curStore) : null;
+    const listChanged = !!curStore && (Number.isNaN(curListMinor) || curListMinor !== origListMinor);
+    const curPromoMinor = freeCb.checked ? 0 : eurosFromInput(promoPrInp.value);
+    const promoChanged = Number.isNaN(curPromoMinor) || curPromoMinor !== savedPromoMinor;
+    saveBtnEl.disabled = !(qtyChanged || storeChanged || listChanged || promoChanged);
+  };
+
   const recalcSubtotal = () => {
     const qty = parseQty(qtyInp.value);
     const validQ = Number.isFinite(qty) && qty > 0 ? qty : 0;
     const listM = storeInp.value ? eurosFromInput(listPrInp.value) : null;
     const promoM = freeCb.checked ? 0 : eurosFromInput(promoPrInp.value);
     if (clearPromoBtn) clearPromoBtn.disabled = freeCb.checked;
+
+    syncSaveBtnState();
 
     const hasPromo = freeCb.checked || (promoM !== null && !Number.isNaN(promoM) && promoM >= 0);
     const hasList = listM !== null && !Number.isNaN(listM) && listM >= 0;
@@ -1208,30 +1280,36 @@ async function openUnifiedItemSheet({ mode, product, categoryName = "", item, st
     }
   });
 
-  const buildDraftSnapshot = () => ({
-    storeId: storeInp.value || null,
-    quantity: parseQty(qtyInp.value) || item.quantity,
-    manualUnitPriceMinor: freeCb.checked ? 0 : (eurosFromInput(promoPrInp.value) ?? null)
-  });
+  const buildDraftSnapshot = () => {
+    const parsedPromo = eurosFromInput(promoPrInp.value);
+    return {
+      storeId: storeInp.value || null,
+      quantity: parseQty(qtyInp.value) || item.quantity,
+      manualAmountMinor: null,
+      manualUnitPriceMinor: freeCb.checked ? 0 : (parsedPromo !== null && !Number.isNaN(parsedPromo) ? parsedPromo : null)
+    };
+  };
 
-  // Azioni rapide "Anagrafica" e "Sostituisci" -> tornano sempre a "In corsia"
+  // Azioni rapide "Modifica" (anagrafica differita) e "Sostituisci" -> tornano a "Modifica assegnazioni" o "In corsia"
   $("#aisleEditProductBtn")?.addEventListener("click", async () => {
     const draftSnapshot = buildDraftSnapshot();
+    const editProdId = isAdd ? (sourceProductId || product.id) : product.id;
     await openProductForm(
-      product.id,
+      editProdId,
       "editor",
       null,
       async (res) => {
-        if (res?.saved && res.pendingProductSave) {
-          await openItemEditor(item.id, {
-            pendingProductSave: res.pendingProductSave,
-            pendingReplaceProduct,
+        const nextPending = (res?.saved && res.pendingProductSave) ? res.pendingProductSave : pendingProductSave;
+        if (isAdd) {
+          await openNewListItemEditor(sourceProductId || product.id, {
+            pendingProductSave: nextPending,
             draftItem: draftSnapshot,
+            onReturn,
             instant: true
           });
         } else {
           await openItemEditor(item.id, {
-            pendingProductSave,
+            pendingProductSave: nextPending,
             pendingReplaceProduct,
             draftItem: draftSnapshot,
             instant: true

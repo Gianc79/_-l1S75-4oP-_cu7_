@@ -9,6 +9,7 @@ export async function openProductPickerModal(opts = {}) {
     title = "Seleziona articolo",
     initialStoreId = "all",
     initialCategoryId = "all",
+    initialQuery = "",
     showStoreFilter = true,
     showCategoryFilter = true,
     excludeProductIds = new Set(),
@@ -18,6 +19,7 @@ export async function openProductPickerModal(opts = {}) {
     onSelect,
     onCreateNew,
     onClose,
+    onFilterChange,
     instant = false
   } = opts;
 
@@ -47,8 +49,21 @@ export async function openProductPickerModal(opts = {}) {
   }
 
   let selectedStore = initialStoreId || "all";
+  if (selectedStore !== "all" && selectedStore !== "__none__" && !storesList.some((s) => s.id === selectedStore)) {
+    selectedStore = "all";
+  }
   let selectedCat = initialCategoryId || "all";
-  let query = "";
+  if (selectedCat !== "all" && selectedCat !== "__none__" && !cMap[selectedCat]) {
+    selectedCat = "all";
+  }
+  let query = String(initialQuery || "").slice(0, 25);
+
+  const notifyFilterChange = () => {
+    if (typeof onFilterChange === "function") {
+      onFilterChange({ store: selectedStore, cat: selectedCat, query });
+    }
+  };
+  notifyFilterChange();
 
   const storeOpts = storesList.map((s) => ({
     id: s.id,
@@ -58,7 +73,7 @@ export async function openProductPickerModal(opts = {}) {
   const catOpts = [{ id: "__none__", label: "Senza reparto", html: '<span class="it">Senza reparto</span>' }]
     .concat(cats.map((c) => ({ id: c.id, label: c.name })));
 
-  const hasInitFilter = (showStoreFilter && selectedStore !== "all") || (showCategoryFilter && selectedCat !== "all");
+  const hasInitFilter = (showStoreFilter && selectedStore !== "all") || (showCategoryFilter && selectedCat !== "all") || !!query.trim();
   const filtersHtml = (showStoreFilter || showCategoryFilter)
     ? `<div class="filters-box-stacked picker-filters-box">
         <div class="filters-stack-col">
@@ -72,7 +87,7 @@ export async function openProductPickerModal(opts = {}) {
   const body = `<div class="picker-shell">
     <div class="picker-top">
       <div class="search-wrap">
-        <input type="search" id="pickerSearch" class="search-input" maxlength="25" placeholder="Cerca articolo o marca\u2026" autocomplete="off">
+        <input type="search" id="pickerSearch" class="search-input" maxlength="25" placeholder="Cerca articolo o marca\u2026" value="${esc(query)}" autocomplete="off">
       </div>
       ${filtersHtml}
       ${onCreateNew ? `<button type="button" class="btn btn-secondary btn-block picker-create-btn" id="pickerCreateBtn">${ICONS.plus} <span id="pickerCreateLabel">${esc(createNewLabel)}</span></button>` : ""}
@@ -207,6 +222,7 @@ export async function openProductPickerModal(opts = {}) {
       onSelect: (val) => {
         selectedStore = val || "all";
         updateSingleFilterUI("pickerStoreFilter", { allLabel: "Tutti i negozi", options: storeOpts, selectedValue: selectedStore });
+        notifyFilterChange();
         pickerAc.hide();
         paint();
       }
@@ -219,6 +235,7 @@ export async function openProductPickerModal(opts = {}) {
       onSelect: (val) => {
         selectedCat = val || "all";
         updateSingleFilterUI("pickerCatFilter", { allLabel: "Tutti i reparti", options: catOpts, selectedValue: selectedCat });
+        notifyFilterChange();
         pickerAc.hide();
         paint();
       }
@@ -234,6 +251,7 @@ export async function openProductPickerModal(opts = {}) {
       const clr = searchInp.parentElement?.querySelector(".search-clear");
       if (clr) clr.hidden = true;
     }
+    notifyFilterChange();
     pickerAc.hide();
     if (showStoreFilter) updateSingleFilterUI("pickerStoreFilter", { allLabel: "Tutti i negozi", options: storeOpts, selectedValue: "all" });
     if (showCategoryFilter) updateSingleFilterUI("pickerCatFilter", { allLabel: "Tutti i reparti", options: catOpts, selectedValue: "all" });
@@ -242,11 +260,13 @@ export async function openProductPickerModal(opts = {}) {
 
   attachSearchClear(searchInp, () => {
     query = "";
+    notifyFilterChange();
     pickerAc.hide();
     paint();
   });
   searchInp.addEventListener("input", () => {
     query = searchInp.value.slice(0, 25);
+    notifyFilterChange();
     paint();
   });
   pickerAc = attachSearchAutocomplete(searchInp, {
@@ -254,6 +274,7 @@ export async function openProductPickerModal(opts = {}) {
     getCandidates: () => productAutocompleteCandidates(getBaseProducts()),
     onApply: (val) => {
       query = val;
+      notifyFilterChange();
       paint();
     }
   });

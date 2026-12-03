@@ -401,11 +401,11 @@ export async function openSavedListsWindow(mode = "load", opts = {}) {
 export function openUtilityMenu() {
   const body = `<div class="action-sheet-list">
     <button type="button" class="action-sheet-item" id="umExport">
-      <span class="action-sheet-ico is-blue">${ICONS.download}</span>
+      <span class="action-sheet-ico is-green">${ICONS.upload}</span>
       <span class="action-sheet-txt"><strong>Esporta backup</strong><span class="muted small">Salva una copia completa dei dati in formato JSON</span></span>
     </button>
     <button type="button" class="action-sheet-item" id="umImport">
-      <span class="action-sheet-ico is-green">${ICONS.upload}</span>
+      <span class="action-sheet-ico is-blue">${ICONS.download}</span>
       <span class="action-sheet-txt"><strong>Ripristina backup</strong><span class="muted small">Importa un file di backup precedentemente salvato</span></span>
     </button>
     <button type="button" class="action-sheet-item" id="umGuide">

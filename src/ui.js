@@ -861,6 +861,83 @@ function highlightAutocompleteMatch(val, rawQuery) {
   return esc(val);
 }
 
+export function bindSuggestDropdownSelection(suggestEl, onSelect, opts = {}) {
+  if (!suggestEl || typeof onSelect !== "function") return;
+  const onPressChange = typeof opts.onPressChange === "function" ? opts.onPressChange : null;
+  let down = null;
+  let lastSelectTs = 0;
+
+  const setPressed = (v) => {
+    if (onPressChange) onPressChange(v);
+  };
+  const clearWin = () => {
+    window.removeEventListener("pointerup", onWinUp, true);
+    window.removeEventListener("pointercancel", onWinCancel, true);
+  };
+  const triggerSelect = (val, clientX, clientY) => {
+    const nowTs = Date.now();
+    if (nowTs - lastSelectTs < 260) return;
+    lastSelectTs = nowTs;
+    if (typeof clientX === "number" && typeof clientY === "number") {
+      installGhostClickShield(clientX, clientY, 550);
+    }
+    onSelect(val);
+  };
+  const onWinUp = (e) => {
+    if (!down || e.pointerId !== down.id) return;
+    const { x, y, val } = down;
+    const dist = Math.hypot(e.clientX - x, e.clientY - y);
+    down = null;
+    setPressed(false);
+    clearWin();
+    if (dist > 14) return;
+    if (e.cancelable) e.preventDefault();
+    e.stopPropagation();
+    e.stopImmediatePropagation();
+    triggerSelect(val, e.clientX, e.clientY);
+  };
+  const onWinCancel = (e) => {
+    if (!down || e.pointerId !== down.id) return;
+    down = null;
+    setPressed(false);
+    clearWin();
+  };
+
+  suggestEl.addEventListener("pointerdown", (e) => {
+    const item = e.target.closest(".arch-suggest-item");
+    if (!item) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (e.cancelable) e.preventDefault();
+    e.stopPropagation();
+    down = { id: e.pointerId, x: e.clientX, y: e.clientY, val: item.dataset.suggestVal };
+    setPressed(true);
+    window.addEventListener("pointerup", onWinUp, true);
+    window.addEventListener("pointercancel", onWinCancel, true);
+  });
+
+  suggestEl.addEventListener("mousedown", (e) => {
+    if (!e.target.closest(".arch-suggest-item")) return;
+    e.preventDefault();
+    e.stopPropagation();
+  });
+
+  suggestEl.addEventListener("touchend", (e) => {
+    if (Date.now() - lastSelectTs < 150) {
+      if (e.cancelable) e.preventDefault();
+      e.stopPropagation();
+    }
+  }, { passive: false });
+
+  suggestEl.addEventListener("click", (e) => {
+    const item = e.target.closest(".arch-suggest-item");
+    if (!item) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (Date.now() - lastSelectTs < 550) return;
+    triggerSelect(item.dataset.suggestVal, e.clientX, e.clientY);
+  });
+}
+
 export function attachSearchAutocomplete(inp, opts = {}) {
   const noop = { hide() {}, refresh() {} };
   if (!inp) return noop;
@@ -884,6 +961,7 @@ export function attachSearchAutocomplete(inp, opts = {}) {
   }
 
   let activeIdx = -1;
+  let isPressingSuggest = false;
   const hide = () => {
     activeIdx = -1;
     if (suggestEl) {
@@ -935,7 +1013,7 @@ export function attachSearchAutocomplete(inp, opts = {}) {
   });
   inp.addEventListener("blur", () => {
     setTimeout(() => {
-      if (document.activeElement !== inp) hide();
+      if (document.activeElement !== inp && !isPressingSuggest) hide();
     }, 150);
   });
   inp.addEventListener("keydown", (e) => {
@@ -971,12 +1049,8 @@ export function attachSearchAutocomplete(inp, opts = {}) {
     }
   });
 
-  suggestEl.addEventListener("pointerdown", (e) => {
-    const item = e.target.closest(".arch-suggest-item");
-    if (!item) return;
-    e.preventDefault();
-    e.stopPropagation();
-    applySuggestion(item.dataset.suggestVal);
+  bindSuggestDropdownSelection(suggestEl, (val) => applySuggestion(val), {
+    onPressChange: (pressed) => { isPressingSuggest = pressed; }
   });
 
   return { hide, refresh: renderSuggestions };

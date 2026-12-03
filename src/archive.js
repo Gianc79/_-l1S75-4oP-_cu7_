@@ -3,7 +3,7 @@ import { state } from "./state.js";
 import { ICONS, PENCIL_SVG, SVG_FILTER_CLEAR, TRASH_OFFICE } from "./data.js";
 import { $, assignUnit, bindNumericValidation, buildPriceLookup, computeListItemPricing, esc, eurosFromInput, extractProductFields, filterBySearch, fitSingleLineTitles, fmtQtyUnit, formatProductNetParts, formatTitleWithNetHtml, isConfezionePackaging, isPiecePackUnit, money, moneyPerUnit, norm, now, parsePackPieces, parseQty, productDisplayParts, searchNorm, storeChipHtml, storeHasColors, uuid } from "./calculations.js";
 import { activeItems, delOne, getAll, getOne, putOne, txDone } from "./storage.js";
-import { attachSearchClear, bindSwipeDelete, closeModal, confirmDialog, customDropdown, goBack, modal, releaseModalKeyboard, resetGlobalInputUndoBaseline, selectAllOnFocus, setPage, showToast, showUndoToast, singleFilterHtml, swipeWrap, updateHeader, updateSingleFilterUI, wireCustomDropdown, wireSingleFilter } from "./ui.js";
+import { attachSearchClear, bindSuggestDropdownSelection, bindSwipeDelete, closeModal, confirmDialog, customDropdown, goBack, modal, releaseModalKeyboard, resetGlobalInputUndoBaseline, selectAllOnFocus, setPage, showToast, showUndoToast, singleFilterHtml, swipeWrap, updateHeader, updateSingleFilterUI, wireCustomDropdown, wireSingleFilter } from "./ui.js";
 import { currentSavedListId } from "./history.js";
 
 const ADJUSTMENT_PRESETS = {
@@ -827,11 +827,11 @@ export async function renderArchive() {
       <div class="filters-box-stacked archive-filters-box">
         <div class="archive-filters-top">
           <div class="filters-stack-col">
+            ${singleFilterHtml({ id: "archStoreFilter", allLabel: "Tutti i negozi", options: storeFilterOptions, selectedValue: af.storeFilter, searchUppercase: true })}
             <button type="button" class="store-filter-trigger${isDateActive() ? " has-filter" : ""}" id="archDateBtn">
               <span class="filter-summary-txt">${ICONS.calendar} <span>${esc(getDateLabel())}</span></span>
               <span class="dd-chevron">${ICONS.chevronDown}</span>
             </button>
-            ${singleFilterHtml({ id: "archStoreFilter", allLabel: "Tutti i negozi", options: storeFilterOptions, selectedValue: af.storeFilter, searchUppercase: true })}
           </div>
           <button type="button" class="icon-btn-subtle filters-reset-btn" id="archResetFiltersBtn" aria-label="Azzera filtri" title="Azzera filtri">${SVG_FILTER_CLEAR}</button>
         </div>
@@ -1164,7 +1164,10 @@ export async function renderArchive() {
     }
   });
 
-  $("#archDateBtn")?.addEventListener("click", () => openDateFilterSheet(receipts, df, () => renderArchive()));
+  $("#archDateBtn")?.addEventListener("click", () => {
+    const scoped = af.storeFilter === "all" ? receipts : receipts.filter((r) => receiptStoreKey(r) === af.storeFilter);
+    openDateFilterSheet(scoped, df, () => renderArchive());
+  });
 
   const syncSearchInputCase = () => {
     const up = isUpperScope();
@@ -1229,9 +1232,11 @@ export async function renderArchive() {
     if ((searchInp.value || "").trim()) renderSuggestions();
   });
 
+  let isPressingSuggest = false;
+
   searchInp.addEventListener("blur", () => {
     setTimeout(() => {
-      if (document.activeElement !== searchInp) hideSuggestions();
+      if (document.activeElement !== searchInp && !isPressingSuggest) hideSuggestions();
     }, 150);
   });
 
@@ -1268,12 +1273,8 @@ export async function renderArchive() {
     }
   });
 
-  suggestEl?.addEventListener("pointerdown", (e) => {
-    const item = e.target.closest(".arch-suggest-item");
-    if (!item) return;
-    e.preventDefault();
-    e.stopPropagation();
-    applySuggestion(item.dataset.suggestVal);
+  bindSuggestDropdownSelection(suggestEl, (val) => applySuggestion(val), {
+    onPressChange: (pressed) => { isPressingSuggest = pressed; }
   });
 
   resetBtn?.addEventListener("click", () => {
@@ -1304,91 +1305,354 @@ export async function renderArchive() {
 }
 
 function openDateFilterSheet(receipts, df, onApply) {
-  const latestIso = receipts[0] ? (receiptIsoDate(receipts[0]) || todayIsoDate()) : todayIsoDate();
-  const yearsSet = new Set([String(new Date().getFullYear())]);
+  const IT_WEEKDAYS = ["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"];
+  const todayIso = todayIsoDate();
+  const toIso = (y, mIdx, d) => {
+    const dt = new Date(y, mIdx, d);
+    return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+  };
+  const parseIsoParts = (iso) => {
+    if (typeof iso !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null;
+    const [y, m, d] = iso.split("-").map(Number);
+    return { y, mIdx: m - 1, d };
+  };
+  const shiftIsoDays = (iso, deltaDays) => {
+    const p = parseIsoParts(iso) || parseIsoParts(todayIso);
+    return toIso(p.y, p.mIdx, p.d + deltaDays);
+  };
+
+  // Mappa conteggi scontrini per giorno (YYYY-MM-DD) e per mese (YYYY-MM)
+  const dayCounts = new Map();
+  const monthCounts = new Map();
+  let latestIso = "";
   for (const r of receipts) {
-    const y = receiptIsoDate(r).slice(0, 4);
-    if (/^\d{4}$/.test(y)) yearsSet.add(y);
+    const iso = receiptIsoDate(r);
+    if (!iso) continue;
+    dayCounts.set(iso, (dayCounts.get(iso) || 0) + 1);
+    const ym = iso.slice(0, 7);
+    monthCounts.set(ym, (monthCounts.get(ym) || 0) + 1);
+    if (!latestIso || iso > latestIso) latestIso = iso;
   }
-  const years = [...yearsSet].sort((a, b) => b.localeCompare(a));
-  const [initY, initM] = (df.month || latestIso.slice(0, 7)).split("-");
+  if (!latestIso) latestIso = todayIso;
 
-  let draftMode = df.mode || "all";
+  const draft = {
+    mode: df.mode || "all",
+    month: df.month || "",
+    day: df.day || "",
+    from: df.from || "",
+    to: df.to || ""
+  };
 
-  const body = `<div class="date-filter-sheet">
-    <div class="chip-row" style="margin-bottom:14px">
-      <button type="button" class="filter-chip${draftMode === "all" ? " active" : ""}" data-df-mode="all">Tutte</button>
-      <button type="button" class="filter-chip${draftMode === "month" ? " active" : ""}" data-df-mode="month">Mese</button>
-      <button type="button" class="filter-chip${draftMode === "range" ? " active" : ""}" data-df-mode="range">Intervallo</button>
-      <button type="button" class="filter-chip${draftMode === "day" ? " active" : ""}" data-df-mode="day">Giorno</button>
-    </div>
+  // Mese iniziale visualizzato nel calendario
+  const initAnchor =
+    (draft.mode === "month" && /^\d{4}-\d{2}$/.test(draft.month) && `${draft.month}-01`) ||
+    (draft.mode === "day" && /^\d{4}-\d{2}-\d{2}$/.test(draft.day) && draft.day) ||
+    (draft.mode === "range" && (/^\d{4}-\d{2}-\d{2}$/.test(draft.from) ? draft.from : (/^\d{4}-\d{2}-\d{2}$/.test(draft.to) ? draft.to : ""))) ||
+    latestIso;
+  const initP = parseIsoParts(initAnchor) || parseIsoParts(todayIso);
+  let viewYear = initP.y;
+  let viewMonth = initP.mIdx; // 0..11
+  let pickerView = "days"; // "days" | "months"
 
-    <div id="dfPaneMonth" class="${draftMode === "month" ? "" : "hidden"}">
-      <div class="aisle-grid-2">
-        <div class="field">
-          <label for="dfMonthSel">Mese</label>
-          <select id="dfMonthSel" class="unit-select" style="width:100%">
-            ${IT_MONTHS.map((name, i) => {
-              const mm = String(i + 1).padStart(2, "0");
-              return `<option value="${mm}"${mm === initM ? " selected" : ""}>${name}</option>`;
-            }).join("")}
-          </select>
-        </div>
-        <div class="field">
-          <label for="dfYearSel">Anno</label>
-          <select id="dfYearSel" class="unit-select" style="width:100%">
-            ${years.map((y) => `<option value="${y}"${y === initY ? " selected" : ""}>${y}</option>`).join("")}
-          </select>
-        </div>
-      </div>
-    </div>
+  const last30From = shiftIsoDays(todayIso, -29);
+  const last30To = todayIso;
+  const allCount = receipts.length;
+  let last30Count = 0;
+  for (const r of receipts) {
+    const iso = receiptIsoDate(r);
+    if (iso && iso >= last30From && iso <= last30To) last30Count++;
+  }
 
-    <div id="dfPaneRange" class="${draftMode === "range" ? "" : "hidden"}">
-      <div class="aisle-grid-2">
-        <div class="field">
-          <label for="dfFrom">Dal</label>
-          <input id="dfFrom" type="date" value="${esc(df.from || "")}">
-        </div>
-        <div class="field">
-          <label for="dfTo">Al</label>
-          <input id="dfTo" type="date" value="${esc(df.to || "")}">
-        </div>
-      </div>
-    </div>
+  const normalizedRange = () => {
+    const hasFrom = /^\d{4}-\d{2}-\d{2}$/.test(draft.from);
+    const hasTo = /^\d{4}-\d{2}-\d{2}$/.test(draft.to);
+    if (hasFrom && hasTo) {
+      return draft.from <= draft.to ? { from: draft.from, to: draft.to } : { from: draft.to, to: draft.from };
+    }
+    return { from: hasFrom ? draft.from : "", to: hasTo ? draft.to : "" };
+  };
 
-    <div id="dfPaneDay" class="${draftMode === "day" ? "" : "hidden"}">
-      <div class="field">
-        <label for="dfDay">Giorno</label>
-        <input id="dfDay" type="date" value="${esc(df.day || latestIso)}">
-      </div>
-    </div>
-  </div>`;
+  const countMatchingDraft = () => {
+    if (draft.mode === "all") return receipts.length;
+    let cnt = 0;
+    const rng = draft.mode === "range" ? normalizedRange() : null;
+    for (const r of receipts) {
+      const iso = receiptIsoDate(r);
+      if (!iso) continue;
+      if (draft.mode === "month") {
+        if (draft.month && iso.startsWith(draft.month)) cnt++;
+      } else if (draft.mode === "day") {
+        if (draft.day && iso === draft.day) cnt++;
+      } else if (draft.mode === "range" && rng) {
+        if (rng.from && rng.to) {
+          if (iso >= rng.from && iso <= rng.to) cnt++;
+        } else if (rng.from) {
+          if (iso >= rng.from) cnt++;
+        } else if (rng.to) {
+          if (iso <= rng.to) cnt++;
+        } else {
+          cnt++;
+        }
+      }
+    }
+    return cnt;
+  };
 
-  modal("Filtra per data", body, [
+  const body = `<div class="date-filter-sheet" id="dfCalSheet"></div>`;
+
+  modal("Filtra per Data", body, [
     { label: "Annulla", class: "btn-plain", action: () => closeModal(false) },
     {
+      id: "dfApplyBtn",
       label: "Applica",
       class: "btn-primary",
       action: () => {
-        df.mode = draftMode;
-        if (draftMode === "month") df.month = `${$("#dfYearSel").value}-${$("#dfMonthSel").value}`;
-        else if (draftMode === "range") { df.from = $("#dfFrom").value || ""; df.to = $("#dfTo").value || ""; }
-        else if (draftMode === "day") df.day = $("#dfDay").value || "";
+        df.mode = draft.mode;
+        df.month = draft.mode === "month" ? draft.month : "";
+        df.day = draft.mode === "day" ? draft.day : "";
+        if (draft.mode === "range") {
+          const rng = normalizedRange();
+          df.from = rng.from;
+          df.to = rng.to;
+        } else {
+          df.from = "";
+          df.to = "";
+        }
         closeModal(false);
         onApply();
       }
     }
   ], { alignTop: true, blueHeader: true, closeButton: true, backdropClose: false });
 
-  document.querySelectorAll("[data-df-mode]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      draftMode = btn.dataset.dfMode;
-      document.querySelectorAll("[data-df-mode]").forEach((b) => b.classList.toggle("active", b === btn));
-      $("#dfPaneMonth").classList.toggle("hidden", draftMode !== "month");
-      $("#dfPaneRange").classList.toggle("hidden", draftMode !== "range");
-      $("#dfPaneDay").classList.toggle("hidden", draftMode !== "day");
+  const sheetEl = $("#dfCalSheet");
+  const applyBtn = $("#dfApplyBtn");
+
+  const renderCal = () => {
+    if (!sheetEl) return;
+    const viewYm = `${viewYear}-${String(viewMonth + 1).padStart(2, "0")}`;
+    const viewMonthCount = monthCounts.get(viewYm) || 0;
+    const isAllActive = draft.mode === "all";
+    const isViewMonthActive = draft.mode === "month" && draft.month === viewYm;
+    const rng = draft.mode === "range" ? normalizedRange() : { from: "", to: "" };
+    const isLast30Active = draft.mode === "range" && rng.from === last30From && rng.to === last30To;
+
+    let bodyGridHtml = "";
+    if (pickerView === "months") {
+      bodyGridHtml = `<div class="df-cal-months">
+        ${IT_MONTHS.map((name, idx) => {
+          const ym = `${viewYear}-${String(idx + 1).padStart(2, "0")}`;
+          const cnt = monthCounts.get(ym) || 0;
+          const isCur = idx === viewMonth;
+          const isSel = draft.mode === "month" && draft.month === ym;
+          return `<button type="button" class="df-cal-month-btn${isCur ? " is-current" : ""}${isSel ? " is-selected" : ""}${cnt > 0 ? " has-receipts" : ""}" data-df-pick-month="${idx}">
+            <span class="df-cal-month-name">${name.slice(0, 3)}</span>
+            ${cnt > 0 ? `<span class="df-cal-month-cnt tnum">${cnt}</span>` : `<span class="df-cal-month-cnt is-empty">\u2014</span>`}
+          </button>`;
+        }).join("")}
+      </div>`;
+    } else {
+      const firstDow = (new Date(viewYear, viewMonth, 1).getDay() + 6) % 7; // 0=Lun .. 6=Dom
+      const totalDays = new Date(viewYear, viewMonth + 1, 0).getDate();
+      const totalCells = Math.ceil((firstDow + totalDays) / 7) * 7;
+      const cells = [];
+
+      for (let i = 0; i < totalCells; i++) {
+        const dayOffset = i - firstDow + 1;
+        const dt = new Date(viewYear, viewMonth, dayOffset);
+        const y = dt.getFullYear();
+        const mIdx = dt.getMonth();
+        const d = dt.getDate();
+        const iso = toIso(y, mIdx, d);
+        const isOutside = mIdx !== viewMonth;
+        const cnt = dayCounts.get(iso) || 0;
+
+        const cls = ["df-cal-day"];
+        if (isOutside) cls.push("is-outside");
+        if (iso === todayIso) cls.push("is-today");
+        if (cnt > 0) cls.push("has-receipts");
+
+        if (draft.mode === "day" && draft.day === iso) {
+          cls.push("is-selected");
+        } else if (draft.mode === "range") {
+          const isStart = rng.from && iso === rng.from;
+          const isEnd = rng.to && iso === rng.to;
+          if (isStart && isEnd) cls.push("is-selected");
+          else if (isStart) cls.push("is-range-start");
+          else if (isEnd) cls.push("is-range-end");
+          else if (rng.from && rng.to && iso > rng.from && iso < rng.to) cls.push("is-in-range");
+        } else if (draft.mode === "month" && !isOutside && iso.startsWith(draft.month)) {
+          cls.push("is-month-selected");
+        }
+
+        const ariaCnt = cnt > 0 ? `, ${cnt} ${cnt === 1 ? "spesa" : "spese"}` : "";
+        cells.push(`<button type="button" class="${cls.join(" ")}" data-df-iso="${iso}" aria-label="${fmtIsoDate(iso)}${ariaCnt}">
+          <span class="df-cal-num tnum">${d}</span>
+          <span class="df-cal-dot${cnt > 1 ? " is-multi" : ""}" aria-hidden="true"></span>
+        </button>`);
+      }
+
+      bodyGridHtml = `
+        <div class="df-cal-weekdays">
+          ${IT_WEEKDAYS.map((w) => `<span>${w}</span>`).join("")}
+        </div>
+        <div class="df-cal-grid">${cells.join("")}</div>
+      `;
+    }
+
+    let summaryTitle = "Tutte le date";
+    let summaryHint = "Tocca un giorno o un intervallo";
+    if (draft.mode === "month" && /^\d{4}-\d{2}$/.test(draft.month)) {
+      const [my, mm] = draft.month.split("-");
+      summaryTitle = `${IT_MONTHS[Number(mm) - 1] || mm} ${my}`;
+      summaryHint = "Intero mese selezionato";
+    } else if (draft.mode === "day" && draft.day) {
+      summaryTitle = fmtIsoDate(draft.day);
+      summaryHint = "Tocca un\u2019altra data per intervallo";
+    } else if (draft.mode === "range") {
+      if (rng.from && rng.to) {
+        summaryTitle = `${fmtShortIsoDate(rng.from)} \u2013 ${fmtShortIsoDate(rng.to)}`;
+        summaryHint = "Tocca un giorno per nuova scelta";
+      } else if (rng.from) {
+        summaryTitle = `Dal ${fmtShortIsoDate(rng.from)}`;
+        summaryHint = "Intervallo aperto";
+      } else if (rng.to) {
+        summaryTitle = `Al ${fmtShortIsoDate(rng.to)}`;
+        summaryHint = "Intervallo aperto";
+      }
+    }
+
+    sheetEl.innerHTML = `
+      <div class="df-quick-row">
+        <button type="button" class="filter-chip${isAllActive ? " active" : ""}" data-df-quick="all">Tutte <span class="chip-cnt tnum">${allCount}</span></button>
+        <button type="button" class="filter-chip${isViewMonthActive ? " active" : ""}" data-df-quick="month">Tutto il mese <span class="chip-cnt tnum">${viewMonthCount}</span></button>
+        <button type="button" class="filter-chip${isLast30Active ? " active" : ""}" data-df-quick="last30">Ultimi 30 gg <span class="chip-cnt tnum">${last30Count}</span></button>
+      </div>
+
+      <div class="df-cal-card">
+        <div class="df-cal-head">
+          <button type="button" class="df-cal-nav" id="dfCalPrev" aria-label="${pickerView === "months" ? "Anno precedente" : "Mese precedente"}">${ICONS.chevronLeft}</button>
+          <button type="button" class="df-cal-title${pickerView === "months" ? " is-open" : ""}" id="dfCalTitle" aria-expanded="${pickerView === "months" ? "true" : "false"}">
+            <span>${pickerView === "months" ? String(viewYear) : `${IT_MONTHS[viewMonth]} ${viewYear}`}</span>
+            <span class="df-cal-title-caret">${ICONS.chevronDown}</span>
+          </button>
+          <button type="button" class="df-cal-nav" id="dfCalNext" aria-label="${pickerView === "months" ? "Anno successivo" : "Mese successivo"}">${ICONS.chevronRight}</button>
+        </div>
+        ${bodyGridHtml}
+      </div>
+
+      <div class="df-cal-footer">
+        <div class="df-cal-summary">
+          <strong class="df-cal-summary-val tnum">${esc(summaryTitle)}</strong>
+          <span class="df-cal-hint">${esc(summaryHint)}</span>
+        </div>
+        <div class="df-cal-legend-stack">
+          <span class="df-cal-legend"><span class="df-cal-dot-slot" aria-hidden="true"><span class="df-cal-dot-sample"></span></span>Spesa</span>
+          <span class="df-cal-legend"><span class="df-cal-dot-slot" aria-hidden="true"><span class="df-cal-dot-sample is-multi"></span></span>Più spese</span>
+        </div>
+      </div>
+    `;
+
+    const matchCnt = countMatchingDraft();
+    if (applyBtn) {
+      applyBtn.innerHTML = `<span class="df-apply-inner"><span>Visualizza</span><span class="df-apply-badge tnum">${matchCnt}</span></span>`;
+    }
+
+    sheetEl.querySelectorAll("[data-df-quick]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const q = btn.dataset.dfQuick;
+        if (q === "all") {
+          draft.mode = "all";
+          draft.month = "";
+          draft.day = "";
+          draft.from = "";
+          draft.to = "";
+        } else if (q === "month") {
+          draft.mode = "month";
+          draft.month = viewYm;
+          draft.day = "";
+          draft.from = "";
+          draft.to = "";
+          pickerView = "days";
+        } else if (q === "last30") {
+          draft.mode = "range";
+          draft.from = last30From;
+          draft.to = last30To;
+          draft.month = "";
+          draft.day = "";
+          const tp = parseIsoParts(todayIso);
+          if (tp) { viewYear = tp.y; viewMonth = tp.mIdx; }
+          pickerView = "days";
+        }
+        renderCal();
+      });
     });
-  });
+
+    $("#dfCalPrev")?.addEventListener("click", () => {
+      if (pickerView === "months") {
+        viewYear -= 1;
+      } else {
+        viewMonth -= 1;
+        if (viewMonth < 0) { viewMonth = 11; viewYear -= 1; }
+      }
+      renderCal();
+    });
+
+    $("#dfCalNext")?.addEventListener("click", () => {
+      if (pickerView === "months") {
+        viewYear += 1;
+      } else {
+        viewMonth += 1;
+        if (viewMonth > 11) { viewMonth = 0; viewYear += 1; }
+      }
+      renderCal();
+    });
+
+    $("#dfCalTitle")?.addEventListener("click", () => {
+      pickerView = pickerView === "days" ? "months" : "days";
+      renderCal();
+    });
+
+    sheetEl.querySelectorAll("[data-df-pick-month]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        viewMonth = Number(btn.dataset.dfPickMonth);
+        pickerView = "days";
+        renderCal();
+      });
+    });
+
+    sheetEl.querySelectorAll("[data-df-iso]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const iso = btn.dataset.dfIso;
+        const p = parseIsoParts(iso);
+        if (p && (p.y !== viewYear || p.mIdx !== viewMonth)) {
+          viewYear = p.y;
+          viewMonth = p.mIdx;
+        }
+        if (draft.mode === "day" && draft.day) {
+          if (iso === draft.day) {
+            draft.mode = "all";
+            draft.day = "";
+          } else {
+            const [lo, hi] = iso < draft.day ? [iso, draft.day] : [draft.day, iso];
+            draft.mode = "range";
+            draft.from = lo;
+            draft.to = hi;
+            draft.day = "";
+            draft.month = "";
+          }
+        } else {
+          draft.mode = "day";
+          draft.day = iso;
+          draft.month = "";
+          draft.from = "";
+          draft.to = "";
+        }
+        renderCal();
+      });
+    });
+  };
+
+  renderCal();
 }
 
 // ============================================================
@@ -1430,9 +1694,9 @@ export async function renderReceiptDetail(receiptId) {
   let adjOpen = Boolean(state.detailReceiptState?.adjOpen);
   const savingsMinor = Math.max(0, tot.totalSavingsMinor);
   const savingsPct = tot.listTotalMinor > 0 && savingsMinor > 0
-    ? Math.round((savingsMinor / tot.listTotalMinor) * 1000) / 10
+    ? Math.round((savingsMinor / tot.listTotalMinor) * 100)
     : 0;
-  const savingsPctStr = savingsPct.toLocaleString("it-IT", { maximumFractionDigits: 1 });
+  const savingsPctStr = savingsPct.toLocaleString("it-IT", { maximumFractionDigits: 0 });
 
   $("#appMain").innerHTML = `
     <div class="subpage-layout">
