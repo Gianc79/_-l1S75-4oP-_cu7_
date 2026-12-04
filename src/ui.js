@@ -1207,6 +1207,59 @@ export function scrollDropdownToSelected(menu) {
   }, 60);
 }
 
+function bindDropdownOptionSelection(menu, optionSelector, onPick) {
+  let down = null;
+  let lastPickTs = 0;
+
+  const commit = (opt) => {
+    if (!opt || opt.disabled) return;
+    lastPickTs = Date.now();
+    onPick(opt);
+  };
+
+  menu.addEventListener("mousedown", (e) => {
+    const opt = e.target.closest(optionSelector);
+    if (!opt || opt.disabled) return;
+    e.preventDefault();
+  });
+
+  menu.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "mouse") return;
+    const opt = e.target.closest(optionSelector);
+    if (!opt || opt.disabled) return;
+    down = { id: e.pointerId, x: e.clientX, y: e.clientY, opt };
+  }, { passive: true });
+
+  menu.addEventListener("pointermove", (e) => {
+    if (!down || e.pointerId !== down.id) return;
+    if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 12) down = null;
+  }, { passive: true });
+
+  menu.addEventListener("pointercancel", (e) => {
+    if (down && e.pointerId === down.id) down = null;
+  }, { passive: true });
+
+  menu.addEventListener("pointerup", (e) => {
+    if (e.pointerType === "mouse") return;
+    if (!down || e.pointerId !== down.id) return;
+    const { x, y, opt } = down;
+    down = null;
+    if (Math.hypot(e.clientX - x, e.clientY - y) > 12) return;
+    if (e.cancelable) e.preventDefault();
+    e.stopPropagation();
+    installGhostClickShield(e.clientX, e.clientY, 380);
+    commit(opt);
+  });
+
+  menu.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const opt = e.target.closest(optionSelector);
+    if (!opt || opt.disabled) return;
+    if (Date.now() - lastPickTs < 400) return;
+    commit(opt);
+  });
+}
+
 export function singleFilterHtml({ id, allLabel, options, selectedValue, allDisabled = false, keepOpen = false, searchQuery = "", searchMaxLength = null, searchUppercase = false }) {
   const selectedId = selectedValue || "all";
   const allOptions = [{ id: "all", label: allLabel, html: "", disabled: false }].concat(options || []);
@@ -1292,6 +1345,9 @@ export function wireSingleFilter(id, { onSelect, searchMaxLength = null, searchU
     document.querySelectorAll(".custom-dropdown-menu, .store-filter-menu").forEach((m) => { if (m !== menu) m.hidden = true; });
     document.querySelectorAll(".custom-dropdown-trigger, .store-filter-trigger").forEach((t) => { if (t !== trigger) t.setAttribute("aria-expanded", "false"); });
     if (willOpen) {
+      if (document.activeElement instanceof HTMLElement && document.activeElement.matches("input, textarea") && !menu.contains(document.activeElement)) {
+        document.activeElement.blur();
+      }
       if (ds && (ds.value || searchDirty)) { ds.value = ""; applySearch(); }
       const r = trigger.getBoundingClientRect();
       const below = window.innerHeight - r.bottom - 16;
@@ -1301,15 +1357,13 @@ export function wireSingleFilter(id, { onSelect, searchMaxLength = null, searchU
     trigger.setAttribute("aria-expanded", String(willOpen));
     if (willOpen) scrollDropdownToSelected(menu);
   });
-  menu.addEventListener("click", (e) => e.stopPropagation());
-  menu.querySelectorAll(`[data-filter-opt="${id}"]`).forEach((btn) => {
-    btn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      if (btn.disabled) return;
-      menu.hidden = true;
-      trigger.setAttribute("aria-expanded", "false");
-      onSelect(btn.dataset.value);
-    });
+  bindDropdownOptionSelection(menu, `[data-filter-opt="${id}"]`, (btn) => {
+    if (document.activeElement && menu.contains(document.activeElement) && document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    menu.hidden = true;
+    trigger.setAttribute("aria-expanded", "false");
+    onSelect(btn.dataset.value);
   });
 }
 
@@ -1386,6 +1440,9 @@ export function wireCustomDropdown(id, searchOpts = {}) {
     document.querySelectorAll(".custom-dropdown-menu, .store-filter-menu").forEach((m) => { if (m !== menu) { m.hidden = true; m.classList.remove("drop-up"); } });
     document.querySelectorAll(".custom-dropdown-trigger, .store-filter-trigger").forEach((t) => { if (t !== trigger) t.setAttribute("aria-expanded", "false"); });
     if (willOpen) {
+      if (document.activeElement instanceof HTMLElement && document.activeElement.matches("input, textarea") && !menu.contains(document.activeElement)) {
+        document.activeElement.blur();
+      }
       if (resetSearch) resetSearch();
       const r = trigger.getBoundingClientRect();
       const below = window.innerHeight - r.bottom - 16;
@@ -1401,10 +1458,10 @@ export function wireCustomDropdown(id, searchOpts = {}) {
       scrollDropdownToSelected(menu);
     }
   });
-  menu.addEventListener("click", (e) => e.stopPropagation());
-  menu.querySelectorAll("[data-dropdown-id]").forEach((option) => option.addEventListener("click", (e) => {
-    e.stopPropagation();
-    if (option.disabled) return;
+  bindDropdownOptionSelection(menu, `[data-dropdown-id="${id}"]`, (option) => {
+    if (document.activeElement && menu.contains(document.activeElement) && document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
     field.value = option.dataset.value;
     const label = $(`#${id}Label`);
     if (label) {
@@ -1421,7 +1478,7 @@ export function wireCustomDropdown(id, searchOpts = {}) {
     menu.hidden = true;
     trigger.setAttribute("aria-expanded", "false");
     field.dispatchEvent(new Event("change", { bubbles: true }));
-  }));
+  });
 }
 
 let globalInputUndoBound = false;
@@ -1564,17 +1621,22 @@ export function initMobileKeyboardHandling() {
   const mainEl = $("#appMain");
   if (!mainEl) return;
 
-  const SCROLL_RESTORE_DURATION_MS = 420;
+  const PROVISIONAL_KB_PADDING = 320;
+  const KB_FIELD_MARGIN = 24;
+  const KB_SCROLL_DURATION = 400;
+
   let currentKbHeight = 0;
   let nativeKeyboardActive = false;
-  let focusScrollTimer = 0;
+  let paddedContainer = null;
+  let focusRafId = 0;
+  let showRafId = 0;
   let hidePaddingTimer = 0;
   let blurCheckTimer = 0;
-  let scrollRestoreAnimId = 0;
-  let cleanupInterruptListeners = null;
+  let scrollAnimId = 0;
+  let scrollAnimCleanup = null;
+  let scrollAnimContainer = null;
+  let scrollAnimDestTop = -1;
   const savedScrollTopRef = { current: null };
-
-  const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3);
 
   const isKeyboardInput = (el) => {
     if (!(el instanceof HTMLElement)) return false;
@@ -1585,19 +1647,90 @@ export function initMobileKeyboardHandling() {
     return !["checkbox", "radio", "button", "submit", "reset", "file", "hidden", "range", "color"].includes(type);
   };
 
-  const stopScrollRestoreAnim = () => {
-    if (scrollRestoreAnimId) {
-      cancelAnimationFrame(scrollRestoreAnimId);
-      scrollRestoreAnimId = 0;
+  const getScrollContainerFor = (el) => {
+    const modalScroll = el?.closest?.(".modal-scroll-body");
+    if (modalScroll) return modalScroll;
+    return mainEl;
+  };
+
+  const isTouchEnvironment = () => (
+    Capacitor.isNativePlatform()
+    || Boolean(window.matchMedia?.("(pointer: coarse)")?.matches)
+    || navigator.maxTouchPoints > 0
+  );
+
+  const stopScrollAnim = () => {
+    if (scrollAnimId) {
+      cancelAnimationFrame(scrollAnimId);
+      scrollAnimId = 0;
     }
-    if (cleanupInterruptListeners) {
-      cleanupInterruptListeners();
-      cleanupInterruptListeners = null;
+    if (scrollAnimCleanup) {
+      scrollAnimCleanup();
+      scrollAnimCleanup = null;
+    }
+    scrollAnimContainer = null;
+    scrollAnimDestTop = -1;
+  };
+
+  const animateContainerScrollTop = (container, targetTop, duration = KB_SCROLL_DURATION) => {
+    if (!container || !container.isConnected) return;
+    const maxTop = Math.max(0, container.scrollHeight - container.clientHeight);
+    const destTop = Math.max(0, Math.min(maxTop, Math.round(targetTop)));
+    if (scrollAnimId && scrollAnimContainer === container && Math.abs(scrollAnimDestTop - destTop) <= 2) {
+      return;
+    }
+    stopScrollAnim();
+    const startTop = container.scrollTop;
+    const delta = destTop - startTop;
+    if (Math.abs(delta) < 1) {
+      container.scrollTop = destTop;
+      return;
+    }
+    const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    if (reducedMotion || duration <= 0) {
+      container.scrollTop = destTop;
+      return;
+    }
+    scrollAnimContainer = container;
+    scrollAnimDestTop = destTop;
+    const startTime = performance.now();
+    const onUserInteract = () => stopScrollAnim();
+    container.addEventListener("wheel", onUserInteract, { passive: true, once: true });
+    container.addEventListener("touchstart", onUserInteract, { passive: true, once: true });
+    scrollAnimCleanup = () => {
+      container.removeEventListener("wheel", onUserInteract);
+      container.removeEventListener("touchstart", onUserInteract);
+    };
+    const step = (nowTs) => {
+      const progress = Math.min(1, (nowTs - startTime) / duration);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      container.scrollTop = Math.round(startTop + delta * eased);
+      if (progress < 1) {
+        scrollAnimId = requestAnimationFrame(step);
+      } else {
+        container.scrollTop = destTop;
+        stopScrollAnim();
+      }
+    };
+    scrollAnimId = requestAnimationFrame(step);
+  };
+
+  const applyContainerPadding = (container, px) => {
+    const nextPx = Math.max(0, Math.round(Number(px) || 0));
+    if (paddedContainer && paddedContainer !== container) {
+      paddedContainer.style.paddingBottom = "";
+      paddedContainer = null;
+    }
+    if (nextPx > 0 && container) {
+      paddedContainer = container;
+      container.style.paddingBottom = `${nextPx}px`;
+    } else if (paddedContainer) {
+      paddedContainer.style.paddingBottom = "";
+      paddedContainer = null;
     }
   };
 
   const cancelPendingKeyboardHide = () => {
-    stopScrollRestoreAnim();
     if (hidePaddingTimer) {
       clearTimeout(hidePaddingTimer);
       hidePaddingTimer = 0;
@@ -1608,136 +1741,70 @@ export function initMobileKeyboardHandling() {
     }
   };
 
-  const applyKeyboardHeight = (rawHeight) => {
-    const nextHeight = Math.max(0, Math.round(Number(rawHeight) || 0));
-    if (nextHeight === currentKbHeight) return;
-    currentKbHeight = nextHeight;
-    if (nextHeight > 0) {
-      mainEl.style.paddingBottom = `calc(var(--main-pb-base) + ${nextHeight}px)`;
-    } else {
-      mainEl.style.paddingBottom = "";
+  const scrollActiveFieldAboveKeyboard = (kbHeight) => {
+    const target = document.activeElement;
+    if (!isKeyboardInput(target) || !target.isConnected) return;
+    const container = getScrollContainerFor(target);
+    if (!container) return;
+    const rect = target.getBoundingClientRect();
+    const threshold = window.innerHeight - kbHeight - KB_FIELD_MARGIN;
+    const overflow = rect.bottom - threshold;
+    if (overflow > 0) {
+      animateContainerScrollTop(container, container.scrollTop + overflow, KB_SCROLL_DURATION);
     }
   };
 
-  const animateScrollTop = (targetTop, expectedPage, duration, onComplete) => {
-    stopScrollRestoreAnim();
-
-    const startTop = mainEl.scrollTop;
-    const delta = targetTop - startTop;
-    const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
-
-    if (reducedMotion) {
-      mainEl.scrollTop = targetTop;
-      onComplete();
-      return;
+  const handleKeyboardShow = (rawHeight) => {
+    const kbHeight = Math.max(0, Math.round(Number(rawHeight) || 0));
+    if (kbHeight <= 0) return;
+    cancelPendingKeyboardHide();
+    if (focusRafId) {
+      cancelAnimationFrame(focusRafId);
+      focusRafId = 0;
     }
-
-    const onUserInterrupt = (e) => {
-      stopScrollRestoreAnim();
-      const targetEl = e?.target instanceof Element ? e.target : null;
-      const touchedInput = isKeyboardInput(targetEl) || isKeyboardInput(targetEl?.closest?.("input, textarea"));
-      if (touchedInput) {
-        hidePaddingTimer = setTimeout(() => {
-          hidePaddingTimer = 0;
-          if (isKeyboardInput(document.activeElement)) return;
-          savedScrollTopRef.current = null;
-          applyKeyboardHeight(0);
-        }, 220);
-      } else {
-        savedScrollTopRef.current = null;
-        if (!isKeyboardInput(document.activeElement)) {
-          applyKeyboardHeight(0);
-        }
-      }
-    };
-
-    let bindTouchRafId = 0;
-    const bindInterruptListeners = () => {
-      window.addEventListener("wheel", onUserInterrupt, { passive: true, capture: true });
-      bindTouchRafId = requestAnimationFrame(() => {
-        bindTouchRafId = 0;
-        if (!scrollRestoreAnimId) return;
-        window.addEventListener("touchstart", onUserInterrupt, { passive: true, capture: true });
-        window.addEventListener("touchmove", onUserInterrupt, { passive: true, capture: true });
-        window.addEventListener("pointerdown", onUserInterrupt, { passive: true, capture: true });
-      });
-    };
-
-    cleanupInterruptListeners = () => {
-      if (bindTouchRafId) {
-        cancelAnimationFrame(bindTouchRafId);
-        bindTouchRafId = 0;
-      }
-      window.removeEventListener("wheel", onUserInterrupt, { capture: true });
-      window.removeEventListener("touchstart", onUserInterrupt, { capture: true });
-      window.removeEventListener("touchmove", onUserInterrupt, { capture: true });
-      window.removeEventListener("pointerdown", onUserInterrupt, { capture: true });
-    };
-
-    const startTime = performance.now();
-    const shouldMove = Math.abs(delta) >= 0.5;
-
-    const step = (nowTs) => {
-      if (state.page !== expectedPage) {
-        stopScrollRestoreAnim();
-        savedScrollTopRef.current = null;
-        if (!isKeyboardInput(document.activeElement)) {
-          applyKeyboardHeight(0);
-        }
-        return;
-      }
-
-      const elapsed = Math.max(0, nowTs - startTime);
-      const progress = Math.min(1, elapsed / duration);
-      const eased = easeOutCubic(progress);
-
-      if (shouldMove) {
-        mainEl.scrollTop = progress < 1 ? startTop + delta * eased : targetTop;
-      }
-
-      if (progress < 1) {
-        scrollRestoreAnimId = requestAnimationFrame(step);
-      } else {
-        scrollRestoreAnimId = 0;
-        stopScrollRestoreAnim();
-        onComplete();
-      }
-    };
-
-    scrollRestoreAnimId = requestAnimationFrame(step);
-    bindInterruptListeners();
+    currentKbHeight = kbHeight;
+    const target = document.activeElement;
+    const container = isKeyboardInput(target) ? getScrollContainerFor(target) : (paddedContainer || mainEl);
+    applyContainerPadding(container, kbHeight + KB_FIELD_MARGIN);
+    if (showRafId) cancelAnimationFrame(showRafId);
+    showRafId = requestAnimationFrame(() => {
+      showRafId = 0;
+      scrollActiveFieldAboveKeyboard(kbHeight);
+    });
   };
 
   const scheduleKeyboardHide = () => {
-    if (scrollRestoreAnimId || hidePaddingTimer) return;
-    if (currentKbHeight === 0 && savedScrollTopRef.current === null) return;
+    if (hidePaddingTimer) return;
+    if (currentKbHeight === 0 && !paddedContainer && savedScrollTopRef.current === null) return;
 
-    const finishKeyboardHide = () => {
-      if (isKeyboardInput(document.activeElement)) return;
-      savedScrollTopRef.current = null;
-      applyKeyboardHeight(0);
-    };
+    if (focusRafId) { cancelAnimationFrame(focusRafId); focusRafId = 0; }
+    if (showRafId) { cancelAnimationFrame(showRafId); showRafId = 0; }
 
     const saved = savedScrollTopRef.current;
-    if (saved && saved.page === state.page) {
-      animateScrollTop(saved.top, saved.page, SCROLL_RESTORE_DURATION_MS, finishKeyboardHide);
-      return;
+    const hasOpenDropdown = Boolean(document.querySelector(".custom-dropdown-menu:not([hidden]), .store-filter-menu:not([hidden])"));
+    if (!hasOpenDropdown && saved && saved.page === state.page && saved.container?.isConnected) {
+      animateContainerScrollTop(saved.container, saved.top, 300);
     }
 
     hidePaddingTimer = setTimeout(() => {
       hidePaddingTimer = 0;
-      finishKeyboardHide();
-    }, SCROLL_RESTORE_DURATION_MS);
+      if (isKeyboardInput(document.activeElement)) return;
+      savedScrollTopRef.current = null;
+      currentKbHeight = 0;
+      applyContainerPadding(null, 0);
+    }, 320);
   };
 
-  // Listener nativo @capacitor/keyboard (keyboardWillShow / keyboardWillHide / keyboardDidHide)
+  // Listener nativo @capacitor/keyboard (keyboardWillShow / keyboardDidShow / keyboardWillHide / keyboardDidHide)
   if (Capacitor.isNativePlatform() && Capacitor.isPluginAvailable("Keyboard")) {
     try {
       nativeKeyboardActive = true;
       Keyboard.addListener("keyboardWillShow", (info) => {
-        cancelPendingKeyboardHide();
-        applyKeyboardHeight(info?.keyboardHeight || 0);
+        handleKeyboardShow(info?.keyboardHeight || 0);
       }).catch(() => { nativeKeyboardActive = false; });
+      Keyboard.addListener("keyboardDidShow", (info) => {
+        handleKeyboardShow(info?.keyboardHeight || 0);
+      }).catch(() => {});
       Keyboard.addListener("keyboardWillHide", () => {
         scheduleKeyboardHide();
       }).catch(() => { nativeKeyboardActive = false; });
@@ -1767,9 +1834,8 @@ export function initMobileKeyboardHandling() {
       );
       const diff = Math.round(refHeight - vv.height - (vv.offsetTop || 0));
       if (diff >= 100) {
-        cancelPendingKeyboardHide();
-        applyKeyboardHeight(diff);
-      } else if (currentKbHeight > 0 || savedScrollTopRef.current !== null) {
+        handleKeyboardShow(diff);
+      } else if (currentKbHeight > 0 || paddedContainer || savedScrollTopRef.current !== null) {
         scheduleKeyboardHide();
       }
       if (window.scrollY !== 0 || document.documentElement.scrollTop !== 0) {
@@ -1786,34 +1852,42 @@ export function initMobileKeyboardHandling() {
     }, { passive: true });
   }
 
-  // Salva scrollTop iniziale e avvia auto-scroll dolce al centro dopo 150ms sul campo <input> o <textarea> attivo
+  // Al focus di <input> o <textarea>: padding provvisorio 320px immediato se altezza tastiera ignota, poi scroll dolce
   document.addEventListener("focusin", (e) => {
     const target = e.target;
     if (!isKeyboardInput(target)) return;
     cancelPendingKeyboardHide();
-    clearTimeout(focusScrollTimer);
-    if (savedScrollTopRef.current === null && mainEl.contains(target)) {
-      savedScrollTopRef.current = { top: mainEl.scrollTop, page: state.page };
+    if (focusRafId) { cancelAnimationFrame(focusRafId); focusRafId = 0; }
+    const container = getScrollContainerFor(target);
+    if (savedScrollTopRef.current === null && container) {
+      savedScrollTopRef.current = { container, top: container.scrollTop, page: state.page };
     }
-    focusScrollTimer = setTimeout(() => {
-      if (!target.isConnected || document.activeElement !== target) return;
-      try {
-        target.scrollIntoView({ behavior: "smooth", block: "center" });
-      } catch (_) {
-        try { target.scrollIntoView(true); } catch (__) {}
+    if (currentKbHeight <= 0) {
+      applyContainerPadding(container, PROVISIONAL_KB_PADDING);
+      if (isTouchEnvironment()) {
+        focusRafId = requestAnimationFrame(() => {
+          focusRafId = 0;
+          scrollActiveFieldAboveKeyboard(currentKbHeight > 0 ? currentKbHeight : PROVISIONAL_KB_PADDING);
+        });
       }
-    }, 150);
+    } else {
+      applyContainerPadding(container, currentKbHeight + KB_FIELD_MARGIN);
+      focusRafId = requestAnimationFrame(() => {
+        focusRafId = 0;
+        scrollActiveFieldAboveKeyboard(currentKbHeight);
+      });
+    }
   });
 
   // Al blur, se nessun altro input riceve il focus, avvia il ritorno dolce prima di azzerare paddingBottom
   document.addEventListener("focusout", (e) => {
     if (!isKeyboardInput(e.target)) return;
-    clearTimeout(focusScrollTimer);
+    if (focusRafId) { cancelAnimationFrame(focusRafId); focusRafId = 0; }
     clearTimeout(blurCheckTimer);
     blurCheckTimer = setTimeout(() => {
       blurCheckTimer = 0;
       if (isKeyboardInput(document.activeElement)) return;
       scheduleKeyboardHide();
-    }, 40);
+    }, 120);
   });
 }

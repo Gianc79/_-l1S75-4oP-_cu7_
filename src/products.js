@@ -1064,6 +1064,7 @@ export async function renderProductForm() {
       openInlineCategoryCreator(pendingCatList, (newCat) => {
         pendingCatList.push(newCat);
         const menu = $("#prodCategoryMenu");
+        const emptyMsg = menu.querySelector(".filter-empty-msg");
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "custom-dropdown-option";
@@ -1072,15 +1073,7 @@ export async function renderProductForm() {
         btn.dataset.value = newCat.id;
         btn.dataset.label = newCat.name;
         btn.textContent = newCat.name;
-        btn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          setDropdownValue("prodCategory", newCat.id);
-          lastValidCat = newCat.id;
-          menu.hidden = true;
-          $("#prodCategoryTrigger").setAttribute("aria-expanded", "false");
-          syncPreview();
-        });
-        menu.appendChild(btn);
+        menu.insertBefore(btn, emptyMsg || null);
         setDropdownValue("prodCategory", newCat.id);
         lastValidCat = newCat.id;
         syncPreview();
@@ -1130,10 +1123,10 @@ export async function renderProductForm() {
     });
   });
 
-  // Tap fuori dalle caselle di testo -> conferma/blur immediato su mobile
+  // Tap fuori dalle caselle di testo -> conferma/blur immediato su mobile (senza interferire con bottoni o menu a tendina)
   $("#productForm")?.addEventListener("pointerdown", (e) => {
     const active = document.activeElement;
-    if (active && active.matches("input, textarea") && !e.target.closest("input, textarea, .input-undo-x, .input-clear-btn, .search-clear")) {
+    if (active && active.matches("input, textarea") && !e.target.closest("input, textarea, .input-undo-x, .input-clear-btn, .search-clear, button, .custom-dropdown, .store-filter-wrap")) {
       active.blur();
     }
   });
