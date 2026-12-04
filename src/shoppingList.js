@@ -951,7 +951,7 @@ async function openUnifiedItemSheet({ mode, product, sourceProductId = null, cat
   const pendingNoteText = isAdd
     ? 'Modifiche pronte: premi Metti nel carrello o Aggiungi alla lista per confermare, o &quot;x&quot; per annullare.'
     : (!item.checked
-      ? 'Modifiche pronte: premi Salva modifiche o Metti nel carrello per confermare, o &quot;x&quot; per annullare.'
+      ? 'Modifiche pronte: premi Metti nel carrello o Salva modifiche per confermare, o &quot;x&quot; per annullare.'
       : 'Modifiche pronte: premi Salva modifiche per confermare, o &quot;x&quot; per annullare.');
 
   const body = `
@@ -1099,8 +1099,8 @@ async function openUnifiedItemSheet({ mode, product, sourceProductId = null, cat
     ]
     : (!item.checked
       ? [
-        { id: "aisleSaveBtn", label: "Salva modifiche", labelHtml: "Salva<br>modifiche", class: "btn-primary", disabled: !hasPendingChanges, action: () => saveAction(false) },
-        { label: "Metti nel carrello", labelHtml: "Metti nel<br>carrello", class: "btn-create-new", action: () => saveAction(true) }
+        { label: "Metti nel carrello", labelHtml: `${ICONS.cart}<span class="btn-label-stack">Metti nel<br>carrello</span>`, class: "btn-create-new", action: () => saveAction(true) },
+        { id: "aisleSaveBtn", label: "Salva modifiche", labelHtml: "Salva<br>modifiche", class: "btn-primary", disabled: !hasPendingChanges, action: () => saveAction(false) }
       ]
       : [
         { label: "Annulla", class: "btn-plain", action: () => closeModal(false) },
