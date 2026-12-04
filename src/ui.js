@@ -1,4 +1,6 @@
-// Componenti interfaccia comuni: header, navigazione, sheet/modali, toast, filtri, dropdown, swipe e undo input
+// Componenti interfaccia comuni: header, navigazione, sheet/modali, toast, filtri, dropdown, swipe, tastiera mobile e undo input
+import { Capacitor } from "@capacitor/core";
+import { Keyboard } from "@capacitor/keyboard";
 import { state } from "./state.js";
 import { APP_VERSION, ICONS, SVG_CHK, SVG_TIP_BULB, SVG_X, SWIPE_TRASH_SVG } from "./data.js";
 import { $, applyDropdownSearch, esc, filterBySearch, fitStoreChipLabels, searchNorm, searchRank } from "./calculations.js";
@@ -492,20 +494,32 @@ export function bindFastTap(el, handler) {
 let lockedScrollY = 0;
 let isBgScrollLocked = false;
 
+export function getAppScrollTop() {
+  const mainEl = $("#appMain");
+  return mainEl ? mainEl.scrollTop : (window.scrollY || document.documentElement.scrollTop || 0);
+}
+
+export function setAppScrollTop(top = 0, behavior = "auto") {
+  const y = Math.max(0, Number(top) || 0);
+  const mainEl = $("#appMain");
+  if (mainEl) {
+    if (typeof mainEl.scrollTo === "function") mainEl.scrollTo({ top: y, behavior });
+    else mainEl.scrollTop = y;
+  } else {
+    window.scrollTo({ top: y, behavior });
+  }
+}
+
 function lockBackgroundScroll() {
   if (isBgScrollLocked) return;
-  lockedScrollY = window.scrollY || document.documentElement.scrollTop || 0;
+  lockedScrollY = getAppScrollTop();
   isBgScrollLocked = true;
   document.documentElement.classList.add("modal-open");
   document.body.classList.add("modal-open");
-  document.body.style.top = `-${lockedScrollY}px`;
 }
 
 export function syncLockedScrollY(y) {
   lockedScrollY = Math.max(0, Number(y) || 0);
-  if (isBgScrollLocked) {
-    document.body.style.top = `-${lockedScrollY}px`;
-  }
 }
 
 function unlockBackgroundScroll(skipScrollRestore = false) {
@@ -515,8 +529,7 @@ function unlockBackgroundScroll(skipScrollRestore = false) {
   const y = lockedScrollY;
   document.documentElement.classList.remove("modal-open");
   document.body.classList.remove("modal-open");
-  document.body.style.top = "";
-  window.scrollTo({ top: skipScrollRestore ? 0 : y, behavior: "auto" });
+  setAppScrollTop(skipScrollRestore ? 0 : y, "auto");
 }
 
 function bindBackdropScrollGuard(backdropEl) {
@@ -970,7 +983,7 @@ export function setDropdownValue(id, val) {
 
 export function setPage(p, opts = {}) {
   if (state.page === "list" && p !== "list") {
-    state.listScrollY = isBgScrollLocked ? lockedScrollY : window.scrollY;
+    state.listScrollY = isBgScrollLocked ? lockedScrollY : getAppScrollTop();
   }
   const returningToList = p === "list" && state.page !== "list";
   const remember = opts.remember !== false;
@@ -1095,7 +1108,7 @@ export function updateScrollTopButton(ev) {
     eligible = scrollTarget.scrollTop > 260;
   } else {
     btn.style.zIndex = "24";
-    eligible = window.scrollY > 280;
+    eligible = getAppScrollTop() > 280;
   }
   clearTimeout(state.topBtnTimer);
   if (!eligible) {
@@ -1480,4 +1493,114 @@ export function initGlobalInputUndo() {
   document.addEventListener("focusout", (e) => { if (activeInput && e.target === activeInput) hideUndoBtn(); });
   document.addEventListener("scroll", schedulePosition, { capture: true, passive: true });
   window.addEventListener("resize", schedulePosition, { passive: true });
+}
+
+let mobileKeyboardInitDone = false;
+
+export function initMobileKeyboardHandling() {
+  if (mobileKeyboardInitDone || typeof window === "undefined") return;
+  mobileKeyboardInitDone = true;
+
+  const mainEl = $("#appMain");
+  if (!mainEl) return;
+
+  let currentKbHeight = 0;
+  let nativeKeyboardActive = false;
+  let focusScrollTimer = 0;
+
+  const applyKeyboardHeight = (rawHeight) => {
+    const nextHeight = Math.max(0, Math.round(Number(rawHeight) || 0));
+    if (nextHeight === currentKbHeight) return;
+    currentKbHeight = nextHeight;
+    if (nextHeight > 0) {
+      mainEl.style.paddingBottom = `calc(var(--main-pb-base) + ${nextHeight}px)`;
+    } else {
+      mainEl.style.paddingBottom = "";
+    }
+  };
+
+  // Listener nativo @capacitor/keyboard (keyboardWillShow / keyboardWillHide)
+  if (Capacitor.isNativePlatform() && Capacitor.isPluginAvailable("Keyboard")) {
+    try {
+      nativeKeyboardActive = true;
+      Keyboard.addListener("keyboardWillShow", (info) => {
+        applyKeyboardHeight(info?.keyboardHeight || 0);
+      }).catch(() => { nativeKeyboardActive = false; });
+      Keyboard.addListener("keyboardWillHide", () => {
+        applyKeyboardHeight(0);
+      }).catch(() => { nativeKeyboardActive = false; });
+    } catch (_) {
+      nativeKeyboardActive = false;
+    }
+  }
+
+  // Fallback su visualViewport per browser mobile e PWA
+  const vv = window.visualViewport;
+  if (vv) {
+    let baseHeight = Math.max(window.innerHeight || 0, vv.height || 0);
+    const syncFromVisualViewport = () => {
+      if (nativeKeyboardActive) return;
+      const hasFocusedField = Boolean(document.activeElement?.matches?.("input, textarea"));
+      if (!hasFocusedField && vv.height >= window.innerHeight - 20) {
+        baseHeight = Math.max(window.innerHeight || 0, vv.height || 0);
+      }
+      const shellEl = $("#appShell");
+      const refHeight = Math.max(
+        shellEl ? shellEl.getBoundingClientRect().height : 0,
+        window.innerHeight || 0,
+        baseHeight
+      );
+      const diff = Math.round(refHeight - vv.height - (vv.offsetTop || 0));
+      applyKeyboardHeight(diff >= 100 ? diff : 0);
+      if (window.scrollY !== 0 || document.documentElement.scrollTop !== 0) {
+        window.scrollTo(0, 0);
+      }
+    };
+    vv.addEventListener("resize", syncFromVisualViewport, { passive: true });
+    vv.addEventListener("scroll", syncFromVisualViewport, { passive: true });
+    window.addEventListener("orientationchange", () => {
+      setTimeout(() => {
+        baseHeight = Math.max(window.innerHeight || 0, vv.height || 0);
+        syncFromVisualViewport();
+      }, 250);
+    }, { passive: true });
+  }
+
+  // Auto-scroll dolce al centro dopo 150ms sul campo <input> o <textarea> attivo
+  const isKeyboardInput = (el) => {
+    if (!(el instanceof HTMLElement)) return false;
+    if (el.tagName === "TEXTAREA") return !el.disabled && !el.readOnly;
+    if (el.tagName !== "INPUT") return false;
+    if (el.disabled || el.readOnly) return false;
+    const type = (el.getAttribute("type") || "text").toLowerCase();
+    return !["checkbox", "radio", "button", "submit", "reset", "file", "hidden", "range", "color"].includes(type);
+  };
+
+  document.addEventListener("focusin", (e) => {
+    const target = e.target;
+    if (!isKeyboardInput(target)) return;
+    clearTimeout(focusScrollTimer);
+    focusScrollTimer = setTimeout(() => {
+      if (!target.isConnected || document.activeElement !== target) return;
+      try {
+        target.scrollIntoView({ behavior: "smooth", block: "center" });
+      } catch (_) {
+        try { target.scrollIntoView(true); } catch (__) {}
+      }
+    }, 150);
+  });
+
+  document.addEventListener("focusout", () => {
+    clearTimeout(focusScrollTimer);
+    if (!nativeKeyboardActive && vv) {
+      setTimeout(() => {
+        if (!document.activeElement?.matches?.("input, textarea")) {
+          const shellEl = $("#appShell");
+          const refHeight = Math.max(shellEl ? shellEl.getBoundingClientRect().height : 0, window.innerHeight || 0);
+          const diff = Math.round(refHeight - vv.height - (vv.offsetTop || 0));
+          if (diff < 100) applyKeyboardHeight(0);
+        }
+      }, 180);
+    }
+  });
 }

@@ -5,7 +5,7 @@ import { state } from "./state.js";
 import { APP_VERSION, CART_CELEBRATION_DATA_URI, DB_VERSION } from "./data.js";
 import { $, esc, fitSingleLineTitles } from "./calculations.js";
 import { activeList, getOne, openDB, putOne } from "./storage.js";
-import { bindToastSwipe, confirmDialog, goBack, handleAppBack, initGlobalInputUndo, isInstalledPwa, setPage, updateScrollTopButton, updateStickyHeaderOffset } from "./ui.js";
+import { bindToastSwipe, confirmDialog, goBack, handleAppBack, initGlobalInputUndo, initMobileKeyboardHandling, isInstalledPwa, setPage, updateScrollTopButton, updateStickyHeaderOffset } from "./ui.js";
 import { openAddItem } from "./shoppingList.js";
 import { importBackup, openUtilityMenu } from "./history.js";
 import { mountStaticOfficeIcons } from "./components/OfficeIcons.tsx";
@@ -166,6 +166,7 @@ export async function init() {
 
   bindToastSwipe();
   initGlobalInputUndo();
+  initMobileKeyboardHandling();
 
   // Auto-scroll dropdown alla voce selezionata
   function scrollDropdownToSelected(menu) {
@@ -222,28 +223,19 @@ export async function init() {
     const scrollToTopSmooth = () => {
       stopScrollTopAnim();
       const modalEl = $("#modalRoot .modal-backdrop:not(.modal-closing) .modal");
-      const target = modalEl ? (modalEl.querySelector(".modal-scroll-body") || modalEl) : null;
-      const isWindow = !target;
-      const getY = () => isWindow
-        ? (window.scrollY || document.documentElement.scrollTop || document.body.scrollTop || 0)
-        : target.scrollTop;
-      const setY = (y) => {
-        if (isWindow) window.scrollTo(0, y);
-        else target.scrollTop = y;
-      };
+      const target = modalEl ? (modalEl.querySelector(".modal-scroll-body") || modalEl) : $("#appMain");
+      if (!target) return;
+      const getY = () => target.scrollTop;
+      const setY = (y) => { target.scrollTop = y; };
       const startY = getY();
       if (startY <= 0) return;
 
       // Interrompe eventuale scroll inerziale alla posizione corrente senza saltare di colpo in cima
-      if (!isWindow) {
-        const prevOverflow = target.style.overflowY;
-        target.style.overflowY = "hidden";
-        target.scrollTop = startY;
-        void target.offsetHeight;
-        target.style.overflowY = prevOverflow;
-      } else {
-        window.scrollTo({ top: startY, behavior: "auto" });
-      }
+      const prevOverflow = target.style.overflowY;
+      target.style.overflowY = "hidden";
+      target.scrollTop = startY;
+      void target.offsetHeight;
+      target.style.overflowY = prevOverflow;
 
       const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
       if (reducedMotion) {
@@ -293,7 +285,7 @@ export async function init() {
     topBtn?.addEventListener("click", goTopNow);
   }
 
-  window.addEventListener("scroll", updateScrollTopButton, { passive: true });
+  $("#appMain")?.addEventListener("scroll", updateScrollTopButton, { passive: true });
   updateStickyHeaderOffset();
   let resizeFitRaf = 0;
   window.addEventListener("resize", () => {

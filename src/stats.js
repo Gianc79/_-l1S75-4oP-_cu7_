@@ -1645,11 +1645,10 @@ export async function renderStatsSection(host, opts = {}) {
     if (opts.scrollToPriceTitle) {
       requestAnimationFrame(() => {
         const target = host.querySelector("#statsProdHistoryDetail .price-history-head") || host.querySelector("#statsProdHistoryDetail");
-        if (!target) return;
-        const headerEl = document.querySelector(".app-header");
-        const headerH = headerEl ? headerEl.getBoundingClientRect().height : 64;
-        const targetTop = target.getBoundingClientRect().top + (window.scrollY || document.documentElement.scrollTop || 0);
-        window.scrollTo({ top: Math.max(0, Math.round(targetTop - headerH - 10)), behavior: "smooth" });
+        const mainEl = $("#appMain");
+        if (!target || !mainEl) return;
+        const targetTop = target.getBoundingClientRect().top - mainEl.getBoundingClientRect().top + mainEl.scrollTop;
+        mainEl.scrollTo({ top: Math.max(0, Math.round(targetTop - 10)), behavior: "smooth" });
       });
     }
   }

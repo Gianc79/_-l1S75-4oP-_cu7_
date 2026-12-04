@@ -3,7 +3,7 @@ import { state } from "./state.js";
 import { ICONS, SVG_FILTER_CLEAR, SWIPE_REPLACE_SVG } from "./data.js";
 import { $, bindNumericValidation, buildPriceLookup, computeListItemPricing, displayUnit, esc, eurosFromInput, fitSingleLineTitles, fitStoreChipLabels, fmtQtyUnit, isConfezionePackaging, money, moneyPerUnit, moneyPlain, now, parseQty, productDisplayParts, qtyValid, quantityStepValue, storeChipHtml, storeHasColors, uuid } from "./calculations.js";
 import { activeItems, activeList, allCategoriesSorted, allStoresSorted, delOne, getAll, getOne, putOne, replaceItems, settings, snapshotItems, txDone } from "./storage.js";
-import { bindSwipeDelete, closeModal, confirmDialog, customDropdown, modal, releaseModalKeyboard, resetGlobalInputUndoBaseline, selectAllOnFocus, setPage, showToast, showUndoToast, singleFilterHtml, swipeWrap, syncLockedScrollY, updateHeader, updateSingleFilterUI, wireCustomDropdown, wireSingleFilter } from "./ui.js";
+import { bindSwipeDelete, closeModal, confirmDialog, customDropdown, modal, releaseModalKeyboard, resetGlobalInputUndoBaseline, selectAllOnFocus, setAppScrollTop, setPage, showToast, showUndoToast, singleFilterHtml, swipeWrap, syncLockedScrollY, updateHeader, updateSingleFilterUI, wireCustomDropdown, wireSingleFilter } from "./ui.js";
 import { currentSavedListId, isSavedListModified, openSavedListsWindow, saveListAs, setCurrentSavedList } from "./history.js";
 import { openArchiveCurrentListModal } from "./archive.js";
 import { commitProductPayload, openProductForm } from "./products.js";
@@ -488,7 +488,7 @@ export async function renderList() {
 
   if (state.restoreListScroll) {
     state.restoreListScroll = false;
-    requestAnimationFrame(() => window.scrollTo({ top: state.listScrollY || 0, behavior: "auto" }));
+    requestAnimationFrame(() => setAppScrollTop(state.listScrollY || 0, "auto"));
   }
 }
 

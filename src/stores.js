@@ -421,7 +421,9 @@ export function bindCategoryDrag(list, onReorder) {
       if (currentY < topEdge) d = -Math.min(14, Math.max(3, (topEdge - currentY) / 3));
       else if (currentY > bottomEdge) d = Math.min(14, Math.max(3, (currentY - bottomEdge) / 3));
       if (d) {
-        window.scrollBy(0, d);
+        const sc = $("#appMain");
+        if (sc) sc.scrollTop += d;
+        else window.scrollBy(0, d);
         updatePlaceholder(currentY);
       }
       autoFrame = requestAnimationFrame(autoScroll);

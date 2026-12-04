@@ -1,7 +1,7 @@
 // Router centrale v. 1.93: gestisce le 4 viste principali (Lista, Catalogo, Archivio, Stats) e le 5 sottopagine
 import { state } from "./state.js";
 import { $ } from "./calculations.js";
-import { updateFloatingAddButton, updateNav, updateScrollTopButton } from "./ui.js";
+import { setAppScrollTop, updateFloatingAddButton, updateNav, updateScrollTopButton } from "./ui.js";
 import { renderList } from "./shoppingList.js";
 import { renderCatalog } from "./catalog.js";
 import { renderArchive, renderArchiveWizard, renderReceiptDetail } from "./archive.js";
@@ -34,7 +34,7 @@ export async function render() {
 
   if (state.pendingScrollTop) {
     state.pendingScrollTop = false;
-    window.scrollTo({ top: 0, behavior: "auto" });
+    setAppScrollTop(0, "auto");
   }
   updateScrollTopButton();
 }

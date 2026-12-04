@@ -6,7 +6,7 @@ import { state } from "./state.js";
 import { APP_NAME, APP_VERSION, GUIDE_HTML, ICONS, MAX_SAVED_LISTS, PENCIL_SVG, TRASH_OFFICE, stores } from "./data.js";
 import { $, canonicalSavedItem, esc, norm, now, uuid } from "./calculations.js";
 import { activeItems, activeList, allData, delOne, getAll, getOne, putOne, replaceItems, settings, snapshotItems, txDone } from "./storage.js";
-import { bindSwipeDelete, closeModal, confirmDialog, modal, releaseModalKeyboard, selectAllOnFocus, setPage, showToast, showUndoToast, swipeWrap } from "./ui.js";
+import { bindSwipeDelete, closeModal, confirmDialog, modal, releaseModalKeyboard, selectAllOnFocus, setAppScrollTop, setPage, showToast, showUndoToast, swipeWrap } from "./ui.js";
 import { renderList } from "./shoppingList.js";
 import { render } from "./router.js";
 
@@ -638,7 +638,7 @@ export async function importBackup(file) {
     state.page = "list";
     state.listScrollY = 0;
     state.restoreListScroll = false;
-    window.scrollTo({ top: 0, behavior: "auto" });
+    setAppScrollTop(0, "auto");
     await render();
     showToast("Backup ripristinato");
   } catch (e) {
