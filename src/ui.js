@@ -1507,6 +1507,29 @@ export function initMobileKeyboardHandling() {
   let currentKbHeight = 0;
   let nativeKeyboardActive = false;
   let focusScrollTimer = 0;
+  let hidePaddingTimer = 0;
+  let blurCheckTimer = 0;
+  const savedScrollTopRef = { current: null };
+
+  const isKeyboardInput = (el) => {
+    if (!(el instanceof HTMLElement)) return false;
+    if (el.tagName === "TEXTAREA") return !el.disabled && !el.readOnly;
+    if (el.tagName !== "INPUT") return false;
+    if (el.disabled || el.readOnly) return false;
+    const type = (el.getAttribute("type") || "text").toLowerCase();
+    return !["checkbox", "radio", "button", "submit", "reset", "file", "hidden", "range", "color"].includes(type);
+  };
+
+  const cancelPendingKeyboardHide = () => {
+    if (hidePaddingTimer) {
+      clearTimeout(hidePaddingTimer);
+      hidePaddingTimer = 0;
+    }
+    if (blurCheckTimer) {
+      clearTimeout(blurCheckTimer);
+      blurCheckTimer = 0;
+    }
+  };
 
   const applyKeyboardHeight = (rawHeight) => {
     const nextHeight = Math.max(0, Math.round(Number(rawHeight) || 0));
@@ -1519,16 +1542,41 @@ export function initMobileKeyboardHandling() {
     }
   };
 
-  // Listener nativo @capacitor/keyboard (keyboardWillShow / keyboardWillHide)
+  const scheduleKeyboardHide = () => {
+    if (hidePaddingTimer) return;
+    if (currentKbHeight === 0 && savedScrollTopRef.current === null) return;
+
+    const saved = savedScrollTopRef.current;
+    if (saved && saved.page === state.page) {
+      if (typeof mainEl.scrollTo === "function") {
+        mainEl.scrollTo({ top: saved.top, behavior: "smooth" });
+      } else {
+        mainEl.scrollTop = saved.top;
+      }
+    }
+
+    hidePaddingTimer = setTimeout(() => {
+      hidePaddingTimer = 0;
+      if (isKeyboardInput(document.activeElement)) return;
+      savedScrollTopRef.current = null;
+      applyKeyboardHeight(0);
+    }, 260);
+  };
+
+  // Listener nativo @capacitor/keyboard (keyboardWillShow / keyboardWillHide / keyboardDidHide)
   if (Capacitor.isNativePlatform() && Capacitor.isPluginAvailable("Keyboard")) {
     try {
       nativeKeyboardActive = true;
       Keyboard.addListener("keyboardWillShow", (info) => {
+        cancelPendingKeyboardHide();
         applyKeyboardHeight(info?.keyboardHeight || 0);
       }).catch(() => { nativeKeyboardActive = false; });
       Keyboard.addListener("keyboardWillHide", () => {
-        applyKeyboardHeight(0);
+        scheduleKeyboardHide();
       }).catch(() => { nativeKeyboardActive = false; });
+      Keyboard.addListener("keyboardDidHide", () => {
+        scheduleKeyboardHide();
+      }).catch(() => {});
     } catch (_) {
       nativeKeyboardActive = false;
     }
@@ -1540,7 +1588,7 @@ export function initMobileKeyboardHandling() {
     let baseHeight = Math.max(window.innerHeight || 0, vv.height || 0);
     const syncFromVisualViewport = () => {
       if (nativeKeyboardActive) return;
-      const hasFocusedField = Boolean(document.activeElement?.matches?.("input, textarea"));
+      const hasFocusedField = isKeyboardInput(document.activeElement);
       if (!hasFocusedField && vv.height >= window.innerHeight - 20) {
         baseHeight = Math.max(window.innerHeight || 0, vv.height || 0);
       }
@@ -1551,7 +1599,12 @@ export function initMobileKeyboardHandling() {
         baseHeight
       );
       const diff = Math.round(refHeight - vv.height - (vv.offsetTop || 0));
-      applyKeyboardHeight(diff >= 100 ? diff : 0);
+      if (diff >= 100) {
+        cancelPendingKeyboardHide();
+        applyKeyboardHeight(diff);
+      } else if (currentKbHeight > 0 || savedScrollTopRef.current !== null) {
+        scheduleKeyboardHide();
+      }
       if (window.scrollY !== 0 || document.documentElement.scrollTop !== 0) {
         window.scrollTo(0, 0);
       }
@@ -1566,20 +1619,15 @@ export function initMobileKeyboardHandling() {
     }, { passive: true });
   }
 
-  // Auto-scroll dolce al centro dopo 150ms sul campo <input> o <textarea> attivo
-  const isKeyboardInput = (el) => {
-    if (!(el instanceof HTMLElement)) return false;
-    if (el.tagName === "TEXTAREA") return !el.disabled && !el.readOnly;
-    if (el.tagName !== "INPUT") return false;
-    if (el.disabled || el.readOnly) return false;
-    const type = (el.getAttribute("type") || "text").toLowerCase();
-    return !["checkbox", "radio", "button", "submit", "reset", "file", "hidden", "range", "color"].includes(type);
-  };
-
+  // Salva scrollTop iniziale e avvia auto-scroll dolce al centro dopo 150ms sul campo <input> o <textarea> attivo
   document.addEventListener("focusin", (e) => {
     const target = e.target;
     if (!isKeyboardInput(target)) return;
+    cancelPendingKeyboardHide();
     clearTimeout(focusScrollTimer);
+    if (savedScrollTopRef.current === null && mainEl.contains(target)) {
+      savedScrollTopRef.current = { top: mainEl.scrollTop, page: state.page };
+    }
     focusScrollTimer = setTimeout(() => {
       if (!target.isConnected || document.activeElement !== target) return;
       try {
@@ -1590,17 +1638,15 @@ export function initMobileKeyboardHandling() {
     }, 150);
   });
 
-  document.addEventListener("focusout", () => {
+  // Al blur, se nessun altro input riceve il focus, avvia il ritorno dolce prima di azzerare paddingBottom
+  document.addEventListener("focusout", (e) => {
+    if (!isKeyboardInput(e.target)) return;
     clearTimeout(focusScrollTimer);
-    if (!nativeKeyboardActive && vv) {
-      setTimeout(() => {
-        if (!document.activeElement?.matches?.("input, textarea")) {
-          const shellEl = $("#appShell");
-          const refHeight = Math.max(shellEl ? shellEl.getBoundingClientRect().height : 0, window.innerHeight || 0);
-          const diff = Math.round(refHeight - vv.height - (vv.offsetTop || 0));
-          if (diff < 100) applyKeyboardHeight(0);
-        }
-      }, 180);
-    }
+    clearTimeout(blurCheckTimer);
+    blurCheckTimer = setTimeout(() => {
+      blurCheckTimer = 0;
+      if (isKeyboardInput(document.activeElement)) return;
+      scheduleKeyboardHide();
+    }, 40);
   });
 }
