@@ -935,10 +935,12 @@ async function openUnifiedItemSheet({ mode, product, sourceProductId = null, cat
   const quickToolsHtml = isAdd ? `
     <div class="aisle-quick-tools">
       <button type="button" class="btn btn-secondary btn-small" id="aisleEditProductBtn">${ICONS.pencil}<span>Modifica</span></button>
+      <button type="button" class="btn btn-secondary btn-save-new-tool btn-small" id="aisleSaveAsNewProductBtn">${ICONS.plusCircle}<span>Salva nuovo</span></button>
     </div>
   ` : `
-    <div class="aisle-quick-tools">
+    <div class="aisle-quick-tools is-three">
       <button type="button" class="btn btn-secondary btn-small" id="aisleEditProductBtn">${ICONS.pencil}<span>Modifica</span></button>
+      <button type="button" class="btn btn-secondary btn-save-new-tool btn-small" id="aisleSaveAsNewProductBtn">${ICONS.plusCircle}<span>Salva nuovo</span></button>
       <button type="button" class="btn btn-secondary btn-small" id="aisleReplaceBtn">${ICONS.replace}<span>Sostituisci</span></button>
     </div>
   `;
@@ -948,11 +950,12 @@ async function openUnifiedItemSheet({ mode, product, sourceProductId = null, cat
     : esc(du);
 
   const hasPendingChanges = !!(pendingProductSave || pendingReplaceProduct);
+  const pendingPrefix = pendingProductSave?.saveAsNew ? "Nuovo articolo pronto" : "Modifiche pronte";
   const pendingNoteText = isAdd
-    ? 'Modifiche pronte: premi Metti nel carrello o Aggiungi alla lista per confermare, o &quot;x&quot; per annullare.'
+    ? `${pendingPrefix}: premi Metti nel carrello o Aggiungi alla lista per confermare, o &quot;x&quot; per annullare.`
     : (!item.checked
-      ? 'Modifiche pronte: premi Metti nel carrello o Salva modifiche per confermare, o &quot;x&quot; per annullare.'
-      : 'Modifiche pronte: premi Salva modifiche per confermare, o &quot;x&quot; per annullare.');
+      ? `${pendingPrefix}: premi Metti nel carrello o Salva modifiche per confermare, o &quot;x&quot; per annullare.`
+      : `${pendingPrefix}: premi Salva modifiche per confermare, o &quot;x&quot; per annullare.`);
 
   const body = `
     <div class="aisle-sheet">
@@ -1290,8 +1293,8 @@ async function openUnifiedItemSheet({ mode, product, sourceProductId = null, cat
     };
   };
 
-  // Azioni rapide "Modifica" (anagrafica differita) e "Sostituisci" -> tornano a "Modifica assegnazioni" o "In corsia"
-  $("#aisleEditProductBtn")?.addEventListener("click", async () => {
+  // Azioni rapide "Modifica", "Salva nuovo" (anagrafica differita) e "Sostituisci" -> tornano a "Modifica assegnazioni" o "In corsia"
+  const openDeferredProductEditor = async (forceSaveAsNew = false) => {
     const draftSnapshot = buildDraftSnapshot();
     const editProdId = isAdd ? (sourceProductId || product.id) : product.id;
     await openProductForm(
@@ -1322,10 +1325,14 @@ async function openUnifiedItemSheet({ mode, product, sourceProductId = null, cat
       },
       null,
       pendingProductSave?.pendingCategories || [],
-      pendingProductSave || null
+      pendingProductSave || null,
+      forceSaveAsNew ? { forceSaveAsNew: true } : {}
     );
     closeModal(false, { immediate: true, skipScrollRestore: true });
-  });
+  };
+
+  $("#aisleEditProductBtn")?.addEventListener("click", () => openDeferredProductEditor(false));
+  $("#aisleSaveAsNewProductBtn")?.addEventListener("click", () => openDeferredProductEditor(true));
 
   $("#aisleReplaceBtn")?.addEventListener("click", () => {
     const draftSnapshot = buildDraftSnapshot();

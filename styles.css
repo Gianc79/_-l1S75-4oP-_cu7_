@@ -1,4 +1,4 @@
-/* SpesaSuMisura v. 2.05 — Foglio di stile unico, moderno, mobile-first */
+/* SpesaSuMisura v. 2.06 — Foglio di stile unico, moderno, mobile-first */
 :root {
   --bg: #f4f6f8;
   --surface: #ffffff;
@@ -2607,6 +2607,40 @@ input[type="checkbox"].cb-3d:disabled {
 
 .aisle-quick-tools .btn {
   flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  white-space: nowrap;
+}
+
+.aisle-quick-tools .btn svg {
+  width: 20px;
+  height: 20px;
+}
+
+.aisle-quick-tools.is-three {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.aisle-quick-tools.is-three .btn {
+  flex-direction: column;
+  gap: 3px;
+  min-height: 50px;
+  padding: 6px 4px;
+  font-size: 12px;
+  line-height: 1.15;
+}
+
+.btn-save-new-tool {
+  background: var(--emerald-soft);
+  color: var(--emerald);
+  border-color: #a7dfca;
+}
+
+.btn-save-new-tool:hover:not(:disabled) {
+  background: #d5efe4;
+  border-color: var(--emerald);
 }
 
 .aisle-grid-2 {

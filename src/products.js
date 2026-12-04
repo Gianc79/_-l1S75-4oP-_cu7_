@@ -3,7 +3,7 @@ import { state } from "./state.js";
 import { ICONS, PROD_BRAND_MAX, PROD_CONFEZIONE_UNITS, PROD_NAME_MAX, PROD_SFUSO_UNITS, SVG_FILTER_CLEAR, TRASH_OFFICE } from "./data.js";
 import { $, bindNumericValidation, buildPriceLookup, composeProductDescription, computeListItemPricing, displayUnit, esc, eurosFromInput, extractProductFields, filterBySearch, fitSingleLineTitles, fitStoreChipLabels, fmtQtyUnit, formatPackQtyValue, formatProductNetParts, formatTitleWithNetHtml, isConfezionePackaging, isLengthPackUnit, isPiecePackUnit, isVolumePackUnit, money, moneyPerUnit, norm, now, packQtyPlaceholderFor, packQtyValid, parsePackPieces, parseQty, productAutocompleteCandidates, productDisplayParts, productInStore, productSearchText, qtyValid, quantityStepValue, salesUnitForPackaging, storeChipHtml, storeHasColors, storesDescFor, uuid } from "./calculations.js";
 import { activeItems, allCategoriesSorted, allProductsSorted, allStoresSorted, getAll, getOne, putOne, settings, txDone } from "./storage.js";
-import { attachSearchAutocomplete, attachSearchClear, bindSwipeDelete, closeModal, confirmDialog, customDropdown, forceUppercaseInput, goBack, modal, releaseModalKeyboard, selectAllOnFocus, setDropdownValue, setPage, showToast, showUndoToast, singleFilterHtml, swipeWrap, updateHeader, updateSingleFilterUI, wireCustomDropdown, wireSingleFilter } from "./ui.js";
+import { attachSearchAutocomplete, attachSearchClear, bindSwipeDelete, closeModal, confirmDialog, customDropdown, forceUppercaseInput, goBack, modal, releaseModalKeyboard, resetGlobalInputUndoBaseline, selectAllOnFocus, setDropdownValue, setPage, showToast, showUndoToast, singleFilterHtml, swipeWrap, updateHeader, updateSingleFilterUI, wireCustomDropdown, wireSingleFilter } from "./ui.js";
 import { createCategoryRecord } from "./categories.js";
 import { countArchivedReceiptsForProduct, deleteStaleTombstonesInTx, findOrphanProductMatch, prepareFrozenReceiptsForProductDelete, promptArchiveRelink, unifyOrphanProductIdsInTx } from "./archive.js";
 import { actuallyAddItem, openNewListItemEditor } from "./shoppingList.js";
@@ -394,19 +394,10 @@ export async function openProductForm(
     initialOverride,
     prefillName: extraOpts.prefillName || "",
     presetStore: extraOpts.presetStore || null,
-    defaultAddToList: !!extraOpts.defaultAddToList
+    defaultAddToList: !!extraOpts.defaultAddToList,
+    forceSaveAsNew: !!extraOpts.forceSaveAsNew
   };
   return setPage("productForm");
-}
-
-function buildCoreDescKey(itemNameVal, brandVal, packQtyVal, packUnitVal, packagingVal, packPiecesVal) {
-  const n = String(itemNameVal || "").trim().replace(/\s+/g, " ");
-  const b = String(brandVal || "").trim().replace(/\s+/g, " ").toLocaleUpperCase("it");
-  const isConfPz = packagingVal === "confezione" && isPiecePackUnit(packUnitVal);
-  const effQty = isConfPz ? packPiecesVal : packQtyVal;
-  const effPieces = isConfPz ? "" : packPiecesVal;
-  const { piecesPart, netPart } = formatProductNetParts(effQty, packUnitVal, false, packagingVal, effPieces);
-  return JSON.stringify({ n, b, packagingVal, packUnitVal, piecesPart, netPart });
 }
 
 function buildDescPreviewHtml({ itemNameVal, brandVal, packQtyVal, packUnitVal, packagingVal, packPiecesVal, catName, listPriceMinor, promoUnitMinor }) {
@@ -459,15 +450,21 @@ export async function renderProductForm() {
     initialOverride = null,
     prefillName = "",
     presetStore = null,
-    defaultAddToList = false
+    defaultAddToList = false,
+    forceSaveAsNew = false
   } = opts;
 
   const isDeferred = returnPage === "editor" && typeof returnFn === "function";
   const dbP = productId ? await getOne("products", productId) : null;
   const p = initialOverride?.product ? { ...dbP, ...initialOverride.product } : dbP;
-  const isEditing = !!productId && !initialOverride?.saveAsNew;
+  const isSaveAsNewMode = !!forceSaveAsNew || !!initialOverride?.saveAsNew;
+  const isEditing = !!productId && !isSaveAsNewMode;
 
-  updateHeader(isEditing ? "Modifica articolo" : "Nuovo articolo", "Anagrafica e prezzi");
+  const formTitle = isSaveAsNewMode
+    ? "Salva nuovo articolo"
+    : (isEditing ? "Modifica articolo" : "Nuovo articolo");
+  const formSubtitle = isSaveAsNewMode ? "Nuovo articolo da base esistente" : "Anagrafica e prezzi";
+  updateHeader(formTitle, formSubtitle);
 
   const [dbCats, storesList, allProducts, allAssocs, allPrices, stg] = await Promise.all([
     allCategoriesSorted(),
@@ -668,8 +665,7 @@ export async function renderProductForm() {
 
       <div class="sticky-form-footer">
         <button type="button" class="btn btn-plain" id="prodCancelBtn">Annulla</button>
-        ${productId ? `<button type="button" class="btn btn-create-new" id="prodSaveAsNewBtn" disabled>Crea nuovo</button>` : ""}
-        <button type="button" class="btn btn-primary" id="prodSaveBtn" disabled>Salva</button>
+        <button type="button" class="btn ${isSaveAsNewMode ? "btn-create-new" : "btn-primary"}" id="prodSaveBtn" disabled>${isSaveAsNewMode ? "Salva nuovo" : "Salva"}</button>
       </div>
     </div>
   `;
@@ -690,7 +686,6 @@ export async function renderProductForm() {
   const sfusoBox = $("#packSfusoBox");
   const descPreview = $("#prodDescPreview");
   const storesDescEl = $("#prodStoresDesc");
-  const saveAsNewBtn = $("#prodSaveAsNewBtn");
   const saveBtn = $("#prodSaveBtn");
   const addSubtotalValEl = $("#addNewProdSubtotalVal");
 
@@ -772,11 +767,6 @@ export async function renderProductForm() {
       clearBrandSuggestion();
     }
   });
-
-  const initialSnapshot = productId ? JSON.stringify({
-    cat: p?.categoryId || "",
-    desc: buildCoreDescKey(initFields.itemName, initFields.brand, initialPackQtyDisplay, initFields.packUnit, initFields.packaging, initialPackPiecesDisplay)
-  }) : "";
 
   const normMoneySnap = (raw) => {
     const t = String(raw || "").trim();
@@ -898,20 +888,9 @@ export async function renderProductForm() {
     descPreview.innerHTML = html;
     fitSingleLineTitles(descPreview);
     syncAddToListSubtotal();
+    const allowSaveUnchangedAsNew = !!forceSaveAsNew && !!initialOverride && !initialOverride.saveAsNew;
     if (saveBtn) {
-      saveBtn.disabled = getFormStateSnapshot() === initialFormSnapshot;
-    }
-    if (saveAsNewBtn) {
-      const coreKey = buildCoreDescKey(
-        itemNameInp.value,
-        currentSuggestion || brandInp.value,
-        packInp.value === "sfuso" ? "1" : packQtyInp.value,
-        packUnitInp.value,
-        packInp.value,
-        packPiecesInp.value
-      );
-      const snap = JSON.stringify({ cat: catId, desc: coreKey });
-      saveAsNewBtn.disabled = snap === initialSnapshot;
+      saveBtn.disabled = !allowSaveUnchangedAsNew && getFormStateSnapshot() === initialFormSnapshot;
     }
   };
 
@@ -1091,17 +1070,20 @@ export async function renderProductForm() {
       const sid = cb.dataset.storeCheck;
       const row = cb.closest(".store-price-row");
       const wrap = $("#priceField-" + sid);
+      const prInp = $("#price-" + sid);
       row?.classList.toggle("is-active", cb.checked);
       wrap?.classList.toggle("hidden", !cb.checked);
+      if (!cb.checked && prInp) {
+        prInp.value = "";
+        prInp.classList.remove("invalid");
+        resetGlobalInputUndoBaseline(prInp, "");
+      }
       syncPreview();
-      if (cb.checked) {
-        const prInp = $("#price-" + sid);
-        if (prInp) {
-          requestAnimationFrame(() => {
-            prInp.focus();
-            try { prInp.select(); } catch (_) {}
-          });
-        }
+      if (cb.checked && prInp) {
+        requestAnimationFrame(() => {
+          prInp.focus();
+          try { prInp.select(); } catch (_) {}
+        });
       }
     });
   });
@@ -1232,8 +1214,7 @@ export async function renderProductForm() {
   };
 
   $("#prodCancelBtn")?.addEventListener("click", cancelAction);
-  $("#prodSaveBtn")?.addEventListener("click", () => saveProductForm({ productId, returnPage, returnCategoryId, returnFn, pendingCatList, initialOverride, deferCommit: isDeferred, saveAsNew: false }));
-  saveAsNewBtn?.addEventListener("click", () => saveProductForm({ productId, returnPage, returnCategoryId, returnFn, pendingCatList, initialOverride, deferCommit: isDeferred, saveAsNew: true }));
+  $("#prodSaveBtn")?.addEventListener("click", () => saveProductForm({ productId, returnPage, returnCategoryId, returnFn, pendingCatList, initialOverride, deferCommit: isDeferred, saveAsNew: !!forceSaveAsNew }));
 
   syncPreview();
   fitStoreChipLabels($("#productStoreFields"));
@@ -1448,7 +1429,7 @@ async function saveProductForm({ productId, returnPage, returnCategoryId, return
       if (archivedCount > 0) {
         const proceed = await confirmDialog(
           "Modifica formato articolo",
-          `Questo articolo \xE8 presente in <strong>${archivedCount} ${archivedCount === 1 ? "spesa archiviata" : "spese archiviate"}</strong>.<br><br>Per un formato diverso \xE8 consigliabile usare <strong>Crea nuovo</strong>. Vuoi modificare comunque l'articolo esistente?`,
+          `Questo articolo \xE8 presente in <strong>${archivedCount} ${archivedCount === 1 ? "spesa archiviata" : "spese archiviate"}</strong>.<br><br>Per un formato diverso \xE8 consigliabile creare un nuovo articolo (es. con <strong>Salva nuovo</strong>). Vuoi modificare comunque l'articolo esistente?`,
           "Modifica comunque",
           { cancelFirst: true, confirmClass: "btn-primary", blueHeader: true }
         );
