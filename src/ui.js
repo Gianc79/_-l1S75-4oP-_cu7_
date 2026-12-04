@@ -1158,6 +1158,55 @@ export function updateStickyHeaderOffset() {
   if (hdr) document.documentElement.style.setProperty("--header-h", hdr.offsetHeight + "px");
 }
 
+const dropdownScrollCleanup = new WeakMap();
+
+export function scrollDropdownToSelected(menu) {
+  if (!menu || menu.hidden) return;
+  const prevCleanup = dropdownScrollCleanup.get(menu);
+  if (prevCleanup) prevCleanup();
+
+  let rafId = 0;
+  let timerId = 0;
+  const cancel = () => {
+    if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+    if (timerId) { clearTimeout(timerId); timerId = 0; }
+    menu.removeEventListener("pointerdown", cancel);
+    menu.removeEventListener("touchstart", cancel);
+    menu.removeEventListener("wheel", cancel);
+    if (dropdownScrollCleanup.get(menu) === cancel) dropdownScrollCleanup.delete(menu);
+  };
+  dropdownScrollCleanup.set(menu, cancel);
+  menu.addEventListener("pointerdown", cancel, { passive: true, once: true });
+  menu.addEventListener("touchstart", cancel, { passive: true, once: true });
+  menu.addEventListener("wheel", cancel, { passive: true, once: true });
+
+  const go = () => {
+    if (!menu || menu.hidden) return;
+    const sel = menu.querySelector(".custom-dropdown-option.selected:not([hidden])")
+      || menu.querySelector(".selected:not([hidden])");
+    if (!sel) return;
+    const sw = menu.querySelector(".dd-search-wrap");
+    const stickyH = (sw && !sw.hidden) ? sw.offsetHeight : 0;
+    const menuRect = menu.getBoundingClientRect();
+    const selRect = sel.getBoundingClientRect();
+    const selTop = selRect.top - menuRect.top + menu.scrollTop - menu.clientTop;
+    const availH = Math.max(0, menu.clientHeight - stickyH);
+    const offset = availH > selRect.height ? Math.round((availH - selRect.height) / 2) : 4;
+    menu.scrollTop = Math.max(0, Math.round(selTop - stickyH - offset));
+  };
+
+  go();
+  rafId = requestAnimationFrame(() => {
+    rafId = 0;
+    go();
+  });
+  timerId = setTimeout(() => {
+    timerId = 0;
+    go();
+    cancel();
+  }, 60);
+}
+
 export function singleFilterHtml({ id, allLabel, options, selectedValue, allDisabled = false, keepOpen = false, searchQuery = "", searchMaxLength = null, searchUppercase = false }) {
   const selectedId = selectedValue || "all";
   const allOptions = [{ id: "all", label: allLabel, html: "", disabled: false }].concat(options || []);
@@ -1250,6 +1299,7 @@ export function wireSingleFilter(id, { onSelect, searchMaxLength = null, searchU
     }
     menu.hidden = !willOpen;
     trigger.setAttribute("aria-expanded", String(willOpen));
+    if (willOpen) scrollDropdownToSelected(menu);
   });
   menu.addEventListener("click", (e) => e.stopPropagation());
   menu.querySelectorAll(`[data-filter-opt="${id}"]`).forEach((btn) => {
@@ -1284,23 +1334,32 @@ export function customDropdown(id, selectedId, options, includeNone = true, inli
 
 export function wireCustomDropdown(id, searchOpts = {}) {
   const ds0 = $(`#${id}Menu .dd-search`);
+  let resetSearch = null;
   if (ds0) {
-    const tr = $(`#${id}Trigger`), mn = $(`#${id}Menu`);
+    const mn = $(`#${id}Menu`);
     const dcl = ds0.parentElement.querySelector(".dd-clear");
     const emptyMsg = mn.querySelector(".filter-empty-msg");
     const maxLen = Number.isInteger(searchOpts?.searchMaxLength) && searchOpts.searchMaxLength > 0 ? searchOpts.searchMaxLength : 0;
     if (maxLen) ds0.maxLength = maxLen;
     if (searchOpts?.searchUppercase) forceUppercaseInput(ds0);
+    let searchDirty = !!ds0.value;
     const runSearch = () => {
       if (maxLen && ds0.value.length > maxLen) ds0.value = ds0.value.slice(0, maxLen);
       dcl.hidden = !ds0.value;
       const q = searchNorm(ds0.value);
+      searchDirty = !!q;
       const opts = [...mn.querySelectorAll(".custom-dropdown-option")];
       const vis = applyDropdownSearch(mn, opts, ds0.value, (o) => o.dataset.label, {
         keepFirst: (o) => o.dataset.value === "__new__",
         insertBefore: emptyMsg
       });
       if (emptyMsg) emptyMsg.hidden = !q || vis > 0;
+    };
+    resetSearch = () => {
+      if (ds0.value || searchDirty) {
+        ds0.value = "";
+        runSearch();
+      }
     };
     let lastClr = 0;
     const clearDd = (e) => {
@@ -1318,9 +1377,6 @@ export function wireCustomDropdown(id, searchOpts = {}) {
     dcl.addEventListener("pointerdown", clearDd);
     dcl.addEventListener("click", clearDd);
     ds0.addEventListener("input", runSearch);
-    tr.addEventListener("click", () => {
-      if (!mn.hidden && ds0.value) { ds0.value = ""; runSearch(); }
-    });
   }
   const trigger = $(`#${id}Trigger`), menu = $(`#${id}Menu`), field = $(`#${id}`);
   if (!trigger || !menu || !field) return;
@@ -1330,6 +1386,7 @@ export function wireCustomDropdown(id, searchOpts = {}) {
     document.querySelectorAll(".custom-dropdown-menu, .store-filter-menu").forEach((m) => { if (m !== menu) { m.hidden = true; m.classList.remove("drop-up"); } });
     document.querySelectorAll(".custom-dropdown-trigger, .store-filter-trigger").forEach((t) => { if (t !== trigger) t.setAttribute("aria-expanded", "false"); });
     if (willOpen) {
+      if (resetSearch) resetSearch();
       const r = trigger.getBoundingClientRect();
       const below = window.innerHeight - r.bottom - 16;
       const above = r.top - 72;
@@ -1339,7 +1396,10 @@ export function wireCustomDropdown(id, searchOpts = {}) {
     }
     menu.hidden = !willOpen;
     trigger.setAttribute("aria-expanded", String(willOpen));
-    if (willOpen) fitStoreChipLabels(menu);
+    if (willOpen) {
+      fitStoreChipLabels(menu);
+      scrollDropdownToSelected(menu);
+    }
   });
   menu.addEventListener("click", (e) => e.stopPropagation());
   menu.querySelectorAll("[data-dropdown-id]").forEach((option) => option.addEventListener("click", (e) => {
@@ -1504,12 +1564,17 @@ export function initMobileKeyboardHandling() {
   const mainEl = $("#appMain");
   if (!mainEl) return;
 
+  const SCROLL_RESTORE_DURATION_MS = 420;
   let currentKbHeight = 0;
   let nativeKeyboardActive = false;
   let focusScrollTimer = 0;
   let hidePaddingTimer = 0;
   let blurCheckTimer = 0;
+  let scrollRestoreAnimId = 0;
+  let cleanupInterruptListeners = null;
   const savedScrollTopRef = { current: null };
+
+  const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3);
 
   const isKeyboardInput = (el) => {
     if (!(el instanceof HTMLElement)) return false;
@@ -1520,7 +1585,19 @@ export function initMobileKeyboardHandling() {
     return !["checkbox", "radio", "button", "submit", "reset", "file", "hidden", "range", "color"].includes(type);
   };
 
+  const stopScrollRestoreAnim = () => {
+    if (scrollRestoreAnimId) {
+      cancelAnimationFrame(scrollRestoreAnimId);
+      scrollRestoreAnimId = 0;
+    }
+    if (cleanupInterruptListeners) {
+      cleanupInterruptListeners();
+      cleanupInterruptListeners = null;
+    }
+  };
+
   const cancelPendingKeyboardHide = () => {
+    stopScrollRestoreAnim();
     if (hidePaddingTimer) {
       clearTimeout(hidePaddingTimer);
       hidePaddingTimer = 0;
@@ -1542,25 +1619,115 @@ export function initMobileKeyboardHandling() {
     }
   };
 
+  const animateScrollTop = (targetTop, expectedPage, duration, onComplete) => {
+    stopScrollRestoreAnim();
+
+    const startTop = mainEl.scrollTop;
+    const delta = targetTop - startTop;
+    const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+
+    if (reducedMotion) {
+      mainEl.scrollTop = targetTop;
+      onComplete();
+      return;
+    }
+
+    const onUserInterrupt = (e) => {
+      stopScrollRestoreAnim();
+      const targetEl = e?.target instanceof Element ? e.target : null;
+      const touchedInput = isKeyboardInput(targetEl) || isKeyboardInput(targetEl?.closest?.("input, textarea"));
+      if (touchedInput) {
+        hidePaddingTimer = setTimeout(() => {
+          hidePaddingTimer = 0;
+          if (isKeyboardInput(document.activeElement)) return;
+          savedScrollTopRef.current = null;
+          applyKeyboardHeight(0);
+        }, 220);
+      } else {
+        savedScrollTopRef.current = null;
+        if (!isKeyboardInput(document.activeElement)) {
+          applyKeyboardHeight(0);
+        }
+      }
+    };
+
+    let bindTouchRafId = 0;
+    const bindInterruptListeners = () => {
+      window.addEventListener("wheel", onUserInterrupt, { passive: true, capture: true });
+      bindTouchRafId = requestAnimationFrame(() => {
+        bindTouchRafId = 0;
+        if (!scrollRestoreAnimId) return;
+        window.addEventListener("touchstart", onUserInterrupt, { passive: true, capture: true });
+        window.addEventListener("touchmove", onUserInterrupt, { passive: true, capture: true });
+        window.addEventListener("pointerdown", onUserInterrupt, { passive: true, capture: true });
+      });
+    };
+
+    cleanupInterruptListeners = () => {
+      if (bindTouchRafId) {
+        cancelAnimationFrame(bindTouchRafId);
+        bindTouchRafId = 0;
+      }
+      window.removeEventListener("wheel", onUserInterrupt, { capture: true });
+      window.removeEventListener("touchstart", onUserInterrupt, { capture: true });
+      window.removeEventListener("touchmove", onUserInterrupt, { capture: true });
+      window.removeEventListener("pointerdown", onUserInterrupt, { capture: true });
+    };
+
+    const startTime = performance.now();
+    const shouldMove = Math.abs(delta) >= 0.5;
+
+    const step = (nowTs) => {
+      if (state.page !== expectedPage) {
+        stopScrollRestoreAnim();
+        savedScrollTopRef.current = null;
+        if (!isKeyboardInput(document.activeElement)) {
+          applyKeyboardHeight(0);
+        }
+        return;
+      }
+
+      const elapsed = Math.max(0, nowTs - startTime);
+      const progress = Math.min(1, elapsed / duration);
+      const eased = easeOutCubic(progress);
+
+      if (shouldMove) {
+        mainEl.scrollTop = progress < 1 ? startTop + delta * eased : targetTop;
+      }
+
+      if (progress < 1) {
+        scrollRestoreAnimId = requestAnimationFrame(step);
+      } else {
+        scrollRestoreAnimId = 0;
+        stopScrollRestoreAnim();
+        onComplete();
+      }
+    };
+
+    scrollRestoreAnimId = requestAnimationFrame(step);
+    bindInterruptListeners();
+  };
+
   const scheduleKeyboardHide = () => {
-    if (hidePaddingTimer) return;
+    if (scrollRestoreAnimId || hidePaddingTimer) return;
     if (currentKbHeight === 0 && savedScrollTopRef.current === null) return;
+
+    const finishKeyboardHide = () => {
+      if (isKeyboardInput(document.activeElement)) return;
+      savedScrollTopRef.current = null;
+      applyKeyboardHeight(0);
+    };
 
     const saved = savedScrollTopRef.current;
     if (saved && saved.page === state.page) {
-      if (typeof mainEl.scrollTo === "function") {
-        mainEl.scrollTo({ top: saved.top, behavior: "smooth" });
-      } else {
-        mainEl.scrollTop = saved.top;
-      }
+      animateScrollTop(saved.top, saved.page, SCROLL_RESTORE_DURATION_MS, finishKeyboardHide);
+      return;
     }
 
     hidePaddingTimer = setTimeout(() => {
       hidePaddingTimer = 0;
-      if (isKeyboardInput(document.activeElement)) return;
-      savedScrollTopRef.current = null;
-      applyKeyboardHeight(0);
-    }, 260);
+      finishKeyboardHide();
+    }, SCROLL_RESTORE_DURATION_MS);
   };
 
   // Listener nativo @capacitor/keyboard (keyboardWillShow / keyboardWillHide / keyboardDidHide)

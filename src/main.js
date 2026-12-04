@@ -5,7 +5,7 @@ import { state } from "./state.js";
 import { APP_VERSION, CART_CELEBRATION_DATA_URI, DB_VERSION } from "./data.js";
 import { $, esc, fitSingleLineTitles } from "./calculations.js";
 import { activeList, getOne, openDB, putOne } from "./storage.js";
-import { bindToastSwipe, confirmDialog, goBack, handleAppBack, initGlobalInputUndo, initMobileKeyboardHandling, isInstalledPwa, setPage, updateScrollTopButton, updateStickyHeaderOffset } from "./ui.js";
+import { bindToastSwipe, confirmDialog, goBack, handleAppBack, initGlobalInputUndo, initMobileKeyboardHandling, isInstalledPwa, scrollDropdownToSelected, setPage, updateScrollTopButton, updateStickyHeaderOffset } from "./ui.js";
 import { openAddItem } from "./shoppingList.js";
 import { importBackup, openUtilityMenu } from "./history.js";
 import { mountStaticOfficeIcons } from "./components/OfficeIcons.tsx";
@@ -168,21 +168,13 @@ export async function init() {
   initGlobalInputUndo();
   initMobileKeyboardHandling();
 
-  // Auto-scroll dropdown alla voce selezionata
-  function scrollDropdownToSelected(menu) {
-    const go = () => {
-      const sel = menu.querySelector(".selected");
-      if (!sel) return;
-      const sw = menu.querySelector(".dd-search-wrap");
-      menu.scrollTop = Math.max(0, sel.getBoundingClientRect().top - menu.getBoundingClientRect().top + menu.scrollTop - (sw ? sw.offsetHeight : 0) - 4);
-    };
-    go();
-    setTimeout(go, 60);
-  }
+  // Auto-scroll dropdown alla voce selezionata (tutti i menu a tendina)
   new MutationObserver((list) => {
     for (const m of list) {
       const el = m.target;
-      if (el.classList && el.classList.contains("custom-dropdown-menu") && !el.hidden) scrollDropdownToSelected(el);
+      if (el.classList && (el.classList.contains("custom-dropdown-menu") || el.classList.contains("store-filter-menu")) && !el.hidden) {
+        scrollDropdownToSelected(el);
+      }
     }
   }).observe(document.body, { attributes: true, attributeFilter: ["hidden"], subtree: true });
 

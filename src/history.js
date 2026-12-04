@@ -3,7 +3,7 @@ import { Capacitor, registerPlugin } from "@capacitor/core";
 import { Directory, Encoding, Filesystem } from "@capacitor/filesystem";
 import { Share } from "@capacitor/share";
 import { state } from "./state.js";
-import { APP_NAME, APP_VERSION, GUIDE_HTML, ICONS, MAX_SAVED_LISTS, PENCIL_SVG, TRASH_OFFICE, stores } from "./data.js";
+import { APP_NAME, APP_VERSION, GUIDE_HTML, ICONS, PENCIL_SVG, TRASH_OFFICE, stores } from "./data.js";
 import { $, canonicalSavedItem, esc, norm, now, uuid } from "./calculations.js";
 import { activeItems, activeList, allData, delOne, getAll, getOne, putOne, replaceItems, settings, snapshotItems, txDone } from "./storage.js";
 import { bindSwipeDelete, closeModal, confirmDialog, modal, releaseModalKeyboard, selectAllOnFocus, setAppScrollTop, setPage, showToast, showUndoToast, swipeWrap } from "./ui.js";
@@ -104,7 +104,6 @@ export async function openSavedListsWindow(mode = "load", opts = {}) {
   const prods = new Set(prodsArr.map((x) => x.id));
   const save = mode === "save";
   const cnt = (l) => (l.items || []).filter((i) => prods.has(i.productId)).length;
-  const limitReached = lists.length >= MAX_SAVED_LISTS;
   const onCloseMother = typeof opts?.onClose === "function" ? opts.onClose : undefined;
 
   const renderSavedRowInner = (l) => {
@@ -137,11 +136,10 @@ export async function openSavedListsWindow(mode = "load", opts = {}) {
       <div class="field" style="margin-bottom:14px">
         <label for="savedListName">Nome della lista <span class="label-hint">(max 20)</span></label>
         <input id="savedListName" type="text" maxlength="20" enterkeyhint="done" placeholder="Es. Spesa settimanale" autocomplete="off">
-        ${limitReached ? `<div class="field-tip">Limite di ${MAX_SAVED_LISTS} liste raggiunto: tocca una lista esistente per sovrascriverla o scorri a destra per eliminarla.</div>` : ""}
       </div>
     ` : ""}
     <div class="section-head" style="margin-bottom:8px">
-      <h3 class="section-title">Elenco liste <span class="muted tnum">(${lists.length}/${MAX_SAVED_LISTS})</span></h3>
+      <h3 class="section-title">Elenco liste <span class="muted tnum">(${lists.length})</span></h3>
       <button type="button" class="icon-btn-subtle${lists.length ? "" : " dim"}" id="delAllSavedBtn" ${lists.length ? "" : "disabled"} aria-label="Elimina tutte le liste salvate" title="Elimina tutte">${TRASH_OFFICE}</button>
     </div>
     <div class="list-stack" id="savedListsContainer">${rows}</div>
@@ -168,10 +166,6 @@ export async function openSavedListsWindow(mode = "load", opts = {}) {
       if (!yes) return;
       await saveListAs(ex.name, ex);
     } else {
-      if (lists.length >= MAX_SAVED_LISTS) {
-        await confirmDialog("Elenco liste pieno", `Hai raggiunto il limite di ${MAX_SAVED_LISTS} liste salvate. Sovrascrivine una esistente o eliminane una.`, "OK", { overlay: true, singleButton: true, confirmClass: "btn-primary", blueHeader: true });
-        return;
-      }
       await saveListAs(name, null);
     }
     await render();

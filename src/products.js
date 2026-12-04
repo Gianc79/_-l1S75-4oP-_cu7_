@@ -626,7 +626,7 @@ export async function renderProductForm() {
             <div class="check-line-wrap add-to-list-cart-wrap">
               <label class="check-line check-line-fit add-to-list-check">
                 <input type="checkbox" class="cb-3d" id="addNewProdChecked">
-                <span>Metti nel carrello</span>
+                <span class="add-to-list-cart-label"><span>Metti nel carrello</span>${ICONS.cart}</span>
               </label>
             </div>
             <div class="field">
