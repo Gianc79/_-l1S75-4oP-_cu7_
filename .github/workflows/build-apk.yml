@@ -235,6 +235,8 @@ jobs:
               }
           }
           EOF
+          npm install @capacitor/keyboard@^6.0.0
+          sed -i 's/android:windowSoftInputMode="[^"]*"/android:windowSoftInputMode="adjustNothing"/' android/app/src/main/AndroidManifest.xml
           npx cap sync android
 
       - name: Compila APK Android con chiave fissa
