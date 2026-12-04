@@ -1416,26 +1416,32 @@ export async function renderStatsSection(host, opts = {}) {
     `;
   };
 
-  const renderPricesTab = () => `
+  const renderPricesTab = () => {
+    const canResetPricesList = !!(sf.queryProductId || (sf.queryProductSearch || "").trim());
+    return `
     <section class="card stats-section">
       <div class="section-head">
         <div>
           <h2 class="section-title">Andamento prezzi articolo</h2>
           <span class="muted small tnum">${archivedProductsList.length} articoli tracciati</span>
         </div>
-        ${anyFilterActive ? `
-          <button type="button" class="stats-scope-toggle${sf.priceRespectFilters ? " is-active" : ""}" id="statsPriceScopeBtn" title="Scegli se applicare i filtri pagina anche allo storico prezzi">
-            ${sf.priceRespectFilters ? "Filtri attivi" : "Tutto lo storico"}
-          </button>
-        ` : ""}
+        <div class="stats-price-head-actions">
+          ${anyFilterActive ? `
+            <button type="button" class="stats-scope-toggle${sf.priceRespectFilters ? " is-active" : ""}" id="statsPriceScopeBtn" title="Scegli se applicare i filtri pagina anche allo storico prezzi">
+              ${sf.priceRespectFilters ? "Filtri attivi" : "Tutto lo storico"}
+            </button>
+          ` : ""}
+          <button type="button" class="icon-btn-subtle stats-price-reset-btn${canResetPricesList ? "" : " dim"}" id="statsPriceResetListBtn" ${canResetPricesList ? "" : "disabled"} aria-label="Ripristina elenco articoli" title="Ripristina elenco articoli">${ICONS.list}</button>
+        </div>
       </div>
       <div class="search-wrap stats-price-search-wrap">
-        <input type="search" id="statsProdQuerySearch" class="search-input" placeholder="Cerca articolo o marca\u2026" autocomplete="off" value="${esc(sf.queryProductSearch || "")}">
+        <input type="search" id="statsProdQuerySearch" class="search-input" enterkeyhint="search" placeholder="Cerca articolo o marca\u2026" autocomplete="off" value="${esc(sf.queryProductSearch || "")}">
       </div>
       <div id="statsProdQueryResults"></div>
       <div id="statsProdHistoryDetail"></div>
     </section>
   `;
+  };
 
   host.innerHTML = `
     <div class="stats-layout">
@@ -1641,24 +1647,57 @@ export async function renderStatsSection(host, opts = {}) {
       sf.selectedPricePointIdx = -1;
       renderStatsSection(host);
     });
-    wirePricesTab({ archivedProductMap, archivedProductsList, sf });
+    wirePricesTab({ archivedProductMap, archivedProductsList, sf, host });
     if (opts.scrollToPriceTitle) {
-      requestAnimationFrame(() => {
-        const target = host.querySelector("#statsProdHistoryDetail .price-history-head") || host.querySelector("#statsProdHistoryDetail");
-        const mainEl = $("#appMain");
-        if (!target || !mainEl) return;
-        const targetTop = target.getBoundingClientRect().top - mainEl.getBoundingClientRect().top + mainEl.scrollTop;
-        mainEl.scrollTo({ top: Math.max(0, Math.round(targetTop - 10)), behavior: "smooth" });
-      });
+      scrollToPriceTitle(host);
     }
   }
 }
 
-function wirePricesTab({ archivedProductMap, archivedProductsList, sf }) {
+function scrollToStatsTarget(getTarget, { afterKeyboard = false } = {}) {
+  const doScroll = () => {
+    const target = typeof getTarget === "function" ? getTarget() : getTarget;
+    const mainEl = $("#appMain");
+    if (!target || !target.isConnected || !mainEl) return;
+    const targetTop = target.getBoundingClientRect().top - mainEl.getBoundingClientRect().top + mainEl.scrollTop;
+    mainEl.scrollTo({ top: Math.max(0, Math.round(targetTop - 10)), behavior: "smooth" });
+  };
+  requestAnimationFrame(doScroll);
+  if (afterKeyboard) {
+    let cancelled = false;
+    const mainEl = $("#appMain");
+    const cancel = () => { cancelled = true; };
+    mainEl?.addEventListener("touchstart", cancel, { passive: true, once: true });
+    mainEl?.addEventListener("wheel", cancel, { passive: true, once: true });
+    setTimeout(() => {
+      mainEl?.removeEventListener("touchstart", cancel);
+      mainEl?.removeEventListener("wheel", cancel);
+      if (!cancelled) doScroll();
+    }, 260);
+  }
+}
+
+function scrollToPriceTitle(root, opts = {}) {
+  const scope = root || document;
+  scrollToStatsTarget(
+    () => scope.querySelector("#statsProdHistoryDetail .price-history-head") || scope.querySelector("#statsProdHistoryDetail"),
+    opts
+  );
+}
+
+function wirePricesTab({ archivedProductMap, archivedProductsList, sf, host }) {
   const qInp = $("#statsProdQuerySearch");
   const qResEl = $("#statsProdQueryResults");
   const qDetEl = $("#statsProdHistoryDetail");
+  const resetListBtn = $("#statsPriceResetListBtn");
   if (!qInp || !qResEl || !qDetEl) return;
+
+  const syncResetListBtn = () => {
+    if (!resetListBtn) return;
+    const active = !!(sf.queryProductId || (qInp.value || "").trim());
+    resetListBtn.disabled = !active;
+    resetListBtn.classList.toggle("dim", !active);
+  };
 
   const renderSelectedProductHistory = (preserveScrollLeft = null) => {
     const selected = sf.queryProductId ? archivedProductMap.get(sf.queryProductId) : null;
@@ -1868,20 +1907,70 @@ function wirePricesTab({ archivedProductMap, archivedProductsList, sf }) {
       `).join("")}</div>
     `;
 
+    const selectProduct = (prodKey, { fromSearch = false } = {}) => {
+      sf.queryProductId = prodKey;
+      sf.queryProductSearch = "";
+      sf.selectedPricePointIdx = -1;
+      qInp.value = "";
+      const clearBtn = qInp.parentElement?.querySelector(".search-clear");
+      if (clearBtn) clearBtn.hidden = true;
+      qInp.blur();
+      releaseModalKeyboard();
+      renderQueryList();
+      renderSelectedProductHistory();
+      syncResetListBtn();
+      scrollToPriceTitle(host, { afterKeyboard: fromSearch });
+    };
+
     qResEl.querySelectorAll("[data-pick-hist-prod]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        sf.queryProductId = btn.dataset.pickHistProd;
-        sf.queryProductSearch = "";
-        sf.selectedPricePointIdx = -1;
-        qInp.value = "";
-        const clearBtn = qInp.parentElement?.querySelector(".search-clear");
-        if (clearBtn) clearBtn.hidden = true;
-        qInp.blur();
-        releaseModalKeyboard();
-        renderQueryList();
-        renderSelectedProductHistory();
+        const hadSearchFocus = document.activeElement === qInp || !!(qInp.value || "").trim();
+        selectProduct(btn.dataset.pickHistProd, { fromSearch: hadSearchFocus });
       });
     });
+  };
+
+  const confirmSearchSelection = () => {
+    const q = searchNorm(qInp.value || "");
+    if (!q) return false;
+    const matches = filterBySearch(archivedProductsList, q, (x) => `${x.title} ${x.brand}`);
+    if (!matches.length) return false;
+    const exact = matches.find((x) => searchNorm(x.title) === q || searchNorm(x.itemName) === q);
+    const chosen = matches.length === 1 ? matches[0] : exact;
+    if (chosen) {
+      sf.queryProductId = chosen.key;
+      sf.queryProductSearch = "";
+      sf.selectedPricePointIdx = -1;
+      qInp.value = "";
+      const clearBtn = qInp.parentElement?.querySelector(".search-clear");
+      if (clearBtn) clearBtn.hidden = true;
+      qInp.blur();
+      releaseModalKeyboard();
+      renderQueryList();
+      renderSelectedProductHistory();
+      syncResetListBtn();
+      scrollToPriceTitle(host, { afterKeyboard: true });
+      return true;
+    }
+    qInp.blur();
+    releaseModalKeyboard();
+    scrollToStatsTarget(() => qResEl.querySelector(".ph-suggest-row") || qResEl, { afterKeyboard: true });
+    return true;
+  };
+
+  const resetPricesList = () => {
+    sf.queryProductSearch = "";
+    sf.queryProductId = "";
+    sf.selectedPricePointIdx = -1;
+    qInp.value = "";
+    const clearBtn = qInp.parentElement?.querySelector(".search-clear");
+    if (clearBtn) clearBtn.hidden = true;
+    statsAc.hide();
+    qInp.blur();
+    releaseModalKeyboard();
+    renderQueryList();
+    renderSelectedProductHistory();
+    syncResetListBtn();
   };
 
   const getStatsSearchCandidates = () => {
@@ -1907,6 +1996,7 @@ function wirePricesTab({ archivedProductMap, archivedProductsList, sf }) {
     statsAc.hide();
     renderQueryList();
     renderSelectedProductHistory();
+    syncResetListBtn();
   });
   qInp.addEventListener("input", () => {
     sf.queryProductSearch = qInp.value;
@@ -1916,6 +2006,18 @@ function wirePricesTab({ archivedProductMap, archivedProductsList, sf }) {
     }
     renderQueryList();
     renderSelectedProductHistory();
+    syncResetListBtn();
+  });
+  qInp.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.keyCode === 13) {
+      if (confirmSearchSelection()) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+    }
+  });
+  qInp.addEventListener("search", () => {
+    if ((qInp.value || "").trim()) confirmSearchSelection();
   });
   statsAc = attachSearchAutocomplete(qInp, {
     getCandidates: getStatsSearchCandidates,
@@ -1927,11 +2029,15 @@ function wirePricesTab({ archivedProductMap, archivedProductsList, sf }) {
       }
       renderQueryList();
       renderSelectedProductHistory();
+      syncResetListBtn();
     }
   });
 
+  resetListBtn?.addEventListener("click", resetPricesList);
+
   renderQueryList();
   renderSelectedProductHistory();
+  syncResetListBtn();
 }
 
 function openStatsFiltersSheet({ resolvedReceipts, storeEntries, catEntries, topReceiptNames, sf, df, evaluateReceipt, onApply }) {

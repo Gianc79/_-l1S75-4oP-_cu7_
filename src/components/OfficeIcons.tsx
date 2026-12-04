@@ -42,6 +42,7 @@ export type OfficeIconName =
   | "book"
   | "info"
   | "logout"
+  | "list"
   | "listCheck"
   | "dots"
   | "dotsVertical"
@@ -460,6 +461,17 @@ export const OFFICE_ICONS: Record<OfficeIconName, string> = {
     <path d="M15.8 7.5L21.3 12L15.8 16.5V13.8H9.2C8.4 13.8 7.8 13.2 7.8 12.4V11.6C7.8 10.8 8.4 10.2 9.2 10.2H15.8V7.5Z" fill="url(#oi-coral)" stroke="#FFFFFF" stroke-width="0.85" stroke-linejoin="round"/>
   `),
 
+  /** Elenco / lista (scheda chiara con 3 righe puntate blu, azzurro e smeraldo) */
+  list: svgIcon(`
+    <rect x="2.6" y="3.2" width="18.8" height="17.6" rx="3.4" fill="url(#oi-paper)" stroke="#94A3B8" stroke-width="0.75"/>
+    <circle cx="6.8" cy="8.1" r="1.55" fill="url(#oi-blue)"/>
+    <rect x="10" y="7" width="8.6" height="2.2" rx="1.1" fill="url(#oi-blue)"/>
+    <circle cx="6.8" cy="12" r="1.55" fill="url(#oi-sky)"/>
+    <rect x="10" y="10.9" width="8.6" height="2.2" rx="1.1" fill="url(#oi-sky)"/>
+    <circle cx="6.8" cy="15.9" r="1.55" fill="url(#oi-emerald)"/>
+    <rect x="10" y="14.8" width="6.8" height="2.2" rx="1.1" fill="url(#oi-emerald)"/>
+  `),
+
   /** Lista della spesa (scheda verde smeraldo + foglio bianco + spunte smeraldo + clip oro) */
   listCheck: svgIcon(`
     <rect x="3.2" y="3.2" width="17.6" height="18.6" rx="3.2" fill="url(#oi-emerald)" stroke="#065F46" stroke-width="0.7"/>
@@ -596,6 +608,7 @@ export const OfficeUploadIcon = OFFICE_ICONS.upload;
 export const OfficeBookIcon = OFFICE_ICONS.book;
 export const OfficeInfoIcon = OFFICE_ICONS.info;
 export const OfficeLogoutIcon = OFFICE_ICONS.logout;
+export const OfficeListIcon = OFFICE_ICONS.list;
 export const OfficeListCheckIcon = OFFICE_ICONS.listCheck;
 export const OfficeDotsIcon = OFFICE_ICONS.dots;
 export const OfficeDotsVerticalIcon = OFFICE_ICONS.dotsVertical;

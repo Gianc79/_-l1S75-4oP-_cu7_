@@ -5582,6 +5582,13 @@ input[type="checkbox"].cb-3d:disabled {
   color: var(--primary);
 }
 
+.stats-price-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
 .stats-price-search-wrap {
   margin-bottom: 10px;
 }

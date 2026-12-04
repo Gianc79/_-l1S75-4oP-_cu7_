@@ -463,7 +463,7 @@ export async function renderProductForm() {
   const formTitle = isSaveAsNewMode
     ? "Salva nuovo articolo"
     : (isEditing ? "Modifica articolo" : "Nuovo articolo");
-  const formSubtitle = isSaveAsNewMode ? "Nuovo articolo da base esistente" : "Anagrafica e prezzi";
+  const formSubtitle = isSaveAsNewMode ? "da articolo esistente" : "Anagrafica e prezzi";
   updateHeader(formTitle, formSubtitle);
 
   const [dbCats, storesList, allProducts, allAssocs, allPrices, stg] = await Promise.all([
