@@ -170,7 +170,8 @@ function buildItemRow(receipt, rs, resolvedItem) {
   const storeName = rs?.name || "Senza negozio";
   const isSfuso = snap.packaging === "sfuso";
   const imballo = isSfuso ? "Sfuso" : "Confezione";
-  const um = snap.packUnit || "";
+  const um = resolvedItem.resolvedPackUnit || snap.packUnit || "";
+  const effPackQty = resolvedItem.resolvedPackUnit !== undefined ? resolvedItem.resolvedPackQty : snap.packQty;
   const isConfPz = !isSfuso && isPiecePackUnit(um);
 
   // - Sfuso -> Contenuto netto vuoto, Pz./Conf. vuoto
@@ -180,9 +181,9 @@ function buildItemRow(receipt, rs, resolvedItem) {
   let packPieces = null;
   if (!isSfuso) {
     if (isConfPz) {
-      if (Number.isFinite(snap.packQty) && snap.packQty > 0) packPieces = Math.round(snap.packQty);
+      if (Number.isFinite(effPackQty) && effPackQty > 0) packPieces = Math.round(effPackQty);
     } else {
-      if (Number.isFinite(snap.packQty) && snap.packQty > 0) netContent = snap.packQty;
+      if (Number.isFinite(effPackQty) && effPackQty > 0) netContent = effPackQty;
       if (Number.isInteger(resolvedItem.resolvedPackPieces) && resolvedItem.resolvedPackPieces > 0) {
         packPieces = resolvedItem.resolvedPackPieces;
       }

@@ -51,7 +51,7 @@ export const state = {
     dateFilter: { mode: "all", month: "", from: "", to: "", day: "" },
     storeKeys: [],
     categoryKeys: [],
-    receiptName: "",
+    receiptNames: [],
     monthlyView: "chart", // "chart" | "list"
     summaryPeriod: "monthly", // "monthly" | "weekly"
     selectedMonthKey: "",

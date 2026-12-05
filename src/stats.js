@@ -20,9 +20,9 @@ import {
   attachSearchAutocomplete,
   attachSearchClear,
   closeModal,
+  forceUppercaseInput,
   modal,
   releaseModalKeyboard,
-  resetGlobalInputUndoBaseline,
   updateHeader
 } from "./ui.js";
 import {
@@ -638,7 +638,10 @@ export async function renderStatsSection(host, opts = {}) {
   }
   if (!Array.isArray(sf.storeKeys)) sf.storeKeys = [];
   if (!Array.isArray(sf.categoryKeys)) sf.categoryKeys = [];
-  if (typeof sf.receiptName !== "string") sf.receiptName = "";
+  if (!Array.isArray(sf.receiptNames)) {
+    const legacyName = typeof sf.receiptName === "string" ? searchNorm(sf.receiptName) : "";
+    sf.receiptNames = legacyName ? [legacyName] : [];
+  }
   if (!["chart", "list"].includes(sf.monthlyView)) sf.monthlyView = "chart";
   if (!["monthly", "weekly"].includes(sf.summaryPeriod)) sf.summaryPeriod = "monthly";
   if (sf.selectedMonthKey !== null && typeof sf.selectedMonthKey !== "string") sf.selectedMonthKey = "";
@@ -652,7 +655,7 @@ export async function renderStatsSection(host, opts = {}) {
   // Pre-risoluzione di tutti gli scontrini archiviati
   const storeEntriesMap = new Map();
   const catEntriesMap = new Map();
-  const receiptNameFreq = new Map();
+  const receiptNameEntriesMap = new Map();
 
   const resolvedReceipts = receiptsRaw.map((r) => {
     const iso = receiptIsoDate(r);
@@ -663,11 +666,16 @@ export async function renderStatsSection(host, opts = {}) {
     }
     const tot = computeReceiptTotals(r);
     const recName = String(r.note || r.sourceListName || "").trim();
-    if (recName) {
-      const nk = searchNorm(recName);
-      if (!receiptNameFreq.has(nk)) receiptNameFreq.set(nk, { label: recName, count: 0 });
-      receiptNameFreq.get(nk).count += 1;
+    const nameKey = recName ? searchNorm(recName) : "__none__";
+    if (!receiptNameEntriesMap.has(nameKey)) {
+      receiptNameEntriesMap.set(nameKey, {
+        key: nameKey,
+        label: recName || "Senza nome",
+        count: 0,
+        isNone: !recName
+      });
     }
+    receiptNameEntriesMap.get(nameKey).count += 1;
 
     const items = (r.items || []).map((rawIt) => {
       const res = resolveReceiptItem(rawIt, pMap, cMap);
@@ -692,7 +700,7 @@ export async function renderStatsSection(host, opts = {}) {
       store: rs,
       storeKey,
       name: recName,
-      searchName: searchNorm(recName),
+      nameKey,
       tot,
       items
     };
@@ -701,6 +709,7 @@ export async function renderStatsSection(host, opts = {}) {
   // Pulizia eventuali chiavi filtro obsolete
   sf.storeKeys = sf.storeKeys.filter((k) => storeEntriesMap.has(k));
   sf.categoryKeys = sf.categoryKeys.filter((k) => catEntriesMap.has(k));
+  sf.receiptNames = sf.receiptNames.filter((k) => receiptNameEntriesMap.has(k));
 
   const storeEntries = [...storeEntriesMap.values()].sort((a, b) => {
     if (a.isNone && !b.isNone) return 1;
@@ -712,19 +721,17 @@ export async function renderStatsSection(host, opts = {}) {
     if (!a.isNone && b.isNone) return -1;
     return a.name.localeCompare(b.name, "it", { sensitivity: "base" });
   });
-  const topReceiptNames = [...receiptNameFreq.values()]
-    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, "it", { sensitivity: "base" }))
-    .slice(0, 10);
+  const receiptNameEntries = [...receiptNameEntriesMap.values()].sort((a, b) => {
+    if (a.isNone && !b.isNone) return 1;
+    if (!a.isNone && b.isNone) return -1;
+    return a.label.localeCompare(b.label, "it", { sensitivity: "base" });
+  });
 
   // Funzione di valutazione di uno scontrino rispetto a un set di filtri
-  const evaluateReceipt = (rec, { storeSet, catSet, nameQuery, checkDate, dateObj }) => {
+  const evaluateReceipt = (rec, { storeSet, catSet, nameSet, checkDate, dateObj }) => {
     if (checkDate && !matchesDateFilter(rec.iso, dateObj)) return null;
     if (storeSet && storeSet.size > 0 && !storeSet.has(rec.storeKey)) return null;
-    if (nameQuery) {
-      const exactMatch = receiptNameFreq.has(nameQuery);
-      const nameMatches = exactMatch ? rec.searchName === nameQuery : rec.searchName.includes(nameQuery);
-      if (!nameMatches) return null;
-    }
+    if (nameSet && nameSet.size > 0 && !nameSet.has(rec.nameKey)) return null;
 
     if (!catSet || catSet.size === 0) {
       return {
@@ -774,11 +781,11 @@ export async function renderStatsSection(host, opts = {}) {
 
   const activeStoreSet = new Set(sf.storeKeys);
   const activeCatSet = new Set(sf.categoryKeys);
-  const activeNameQuery = searchNorm(sf.receiptName || "");
+  const activeNameSet = new Set(sf.receiptNames);
   const hasCatFilter = activeCatSet.size > 0;
   const hasStoreFilter = activeStoreSet.size > 0;
   const hasDateFilter = isDateFilterActive(df);
-  const hasNameFilter = !!activeNameQuery;
+  const hasNameFilter = activeNameSet.size > 0;
 
   const evalAll = (opts) => {
     const out = [];
@@ -793,20 +800,20 @@ export async function renderStatsSection(host, opts = {}) {
   const scopedNoDate = evalAll({
     storeSet: activeStoreSet,
     catSet: activeCatSet,
-    nameQuery: activeNameQuery,
+    nameSet: activeNameSet,
     checkDate: false
   });
   const scopedAllStoresInWindow = evalAll({
     storeSet: null,
     catSet: activeCatSet,
-    nameQuery: activeNameQuery,
+    nameSet: activeNameSet,
     checkDate: true,
     dateObj: df
   });
   const filteredEval = evalAll({
     storeSet: activeStoreSet,
     catSet: activeCatSet,
-    nameQuery: activeNameQuery,
+    nameSet: activeNameSet,
     checkDate: true,
     dateObj: df
   });
@@ -1102,8 +1109,12 @@ export async function renderStatsSection(host, opts = {}) {
       activeFilterChips.push(`<button type="button" class="stats-active-chip is-cat" data-rm-cat="${esc(ck)}" title="Rimuovi filtro reparto"><span>${esc(ct.name)}</span><span class="stats-chip-x" aria-hidden="true">\u00D7</span></button>`);
     }
   }
-  if (hasNameFilter) {
-    activeFilterChips.push(`<button type="button" class="stats-active-chip is-name" data-rm-name="1" title="Rimuovi filtro nome spesa"><span>\u201C${esc(sf.receiptName.trim())}\u201D</span><span class="stats-chip-x" aria-hidden="true">\u00D7</span></button>`);
+  for (const nk of sf.receiptNames) {
+    const nm = receiptNameEntriesMap.get(nk);
+    if (nm) {
+      const chipTxt = nm.isNone ? esc(nm.label) : `\u201C${esc(nm.label)}\u201D`;
+      activeFilterChips.push(`<button type="button" class="stats-active-chip is-name" data-rm-name="${esc(nk)}" title="Rimuovi filtro nome spesa"><span>${chipTxt}</span><span class="stats-chip-x" aria-hidden="true">\u00D7</span></button>`);
+    }
   }
 
   const scopeMetaParts = [
@@ -1528,7 +1539,7 @@ export async function renderStatsSection(host, opts = {}) {
       resolvedReceipts,
       storeEntries,
       catEntries,
-      topReceiptNames,
+      receiptNameEntries,
       sf,
       df,
       evaluateReceipt,
@@ -1545,7 +1556,7 @@ export async function renderStatsSection(host, opts = {}) {
     df.day = "";
     sf.storeKeys = [];
     sf.categoryKeys = [];
-    sf.receiptName = "";
+    sf.receiptNames = [];
     renderStatsSection(host);
   });
 
@@ -1562,9 +1573,11 @@ export async function renderStatsSection(host, opts = {}) {
       renderStatsSection(host);
     });
   });
-  host.querySelector("[data-rm-name]")?.addEventListener("click", () => {
-    sf.receiptName = "";
-    renderStatsSection(host);
+  host.querySelectorAll("[data-rm-name]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      sf.receiptNames = sf.receiptNames.filter((k) => k !== btn.dataset.rmName);
+      renderStatsSection(host);
+    });
   });
 
   // Eventi Tab Andamento
@@ -2048,19 +2061,66 @@ function wirePricesTab({ archivedProductMap, archivedProductsList, sf, host }) {
   syncResetListBtn();
 }
 
-function openStatsFiltersSheet({ resolvedReceipts, storeEntries, catEntries, topReceiptNames, sf, df, evaluateReceipt, onApply }) {
+function openStatsFiltersSheet({ resolvedReceipts, storeEntries, catEntries, receiptNameEntries, sf, df, evaluateReceipt, onApply }) {
   const draftStores = new Set(sf.storeKeys || []);
   const draftCats = new Set(sf.categoryKeys || []);
-  let draftName = (sf.receiptName || "").slice(0, 20);
+  const draftNames = new Set(sf.receiptNames || []);
+
+  const filterConfigs = [
+    {
+      id: "statsAdvStores",
+      title: "Negozi",
+      allLabel: "Tutti i negozi",
+      allCountLabel: "Tutti",
+      gender: "m",
+      draftSet: draftStores,
+      options: storeEntries.map((st) => ({
+        key: st.key,
+        label: st.name,
+        isNone: !!st.isNone,
+        dotColor: (!st.isNone && storeHasColors(st)) ? st.bgColor : ""
+      }))
+    },
+    {
+      id: "statsAdvCats",
+      title: "Reparti",
+      allLabel: "Tutti i reparti",
+      allCountLabel: "Tutti",
+      gender: "m",
+      searchMaxLength: 25,
+      searchUppercase: true,
+      draftSet: draftCats,
+      options: catEntries.map((ct) => ({
+        key: ct.key,
+        label: ct.name,
+        isNone: !!ct.isNone,
+        dotColor: ""
+      }))
+    },
+    {
+      id: "statsAdvNames",
+      title: "Nome spesa",
+      allLabel: "Tutte le spese",
+      allCountLabel: "Tutte",
+      gender: "f",
+      draftSet: draftNames,
+      options: receiptNameEntries.map((nm) => ({
+        key: nm.key,
+        label: nm.label,
+        isNone: !!nm.isNone,
+        dotColor: "",
+        count: nm.count
+      }))
+    }
+  ];
 
   const countMatching = () => {
-    const nq = searchNorm(draftName);
     let cnt = 0;
     for (const rec of resolvedReceipts) {
       const ev = evaluateReceipt(rec, {
         storeSet: draftStores,
         catSet: draftCats,
-        nameQuery: nq,
+        nameSet: draftNames,
         checkDate: true,
         dateObj: df
       });
@@ -2069,7 +2129,59 @@ function openStatsFiltersSheet({ resolvedReceipts, storeEntries, catEntries, top
     return cnt;
   };
 
-  const body = `<div class="stats-adv-sheet" id="statsAdvSheet"></div>`;
+  const buildDropdownGroupHtml = (cfg) => {
+    const showSearch = cfg.options.length > 5;
+    const searchMaxAttr = Number.isInteger(cfg.searchMaxLength) && cfg.searchMaxLength > 0 ? ` maxlength="${cfg.searchMaxLength}"` : "";
+    const searchUpperAttr = cfg.searchUppercase ? ' autocapitalize="characters"' : "";
+    const searchCls = cfg.searchUppercase ? "dd-search force-upper" : "dd-search";
+    return `
+      <div class="stats-adv-group" data-dd-group="${cfg.id}">
+        <div class="stats-adv-group-head">
+          <span class="stats-adv-label">${esc(cfg.title)}</span>
+          <span class="muted small tnum" id="${cfg.id}Count"></span>
+        </div>
+        <div class="store-filter-wrap stats-adv-dd-wrap" data-stats-dd="${cfg.id}">
+          <button type="button" class="store-filter-trigger stats-adv-dd-trigger" id="${cfg.id}Trigger" aria-haspopup="listbox" aria-expanded="false">
+            <span class="filter-summary-txt" id="${cfg.id}Summary"></span>
+            <span class="dd-chevron">${ICONS.chevronDown}</span>
+          </button>
+          <div class="store-filter-menu stats-adv-dd-menu" id="${cfg.id}Menu" role="listbox" aria-multiselectable="true" hidden>
+            ${showSearch ? `
+              <div class="dd-search-wrap">
+                <input type="text" class="${searchCls}" placeholder="Cerca\u2026" autocomplete="off"${searchMaxAttr}${searchUpperAttr}>
+                <button type="button" class="dd-clear" hidden aria-label="Cancella testo">\u00D7</button>
+              </div>
+            ` : ""}
+            <div class="stats-adv-dd-list">
+              <label class="stats-adv-dd-opt is-all">
+                <input type="checkbox" class="cb-3d" data-dd-all="${cfg.id}">
+                <span class="stats-adv-dd-opt-label">${esc(cfg.allLabel)}</span>
+              </label>
+              ${cfg.options.map((opt) => `
+                <label class="stats-adv-dd-opt" data-dd-label="${esc(opt.label)}">
+                  <input type="checkbox" class="cb-3d" data-dd-opt="${cfg.id}" value="${esc(opt.key)}">
+                  <span class="stats-adv-dd-opt-label${opt.isNone ? " it" : ""}">
+                    ${opt.dotColor ? `<span class="stats-chip-dot" style="background:${esc(opt.dotColor)}"></span>` : ""}
+                    <span class="stats-adv-dd-opt-txt">${esc(opt.label)}</span>
+                  </span>
+                  ${Number.isFinite(opt.count) ? `<span class="stats-adv-dd-cnt tnum">${opt.count}</span>` : ""}
+                </label>
+              `).join("")}
+              <div class="filter-empty-msg muted small" hidden>Nessun risultato.</div>
+            </div>
+            <div class="stats-adv-dd-foot">
+              <button type="button" class="stats-adv-dd-clear-btn" data-dd-clear-sel="${cfg.id}">Deseleziona</button>
+              <button type="button" class="stats-adv-dd-close-btn" data-dd-close="${cfg.id}">Chiudi</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  };
+
+  const body = `<div class="stats-adv-sheet" id="statsAdvSheet">${filterConfigs.map(buildDropdownGroupHtml).join("")}</div>`;
+
+  let syncAllDropdowns = () => {};
 
   modal("Filtri Statistiche", body, [
     {
@@ -2078,8 +2190,8 @@ function openStatsFiltersSheet({ resolvedReceipts, storeEntries, catEntries, top
       action: () => {
         draftStores.clear();
         draftCats.clear();
-        draftName = "";
-        renderSheet();
+        draftNames.clear();
+        syncAllDropdowns();
       }
     },
     {
@@ -2089,15 +2201,16 @@ function openStatsFiltersSheet({ resolvedReceipts, storeEntries, catEntries, top
       action: () => {
         sf.storeKeys = [...draftStores];
         sf.categoryKeys = [...draftCats];
-        sf.receiptName = draftName.trim().slice(0, 20);
+        sf.receiptNames = [...draftNames];
         closeModal(false);
         onApply();
       }
     }
-  ], { alignTop: true, blueHeader: true, closeButton: true, backdropClose: false });
+  ], { alignTop: true, blueHeader: true, stickyFooter: true, closeButton: true, backdropClose: false });
 
   const sheetEl = $("#statsAdvSheet");
   const applyBtn = $("#statsAdvApplyBtn");
+  if (!sheetEl) return;
 
   const syncApplyBadge = () => {
     if (!applyBtn) return;
@@ -2105,135 +2218,173 @@ function openStatsFiltersSheet({ resolvedReceipts, storeEntries, catEntries, top
     applyBtn.innerHTML = `<span class="df-apply-inner"><span>Applica</span><span class="df-apply-badge tnum">${cnt}</span></span>`;
   };
 
-  const renderSheet = () => {
-    if (!sheetEl) return;
-    const prevCatScroll = sheetEl.querySelector(".stats-adv-chips-scroll")?.scrollTop || 0;
-    sheetEl.innerHTML = `
-      <div class="stats-adv-group">
-        <div class="stats-adv-group-head">
-          <span class="stats-adv-label">Negozi</span>
-          <span class="muted small">${draftStores.size ? `${draftStores.size} selezionati` : "Tutti"}</span>
-        </div>
-        <div class="stats-adv-chips">
-          <button type="button" class="filter-chip${draftStores.size === 0 ? " active" : ""}" data-adv-store="__all__">Tutti</button>
-          ${storeEntries.map((st) => {
-            const isSel = draftStores.has(st.key);
-            const hasCol = !st.isNone && storeHasColors(st);
-            const dot = hasCol ? `<span class="stats-chip-dot" style="background:${esc(st.bgColor)}"></span>` : "";
-            return `<button type="button" class="filter-chip${isSel ? " active" : ""}" data-adv-store="${esc(st.key)}">${dot}<span>${esc(st.name)}</span></button>`;
-          }).join("")}
-        </div>
-      </div>
+  const closeMenu = (cfg) => {
+    const trigger = $(`#${cfg.id}Trigger`);
+    const menu = $(`#${cfg.id}Menu`);
+    if (menu) menu.hidden = true;
+    if (trigger) trigger.setAttribute("aria-expanded", "false");
+  };
 
-      <div class="stats-adv-group">
-        <div class="stats-adv-group-head">
-          <span class="stats-adv-label">Reparti</span>
-          <span class="muted small">${draftCats.size ? `${draftCats.size} selezionati` : "Tutti"}</span>
-        </div>
-        <div class="stats-adv-chips stats-adv-chips-scroll">
-          <button type="button" class="filter-chip${draftCats.size === 0 ? " active" : ""}" data-adv-cat="__all__">Tutti</button>
-          ${catEntries.map((ct) => {
-            const isSel = draftCats.has(ct.key);
-            return `<button type="button" class="filter-chip${isSel ? " active" : ""}" data-adv-cat="${esc(ct.key)}">${esc(ct.name)}</button>`;
-          }).join("")}
-        </div>
-      </div>
+  const syncDropdownUI = (cfg) => {
+    const n = cfg.draftSet.size;
+    const countEl = $(`#${cfg.id}Count`);
+    const trigger = $(`#${cfg.id}Trigger`);
+    const summaryEl = $(`#${cfg.id}Summary`);
+    const menu = $(`#${cfg.id}Menu`);
+    if (!trigger || !menu) return;
 
-      <div class="stats-adv-group">
-        <div class="stats-adv-group-head">
-          <span class="stats-adv-label">Nome spesa <span class="label-hint">(max 20)</span></span>
-          <span class="muted small">Note o lista origine</span>
-        </div>
-        <div class="search-wrap">
-          <input type="search" id="statsAdvNameInput" class="search-input" maxlength="20" enterkeyhint="done" autocomplete="off" value="${esc(draftName)}">
-        </div>
-        ${topReceiptNames.length ? `
-          <div class="stats-adv-chips" style="margin-top:8px">
-            ${topReceiptNames.map((n) => {
-              const isAct = searchNorm(draftName) === searchNorm(n.label);
-              return `<button type="button" class="filter-chip${isAct ? " active" : ""}" data-adv-name="${esc(n.label)}">${esc(n.label)} <span class="chip-cnt tnum">${n.count}</span></button>`;
-            }).join("")}
-          </div>
-        ` : ""}
-      </div>
-    `;
+    if (countEl) {
+      if (n === 0) {
+        countEl.textContent = cfg.allCountLabel;
+      } else if (n === 1) {
+        countEl.textContent = cfg.gender === "f" ? "1 selezionata" : "1 selezionato";
+      } else {
+        countEl.textContent = cfg.gender === "f" ? `${n} selezionate` : `${n} selezionati`;
+      }
+    }
 
-    const catScrollEl = sheetEl.querySelector(".stats-adv-chips-scroll");
-    if (catScrollEl && prevCatScroll > 0) catScrollEl.scrollTop = prevCatScroll;
+    trigger.classList.toggle("has-filter", n > 0);
+    if (summaryEl) {
+      if (n === 0) {
+        summaryEl.innerHTML = esc(cfg.allLabel);
+      } else {
+        const selectedOpts = cfg.options.filter((o) => cfg.draftSet.has(o.key));
+        if (selectedOpts.length === 1) {
+          const o = selectedOpts[0];
+          const dot = o.dotColor ? `<span class="stats-chip-dot" style="background:${esc(o.dotColor)}"></span>` : "";
+          summaryEl.innerHTML = `${dot}<span class="stats-adv-dd-summary-txt${o.isNone ? " it" : ""}">${esc(o.label)}</span>`;
+        } else {
+          summaryEl.innerHTML = `<span class="stats-adv-dd-summary-txt">${esc(selectedOpts.map((o) => o.label).join(", "))}</span>`;
+        }
+      }
+    }
 
+    const allCb = menu.querySelector(`[data-dd-all="${cfg.id}"]`);
+    if (allCb) {
+      allCb.checked = n === 0;
+      allCb.closest(".stats-adv-dd-opt")?.classList.toggle("is-checked", n === 0);
+    }
+
+    menu.querySelectorAll(`[data-dd-opt="${cfg.id}"]`).forEach((cb) => {
+      const isSel = cfg.draftSet.has(cb.value);
+      cb.checked = isSel;
+      cb.closest(".stats-adv-dd-opt")?.classList.toggle("is-checked", isSel);
+    });
+
+    const clearSelBtn = menu.querySelector(`[data-dd-clear-sel="${cfg.id}"]`);
+    if (clearSelBtn) clearSelBtn.disabled = n === 0;
+  };
+
+  syncAllDropdowns = () => {
+    for (const cfg of filterConfigs) syncDropdownUI(cfg);
     syncApplyBadge();
+  };
 
-    sheetEl.querySelectorAll("[data-adv-store]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const k = btn.dataset.advStore;
-        if (k === "__all__") draftStores.clear();
-        else if (draftStores.has(k)) draftStores.delete(k);
-        else draftStores.add(k);
-        renderSheet();
-      });
-    });
+  for (const cfg of filterConfigs) {
+    const trigger = $(`#${cfg.id}Trigger`);
+    const menu = $(`#${cfg.id}Menu`);
+    if (!trigger || !menu) continue;
 
-    sheetEl.querySelectorAll("[data-adv-cat]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const k = btn.dataset.advCat;
-        if (k === "__all__") draftCats.clear();
-        else if (draftCats.has(k)) draftCats.delete(k);
-        else draftCats.add(k);
-        renderSheet();
-      });
-    });
+    const searchInp = menu.querySelector(".dd-search");
+    const searchClr = menu.querySelector(".dd-clear");
+    const allRow = menu.querySelector(".stats-adv-dd-opt.is-all");
+    const optRows = [...menu.querySelectorAll(".stats-adv-dd-opt[data-dd-label]")];
+    const emptyMsg = menu.querySelector(".filter-empty-msg");
 
-    const nameInp = $("#statsAdvNameInput");
-    if (nameInp) {
-      nameInp.dataset.undoInitial = draftName;
-      attachSearchClear(nameInp, () => {
-        draftName = "";
-        syncApplyBadge();
-        sheetEl.querySelectorAll("[data-adv-name]").forEach((b) => b.classList.remove("active"));
-      });
-      nameInp.addEventListener("input", () => {
-        if (nameInp.value.length > 20) nameInp.value = nameInp.value.slice(0, 20);
-        draftName = nameInp.value;
-        const curN = searchNorm(draftName);
-        sheetEl.querySelectorAll("[data-adv-name]").forEach((b) => {
-          b.classList.toggle("active", curN && searchNorm(b.dataset.advName) === curN);
-        });
-        syncApplyBadge();
-      });
-      nameInp.addEventListener("blur", () => {
-        nameInp.value = nameInp.value.trim().slice(0, 20);
-        draftName = nameInp.value;
-        const clearBtn = nameInp.parentElement?.querySelector(".search-clear");
-        if (clearBtn) clearBtn.hidden = !nameInp.value;
-        const curN = searchNorm(draftName);
-        sheetEl.querySelectorAll("[data-adv-name]").forEach((b) => {
-          b.classList.toggle("active", curN && searchNorm(b.dataset.advName) === curN);
-        });
-        syncApplyBadge();
-      });
-      nameInp.addEventListener("keydown", (e) => {
+    const maxLen = Number.isInteger(cfg.searchMaxLength) && cfg.searchMaxLength > 0 ? cfg.searchMaxLength : 0;
+    if (searchInp && maxLen) searchInp.maxLength = maxLen;
+    if (searchInp && cfg.searchUppercase) forceUppercaseInput(searchInp);
+
+    const applySearch = () => {
+      if (!searchInp) return;
+      if (maxLen && searchInp.value.length > maxLen) {
+        searchInp.value = searchInp.value.slice(0, maxLen);
+      }
+      const q = searchNorm(searchInp.value || "");
+      if (searchClr) searchClr.hidden = !searchInp.value;
+      if (allRow) allRow.hidden = !!q;
+      let visible = 0;
+      for (const row of optRows) {
+        const match = !q || searchNorm(row.dataset.ddLabel || "").includes(q);
+        row.hidden = !match;
+        if (match) visible++;
+      }
+      if (emptyMsg) emptyMsg.hidden = !q || visible > 0;
+    };
+
+    if (searchInp) {
+      searchInp.addEventListener("input", applySearch);
+      searchInp.addEventListener("keydown", (e) => {
         if (e.key === "Enter" || e.keyCode === 13) {
           e.preventDefault();
-          nameInp.value = nameInp.value.trim().slice(0, 20);
-          draftName = nameInp.value;
-          resetGlobalInputUndoBaseline(nameInp, nameInp.value);
-          const clearBtn = nameInp.parentElement?.querySelector(".search-clear");
-          if (clearBtn) clearBtn.hidden = !nameInp.value;
-          syncApplyBadge();
-          nameInp.blur();
+          searchInp.blur();
           releaseModalKeyboard();
         }
       });
     }
+    if (searchClr && searchInp) {
+      searchClr.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        searchInp.value = "";
+        applySearch();
+        searchInp.focus();
+      });
+    }
 
-    sheetEl.querySelectorAll("[data-adv-name]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const val = (btn.dataset.advName || "").slice(0, 20);
-        draftName = searchNorm(draftName) === searchNorm(val) ? "" : val;
-        renderSheet();
+    trigger.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const willOpen = menu.hidden;
+      for (const other of filterConfigs) {
+        if (other.id !== cfg.id) closeMenu(other);
+      }
+      if (willOpen) {
+        if (searchInp && searchInp.value) {
+          searchInp.value = "";
+          applySearch();
+        }
+        menu.hidden = false;
+        trigger.setAttribute("aria-expanded", "true");
+      } else {
+        closeMenu(cfg);
+      }
+    });
+
+    const allCb = menu.querySelector(`[data-dd-all="${cfg.id}"]`);
+    allCb?.addEventListener("change", () => {
+      if (allCb.checked) {
+        cfg.draftSet.clear();
+      } else if (cfg.draftSet.size === 0) {
+        allCb.checked = true;
+      }
+      syncDropdownUI(cfg);
+      syncApplyBadge();
+    });
+
+    menu.querySelectorAll(`[data-dd-opt="${cfg.id}"]`).forEach((cb) => {
+      cb.addEventListener("change", () => {
+        if (cb.checked) cfg.draftSet.add(cb.value);
+        else cfg.draftSet.delete(cb.value);
+        syncDropdownUI(cfg);
+        syncApplyBadge();
       });
     });
-  };
 
-  renderSheet();
+    menu.querySelector(`[data-dd-clear-sel="${cfg.id}"]`)?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      cfg.draftSet.clear();
+      syncDropdownUI(cfg);
+      syncApplyBadge();
+    });
+
+    menu.querySelector(`[data-dd-close="${cfg.id}"]`)?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (document.activeElement instanceof HTMLElement && menu.contains(document.activeElement)) {
+        document.activeElement.blur();
+      }
+      closeMenu(cfg);
+    });
+  }
+
+  syncAllDropdowns();
 }

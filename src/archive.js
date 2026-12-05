@@ -221,10 +221,30 @@ export function resolveReceiptItem(it, pMap = null, cMap = null) {
     const itemName = (lf.itemName || liveProd.name || snap.itemName || "Articolo").trim();
     const brand = String((lf.isLegacy ? (liveProd.brand || it?.productBrandSnapshot) : lf.brand) || "").trim();
     const isSfuso = snap.packaging === "sfuso";
-    const netPart = snap.netPart;
+    const bothConfezione = !isSfuso && lf.packaging === "confezione";
+    const livePackUnit = normalizeSnapshotPackUnit(lf.packUnit);
+    const confUnitChanged = bothConfezione && livePackUnit !== snap.packUnit;
+
+    let effectivePackUnit = snap.packUnit;
+    let effectivePackQty = snap.packQty;
+    let netPart = snap.netPart;
+    if (confUnitChanged) {
+      effectivePackUnit = livePackUnit;
+      const rawLiveQty = Number.isFinite(Number(liveProd.packQty)) && Number(liveProd.packQty) > 0
+        ? Math.round(Number(liveProd.packQty) * 1e3) / 1e3
+        : (lf.packQtyStr ? parseQty(lf.packQtyStr) : null);
+      const validLiveQty = Number.isFinite(rawLiveQty) && rawLiveQty > 0
+        ? Math.round(rawLiveQty * 1e3) / 1e3
+        : null;
+      effectivePackQty = isPiecePackUnit(effectivePackUnit)
+        ? validLiveQty
+        : (validLiveQty !== null ? validLiveQty : snap.packQty);
+      netPart = formatProductNetParts(effectivePackQty, effectivePackUnit, true, "confezione", null).netPart;
+    }
+
     let effectivePackPieces = null;
-    if (!isSfuso && !isPiecePackUnit(snap.packUnit)) {
-      if (lf.packaging === "confezione" && !isPiecePackUnit(lf.packUnit)) {
+    if (!isSfuso && !isPiecePackUnit(effectivePackUnit)) {
+      if (bothConfezione && !isPiecePackUnit(livePackUnit)) {
         effectivePackPieces = Number.isInteger(lf.packPieces) && lf.packPieces > 1 && lf.packPieces <= 9999 ? lf.packPieces : null;
       } else {
         effectivePackPieces = snap.packPieces;
@@ -245,6 +265,8 @@ export function resolveReceiptItem(it, pMap = null, cMap = null) {
       resolvedTitleHtml,
       resolvedItemName: itemName,
       resolvedBrand: brand,
+      resolvedPackUnit: effectivePackUnit,
+      resolvedPackQty: effectivePackQty,
       resolvedPackPieces: effectivePackPieces,
       resolvedCategoryId: liveCat ? liveCat.id : null,
       resolvedCategoryName: liveCat ? liveCat.name : "Senza reparto",
@@ -263,6 +285,8 @@ export function resolveReceiptItem(it, pMap = null, cMap = null) {
     resolvedTitleHtml: formatReceiptItemNameHtml(title),
     resolvedItemName: snap.itemName,
     resolvedBrand: brand,
+    resolvedPackUnit: snap.packUnit,
+    resolvedPackQty: snap.packQty,
     resolvedPackPieces: snap.packPieces,
     resolvedCategoryId: liveCat ? liveCat.id : (it?.categoryId || null),
     resolvedCategoryName,
@@ -342,7 +366,6 @@ export function prepareFrozenReceiptsForProductDelete(productIdsSet, pMap, cMap,
     let changed = false;
     const nextItems = (r.items || []).map((it) => {
       if (!it.productId || !productIdsSet.has(it.productId)) return it;
-      const snap = extractSnapshotParts(it);
       const res = resolveReceiptItem(it, pMap, cMap);
       changed = true;
       return {
@@ -352,8 +375,8 @@ export function prepareFrozenReceiptsForProductDelete(productIdsSet, pMap, cMap,
         productBrandSnapshot: res.resolvedBrand,
         categoryId: res.resolvedCategoryId,
         categoryNameSnapshot: res.resolvedCategoryName,
-        packUnitSnapshot: snap.packUnit,
-        packQtySnapshot: snap.packQty,
+        packUnitSnapshot: res.resolvedPackUnit,
+        packQtySnapshot: res.resolvedPackQty,
         packPiecesSnapshot: res.resolvedPackPieces
       };
     });
