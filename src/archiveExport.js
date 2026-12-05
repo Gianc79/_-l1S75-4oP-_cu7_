@@ -1,14 +1,13 @@
 // Modulo dedicato esportazione Archivio Spese in Excel (.xlsx OOXML nativo con Tabella), JSON piatto e CSV (v. 2.07)
-import { Capacitor, registerPlugin } from "@capacitor/core";
+import { Capacitor } from "@capacitor/core";
 import { Directory, Encoding, Filesystem } from "@capacitor/filesystem";
 import { Share } from "@capacitor/share";
 import { strToU8, zipSync } from "fflate";
 import { APP_NAME, APP_VERSION } from "./data.js";
 import { isPiecePackUnit, now } from "./calculations.js";
 import { extractSnapshotParts, receiptIsoDate, resolveReceiptItem, resolveReceiptStore, sortResolvedReceiptItems } from "./archive.js";
+import { BackupSaver } from "./history.js";
 import { showToast } from "./ui.js";
-
-const BackupSaver = registerPlugin("BackupSaver");
 
 const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const JSON_MIME = "application/json";

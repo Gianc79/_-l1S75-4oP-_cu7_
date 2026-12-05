@@ -10,7 +10,7 @@ import { bindSwipeDelete, closeModal, confirmDialog, modal, releaseModalKeyboard
 import { renderList } from "./shoppingList.js";
 import { render } from "./router.js";
 
-const BackupSaver = registerPlugin("BackupSaver");
+export const BackupSaver = registerPlugin("BackupSaver");
 
 export async function currentSavedListId() {
   const cur = await settings();

@@ -6,6 +6,7 @@ import { activeItems, delOne, getAll, getOne, putOne, txDone } from "./storage.j
 import { attachSearchClear, bindSwipeDelete, closeModal, confirmDialog, customDropdown, goBack, modal, releaseModalKeyboard, resetGlobalInputUndoBaseline, selectAllOnFocus, setPage, showToast, showUndoToast, singleFilterHtml, swipeWrap, updateHeader, updateSingleFilterUI, wireCustomDropdown, wireSingleFilter } from "./ui.js";
 import { currentSavedListId } from "./history.js";
 import { render } from "./router.js";
+import { exportFilteredArchive } from "./archiveExport.js";
 
 const ADJUSTMENT_PRESETS = {
   add: [
@@ -1232,18 +1233,14 @@ export async function renderArchive() {
       ? "Tutti i negozi"
       : (storeFilterMap.get(af.storeFilter)?.name || "Negozio");
     const dateLabel = getDateLabel();
-    const hasFilter = af.storeFilter !== "all" || isDateActive() || hasQuery;
-
-    const totalItemsCount = showItemMode
-      ? matchedItems.length
-      : filteredReceipts.reduce((acc, r) => acc + (Array.isArray(r.items) ? r.items.length : 0), 0);
-    const totalAdjCount = showItemMode
-      ? 0
-      : filteredReceipts.reduce((acc, r) => acc + (Array.isArray(r.adjustments) ? r.adjustments.length : 0), 0);
 
     const scopeSummary = showItemMode
-      ? `Verranno esportati esclusivamente i <strong>${matchedItems.length} ${matchedItems.length === 1 ? "articolo filtrato" : "articoli filtrati"}</strong>.`
-      : `Verranno esportati <strong>${filteredReceipts.length} ${filteredReceipts.length === 1 ? "scontrino" : "scontrini"}</strong>${hasFilter ? " filtrati" : ""} (${totalItemsCount} ${totalItemsCount === 1 ? "articolo" : "articoli"}${totalAdjCount > 0 ? ` + ${totalAdjCount} ${totalAdjCount === 1 ? "voce cassa" : "voci cassa"}` : ""}).`;
+      ? (matchedItems.length === 1
+          ? "Verr\u00E0 esportato <strong>1 articolo</strong> filtrato."
+          : `Verranno esportati <strong>${matchedItems.length} articoli</strong> filtrati.`)
+      : (filteredReceipts.length === 1
+          ? "Verr\u00E0 esportato <strong>1 scontrino</strong> filtrato."
+          : `Verranno esportati <strong>${filteredReceipts.length} scontrini</strong> filtrati.`);
 
     const body = `
       <div class="export-archive-sheet">
@@ -1295,7 +1292,6 @@ export async function renderArchive() {
           const selectedFmt = document.querySelector('input[name="archExportFormat"]:checked')?.value;
           const format = selectedFmt === "json" || selectedFmt === "csv" ? selectedFmt : "xlsx";
           try {
-            const { exportFilteredArchive } = await import("./archiveExport.js");
             const ok = await exportFilteredArchive({
               format,
               mode: showItemMode ? "items" : "receipts",
