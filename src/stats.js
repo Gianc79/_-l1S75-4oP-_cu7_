@@ -692,7 +692,7 @@ export async function renderStatsSection(host, opts = {}) {
       store: rs,
       storeKey,
       name: recName,
-      searchName: searchNorm(`${r.note || ""} ${r.sourceListName || ""}`),
+      searchName: searchNorm(recName),
       tot,
       items
     };
@@ -720,7 +720,11 @@ export async function renderStatsSection(host, opts = {}) {
   const evaluateReceipt = (rec, { storeSet, catSet, nameQuery, checkDate, dateObj }) => {
     if (checkDate && !matchesDateFilter(rec.iso, dateObj)) return null;
     if (storeSet && storeSet.size > 0 && !storeSet.has(rec.storeKey)) return null;
-    if (nameQuery && !rec.searchName.includes(nameQuery)) return null;
+    if (nameQuery) {
+      const exactMatch = receiptNameFreq.has(nameQuery);
+      const nameMatches = exactMatch ? rec.searchName === nameQuery : rec.searchName.includes(nameQuery);
+      if (!nameMatches) return null;
+    }
 
     if (!catSet || catSet.size === 0) {
       return {
@@ -916,12 +920,23 @@ export async function renderStatsSection(host, opts = {}) {
   const avgTicketMinor = filteredEval.length ? Math.round(totalSpentMinor / filteredEval.length) : 0;
   const savingsPct = totalListMinor > 0 ? (totalSavingsMinor / totalListMinor) * 100 : 0;
 
-  // Calcolo Ultimi 30 gg / Ultimi 7 gg e media storica sullo stesso perimetro non-date (per discostamento KPI 2 & KPI 3)
+  // Calcolo Ultimi 30 gg / Ultimi 7 gg sul perimetro filtrato e media storica sullo stesso perimetro non-date (per discostamento KPI 2 & KPI 3)
   const last30From = shiftIsoDays(todayIso, -29);
   const last7From = shiftIsoDays(todayIso, -6);
   let last30Minor = 0;
   let last30Count = 0;
   let last7Minor = 0;
+  for (const ev of filteredEval) {
+    if (ev.rec.iso) {
+      if (ev.rec.iso >= last30From && ev.rec.iso <= todayIso) {
+        last30Minor += ev.spentMinor;
+        last30Count += 1;
+      }
+      if (ev.rec.iso >= last7From && ev.rec.iso <= todayIso) {
+        last7Minor += ev.spentMinor;
+      }
+    }
+  }
   let histTotalMinor = 0;
   let histMinIso = "";
   let histMaxIso = "";
@@ -930,13 +945,6 @@ export async function renderStatsSection(host, opts = {}) {
     if (ev.rec.iso) {
       if (!histMinIso || ev.rec.iso < histMinIso) histMinIso = ev.rec.iso;
       if (!histMaxIso || ev.rec.iso > histMaxIso) histMaxIso = ev.rec.iso;
-      if (ev.rec.iso >= last30From && ev.rec.iso <= todayIso) {
-        last30Minor += ev.spentMinor;
-        last30Count += 1;
-      }
-      if (ev.rec.iso >= last7From && ev.rec.iso <= todayIso) {
-        last7Minor += ev.spentMinor;
-      }
     }
   }
   const histEndIso = histMaxIso > todayIso ? histMaxIso : todayIso;

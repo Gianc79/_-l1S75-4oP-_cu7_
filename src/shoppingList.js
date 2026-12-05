@@ -781,13 +781,14 @@ async function openReplaceItemPicker(itemId, returnOpts = {}) {
 
 // Editor rapido "Modifica assegnazioni" per aggiungere un nuovo articolo scelto dal picker
 export async function openNewListItemEditor(productId, opts = {}) {
-  const [dbProd, storesList, assocs, prices, cats, stg] = await Promise.all([
+  const [dbProd, storesList, assocs, prices, cats, stg, archivedReceipts] = await Promise.all([
     getOne("products", productId),
     allStoresSorted(),
     getAll("productStores"),
     getAll("productPrices"),
     allCategoriesSorted(),
-    settings()
+    settings(),
+    getAll("archivedReceipts")
   ]);
   const prod = opts.pendingProductSave?.product || dbProd;
   if (!prod) return;
@@ -805,6 +806,33 @@ export async function openNewListItemEditor(productId, opts = {}) {
   const catName = opts.pendingProductSave?.pendingCategory?.name
     || (prod.categoryId ? (cats.find((c) => c.id === prod.categoryId)?.name || "") : "");
 
+  // Ultimo prezzo unitario scontato (> 0) nello storico archiviato per singolo supermercato (Opzione B)
+  const sortedReceipts = [...archivedReceipts].sort((a, b) => {
+    const da = String(a.purchaseDate || (a.archivedAt || "").slice(0, 10));
+    const db = String(b.purchaseDate || (b.archivedAt || "").slice(0, 10));
+    if (da !== db) return db.localeCompare(da);
+    return String(b.archivedAt || "").localeCompare(String(a.archivedAt || ""));
+  });
+  const archivedPromoByStore = new Map();
+  for (const r of sortedReceipts) {
+    if (!r.storeId || archivedPromoByStore.has(r.storeId)) continue;
+    for (const it of (r.items || [])) {
+      if (it.productId !== prod.id) continue;
+      const eff = Number(it.effectiveUnitPriceMinor);
+      if (
+        it.isPromo &&
+        !it.priceMissing &&
+        it.effectiveUnitPriceMinor !== null &&
+        it.effectiveUnitPriceMinor !== undefined &&
+        Number.isFinite(eff) &&
+        eff > 0
+      ) {
+        archivedPromoByStore.set(r.storeId, eff);
+        break;
+      }
+    }
+  }
+
   let defaultStore = opts.preselectedStoreId || "";
   if (!defaultStore && state.selectedStore !== "all" && state.selectedStore !== "__none__") {
     defaultStore = state.selectedStore;
@@ -814,13 +842,22 @@ export async function openNewListItemEditor(productId, opts = {}) {
     defaultStore = stg.defaultStoreId;
   }
 
+  const initStoreId = defaultStore || null;
+  const initListMinor = initStoreId ? (priceLookup.get(`${prod.id}|${initStoreId}`)?.amountMinor ?? null) : null;
+  const rawInitPromo = initStoreId ? (archivedPromoByStore.get(initStoreId) ?? null) : null;
+  const initArchivedPromoMinor = (
+    rawInitPromo !== null &&
+    rawInitPromo > 0 &&
+    (initListMinor === null || rawInitPromo < initListMinor)
+  ) ? rawInitPromo : null;
+
   const baseItem = {
     id: null,
     productId: prod.id,
-    storeId: defaultStore || null,
+    storeId: initStoreId,
     quantity: 1,
     manualAmountMinor: null,
-    manualUnitPriceMinor: null,
+    manualUnitPriceMinor: initArchivedPromoMinor,
     checked: false
   };
   const draftItem = opts.draftItem ? { ...baseItem, ...opts.draftItem, productId: prod.id } : baseItem;
@@ -837,6 +874,7 @@ export async function openNewListItemEditor(productId, opts = {}) {
     savedItem: null,
     storesList,
     priceLookup,
+    archivedPromoByStore,
     pendingProductSave: opts.pendingProductSave || null,
     onReturn: typeof opts.onReturn === "function" ? opts.onReturn : undefined,
     instant: !!opts.instant
@@ -889,7 +927,7 @@ async function openItemEditor(itemId, extra = {}) {
   });
 }
 
-async function openUnifiedItemSheet({ mode, product, sourceProductId = null, categoryName = "", item, savedItem = null, storesList, priceLookup, pendingProductSave = null, pendingReplaceProduct = null, onReturn = undefined, instant = false }) {
+async function openUnifiedItemSheet({ mode, product, sourceProductId = null, categoryName = "", item, savedItem = null, storesList, priceLookup, archivedPromoByStore = null, pendingProductSave = null, pendingReplaceProduct = null, onReturn = undefined, instant = false }) {
   const isAdd = mode === "add";
   const dp = productDisplayParts(product);
   const du = displayUnit(product);
@@ -900,6 +938,17 @@ async function openUnifiedItemSheet({ mode, product, sourceProductId = null, cat
     if (!sid) return null;
     const pr = priceLookup.get(`${product.id}|${sid}`);
     return pr ? pr.amountMinor : null;
+  };
+  const getArchivedPromoFor = (sid, listMinor) => {
+    if (!sid || !archivedPromoByStore) return null;
+    const promoMinor = archivedPromoByStore.get(sid);
+    if (promoMinor === undefined || promoMinor === null || !Number.isFinite(promoMinor) || promoMinor <= 0) {
+      return null;
+    }
+    if (listMinor !== null && listMinor !== undefined && !Number.isNaN(listMinor) && promoMinor >= listMinor) {
+      return null;
+    }
+    return promoMinor;
   };
 
   let curStoreId = initStoreId;
@@ -1223,12 +1272,21 @@ async function openUnifiedItemSheet({ mode, product, sourceProductId = null, cat
       listPrInp.value = "";
       listPrInp.disabled = true;
       resetGlobalInputUndoBaseline(listPrInp, "");
+      if (isAdd && !freeCb.checked) {
+        promoPrInp.value = "";
+        promoPrInp.classList.remove("invalid");
+      }
     } else {
       listPrInp.disabled = false;
       const catPr = getCatalogPriceFor(curStoreId);
       const fmtVal = fmtEurInput(catPr);
       listPrInp.value = fmtVal;
       resetGlobalInputUndoBaseline(listPrInp, fmtVal);
+      if (isAdd && !freeCb.checked) {
+        const nextPromo = getArchivedPromoFor(curStoreId, catPr);
+        promoPrInp.value = fmtEurInput(nextPromo);
+        promoPrInp.classList.remove("invalid");
+      }
     }
     recalcSubtotal();
   });
