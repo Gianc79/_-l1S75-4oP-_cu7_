@@ -3647,6 +3647,104 @@ input[type="checkbox"].cb-3d:disabled {
   color: var(--text);
 }
 
+.archive-page-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.export-archive-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.export-archive-summary {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--text);
+}
+
+.export-format-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.export-format-opt {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 12px 13px;
+  border: 1.5px solid #cbd9e8;
+  border-radius: 12px;
+  background: #ffffff;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.export-format-opt input[type="radio"] {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  pointer-events: none;
+}
+
+.export-format-radio {
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  border-radius: 50%;
+  border: 2px solid #94a3b8;
+  background: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.export-format-radio::after {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #174372;
+  transform: scale(0);
+  transition: transform 0.16s ease;
+}
+
+.export-format-opt.is-selected {
+  border-color: #174372;
+  background: #f0f7ff;
+  box-shadow: 0 2px 6px rgba(23, 67, 114, 0.1);
+}
+
+.export-format-opt.is-selected .export-format-radio {
+  border-color: #174372;
+}
+
+.export-format-opt.is-selected .export-format-radio::after {
+  transform: scale(1);
+}
+
+.export-format-txt {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.export-format-txt strong {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
 .archive-filters-box {
   flex-direction: column;
   align-items: stretch;

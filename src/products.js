@@ -3,7 +3,7 @@ import { state } from "./state.js";
 import { ICONS, PROD_BRAND_MAX, PROD_CONFEZIONE_UNITS, PROD_NAME_MAX, PROD_SFUSO_UNITS, SVG_FILTER_CLEAR, TRASH_OFFICE } from "./data.js";
 import { $, bindNumericValidation, buildPriceLookup, composeProductDescription, computeListItemPricing, displayUnit, esc, eurosFromInput, extractProductFields, filterBySearch, fitSingleLineTitles, fitStoreChipLabels, fmtQtyUnit, formatPackQtyValue, formatProductNetParts, formatTitleWithNetHtml, isConfezionePackaging, isLengthPackUnit, isPiecePackUnit, isVolumePackUnit, money, moneyPerUnit, norm, now, packQtyPlaceholderFor, packQtyValid, parsePackPieces, parseQty, productAutocompleteCandidates, productDisplayParts, productInStore, productSearchText, qtyValid, quantityStepValue, salesUnitForPackaging, storeChipHtml, storeHasColors, storesDescFor, uuid } from "./calculations.js";
 import { activeItems, allCategoriesSorted, allProductsSorted, allStoresSorted, getAll, getOne, putOne, settings, txDone } from "./storage.js";
-import { attachSearchAutocomplete, attachSearchClear, bindSwipeDelete, closeModal, confirmDialog, customDropdown, forceUppercaseInput, goBack, modal, releaseModalKeyboard, resetGlobalInputUndoBaseline, selectAllOnFocus, setDropdownValue, setPage, showToast, showUndoToast, singleFilterHtml, swipeWrap, updateHeader, updateSingleFilterUI, wireCustomDropdown, wireSingleFilter } from "./ui.js";
+import { alertDiscountPriceInvalid, attachSearchAutocomplete, attachSearchClear, bindSwipeDelete, closeModal, confirmDialog, customDropdown, forceUppercaseInput, goBack, modal, releaseModalKeyboard, resetGlobalInputUndoBaseline, selectAllOnFocus, setDropdownValue, setPage, showToast, showUndoToast, singleFilterHtml, swipeWrap, updateHeader, updateSingleFilterUI, wireCustomDropdown, wireSingleFilter } from "./ui.js";
 import { createCategoryRecord } from "./categories.js";
 import { countArchivedReceiptsForProduct, deleteStaleTombstonesInTx, findOrphanProductMatch, prepareFrozenReceiptsForProductDelete, promptArchiveRelink, unifyOrphanProductIdsInTx } from "./archive.js";
 import { actuallyAddItem, openNewListItemEditor } from "./shoppingList.js";
@@ -813,28 +813,32 @@ export async function renderProductForm() {
   };
   const initialFormSnapshot = getFormStateSnapshot();
 
+  const getSelectedAddStoreListMinor = () => {
+    const addStoreId = $("#addNewProdStore")?.value || "";
+    if (!addStoreId) return null;
+    const storeCb = document.querySelector(`[data-store-check="${CSS.escape(addStoreId)}"]`);
+    if (!storeCb?.checked) return null;
+    const parsed = eurosFromInput($("#price-" + addStoreId)?.value || "");
+    return parsed !== null && !Number.isNaN(parsed) && parsed >= 0 ? parsed : null;
+  };
+
   const syncAddToListSubtotal = () => {
     if (!showAddToListCard || !addSubtotalValEl) return;
     const qty = parseQty($("#addNewProdQty")?.value || "");
     const validQ = Number.isFinite(qty) && qty > 0 ? qty : 0;
     const isFree = !!$("#addNewProdFreeOffer")?.checked;
+    const listM = getSelectedAddStoreListMinor();
+    const rawPromoM = isFree ? 0 : eurosFromInput($("#addNewProdDiscount")?.value || "");
+    const promoM = isFree ? 0 : (rawPromoM !== null && !Number.isNaN(rawPromoM) && rawPromoM > 0 ? rawPromoM : null);
+    $("#addNewProdDiscount")?.classList.toggle("invalid", !isFree && listM !== null && promoM !== null && promoM >= listM);
+
     let effUnit = null;
     if (isFree) {
       effUnit = 0;
-    } else {
-      const promoM = eurosFromInput($("#addNewProdDiscount")?.value || "");
-      if (promoM !== null && !Number.isNaN(promoM) && promoM >= 0) {
-        effUnit = promoM;
-      } else {
-        const addStoreId = $("#addNewProdStore")?.value || "";
-        if (addStoreId) {
-          const storeCb = document.querySelector(`[data-store-check="${CSS.escape(addStoreId)}"]`);
-          if (storeCb?.checked) {
-            const listM = eurosFromInput($("#price-" + addStoreId)?.value || "");
-            if (listM !== null && !Number.isNaN(listM) && listM >= 0) effUnit = listM;
-          }
-        }
-      }
+    } else if (promoM !== null) {
+      effUnit = promoM;
+    } else if (listM !== null) {
+      effUnit = listM;
     }
     if (effUnit === null || validQ <= 0) {
       addSubtotalValEl.textContent = "N/D";
@@ -864,7 +868,7 @@ export async function renderProductForm() {
         promoUnitMinor = 0;
       } else {
         const dp = eurosFromInput($("#addNewProdDiscount")?.value || "");
-        if (dp !== null && !Number.isNaN(dp) && dp >= 0) promoUnitMinor = dp;
+        if (dp !== null && !Number.isNaN(dp) && dp > 0) promoUnitMinor = dp;
       }
     }
     return { listPriceMinor, promoUnitMinor };
@@ -1164,19 +1168,44 @@ export async function renderProductForm() {
         releaseModalKeyboard();
       }
     });
-    const commitDiscountInput = () => {
+    const validateAddDiscountVsList = async () => {
+      if (addFreeCb.checked) {
+        addDiscInp.classList.remove("invalid");
+        return true;
+      }
+      const c = eurosFromInput(addDiscInp.value);
+      const listM = getSelectedAddStoreListMinor();
+      if (c !== null && !Number.isNaN(c) && c > 0 && listM !== null && c >= listM) {
+        addDiscInp.classList.add("invalid");
+        await alertDiscountPriceInvalid(listM);
+        return false;
+      }
+      addDiscInp.classList.remove("invalid");
+      return true;
+    };
+    const commitDiscountInput = (e = null) => {
       const c = eurosFromInput(addDiscInp.value);
       if (c !== null && !Number.isNaN(c)) addDiscInp.value = fmtPrice(c);
       syncPreview();
+      const rel = e?.relatedTarget;
+      if (rel && rel.closest?.("#prodCancelBtn, #prodSaveBtn, #addNewProdClearDiscBtn, #addNewProdFreeOffer")) return;
+      validateAddDiscountVsList();
     };
     addDiscInp.addEventListener("input", syncPreview);
     addDiscInp.addEventListener("blur", commitDiscountInput);
-    addDiscInp.addEventListener("keydown", (e) => {
+    addDiscInp.addEventListener("keydown", async (e) => {
       if (e.key === "Enter" || e.keyCode === 13) {
         e.preventDefault();
-        commitDiscountInput();
-        addDiscInp.blur();
-        releaseModalKeyboard();
+        const c = eurosFromInput(addDiscInp.value);
+        if (c !== null && !Number.isNaN(c)) addDiscInp.value = fmtPrice(c);
+        syncPreview();
+        const ok = await validateAddDiscountVsList();
+        if (ok) {
+          addDiscInp.blur();
+          releaseModalKeyboard();
+        } else {
+          addDiscInp.focus();
+        }
       }
     });
     if (addClearDiscBtn) {
@@ -1383,6 +1412,15 @@ async function saveProductForm({ productId, returnPage, returnCategoryId, return
   const name = composeProductDescription(itemName, brand, packQty, packUnit, true, packaging, packPieces);
   const unit = salesUnitForPackaging(packaging, packUnit);
 
+  const selected = [...document.querySelectorAll("[data-store-check]:checked")].map((x) => x.dataset.storeCheck);
+  const priceRecords = [];
+  for (const sid of selected) {
+    const v = $("#price-" + sid)?.value ?? "";
+    const amount = eurosFromInput(v);
+    if (Number.isNaN(amount)) { showToast("Controlla i prezzi inseriti."); return; }
+    if (amount !== null) priceRecords.push({ storeId: sid, amountMinor: amount });
+  }
+
   let addQty = 1;
   let addDiscountUnitMinor = null;
   if (addToList) {
@@ -1398,7 +1436,20 @@ async function saveProductForm({ productId, returnPage, returnCategoryId, return
     } else {
       const discMinor = eurosFromInput(($("#addNewProdDiscount")?.value || "").trim());
       if (Number.isNaN(discMinor)) { showToast("Controlla il prezzo scontato."); return; }
-      addDiscountUnitMinor = discMinor !== null && discMinor >= 0 ? discMinor : null;
+      if (discMinor !== null && discMinor > 0) {
+        const addStoreEl = $("#addNewProdStore");
+        const targetAddStoreId = addStoreEl ? (addStoreEl.value || null) : (selected.length === 1 ? selected[0] : null);
+        const listRec = targetAddStoreId ? priceRecords.find((pr) => pr.storeId === targetAddStoreId) : null;
+        if (listRec && discMinor >= listRec.amountMinor) {
+          $("#addNewProdDiscount")?.classList.add("invalid");
+          await alertDiscountPriceInvalid(listRec.amountMinor);
+          $("#addNewProdDiscount")?.focus();
+          return;
+        }
+        addDiscountUnitMinor = discMinor;
+      } else {
+        addDiscountUnitMinor = null;
+      }
     }
   }
 
@@ -1406,15 +1457,6 @@ async function saveProductForm({ productId, returnPage, returnCategoryId, return
   if (products.some((x) => x.id !== targetProductId && x.nameNormalized === norm(name))) {
     showToast("Esiste gi\xE0 un articolo identico nel catalogo.");
     return;
-  }
-
-  const selected = [...document.querySelectorAll("[data-store-check]:checked")].map((x) => x.dataset.storeCheck);
-  const priceRecords = [];
-  for (const sid of selected) {
-    const v = $("#price-" + sid)?.value ?? "";
-    const amount = eurosFromInput(v);
-    if (Number.isNaN(amount)) { showToast("Controlla i prezzi inseriti."); return; }
-    if (amount !== null) priceRecords.push({ storeId: sid, amountMinor: amount });
   }
 
   const existing = targetProductId ? await getOne("products", targetProductId) : null;

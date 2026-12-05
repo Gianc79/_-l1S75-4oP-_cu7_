@@ -3,7 +3,7 @@ import { state } from "./state.js";
 import { ICONS, SVG_FILTER_CLEAR, SWIPE_REPLACE_SVG } from "./data.js";
 import { $, bindNumericValidation, buildPriceLookup, computeListItemPricing, displayUnit, esc, eurosFromInput, fitSingleLineTitles, fitStoreChipLabels, fmtQtyUnit, isConfezionePackaging, money, moneyPerUnit, moneyPlain, now, parseQty, productDisplayParts, qtyValid, quantityStepValue, storeChipHtml, storeHasColors, uuid } from "./calculations.js";
 import { activeItems, activeList, allCategoriesSorted, allStoresSorted, delOne, getAll, getOne, putOne, replaceItems, settings, snapshotItems, txDone } from "./storage.js";
-import { bindSwipeDelete, closeModal, confirmDialog, customDropdown, modal, releaseModalKeyboard, resetGlobalInputUndoBaseline, selectAllOnFocus, setAppScrollTop, setPage, showToast, showUndoToast, singleFilterHtml, swipeWrap, syncLockedScrollY, updateHeader, updateSingleFilterUI, wireCustomDropdown, wireSingleFilter } from "./ui.js";
+import { alertDiscountPriceInvalid, bindSwipeDelete, closeModal, confirmDialog, customDropdown, modal, releaseModalKeyboard, resetGlobalInputUndoBaseline, selectAllOnFocus, setAppScrollTop, setPage, showToast, showUndoToast, singleFilterHtml, swipeWrap, syncLockedScrollY, updateHeader, updateSingleFilterUI, wireCustomDropdown, wireSingleFilter } from "./ui.js";
 import { currentSavedListId, isSavedListModified, openSavedListsWindow, saveListAs, setCurrentSavedList } from "./history.js";
 import { openArchiveCurrentListModal } from "./archive.js";
 import { commitProductPayload, openProductForm } from "./products.js";
@@ -1036,7 +1036,17 @@ async function openUnifiedItemSheet({ mode, product, sourceProductId = null, cat
         showToast("Controlla il prezzo scontato (0\u20139999, max 2 decimali).");
         return;
       }
-      promoUnitMinor = parsedPromo !== null && parsedPromo >= 0 ? parsedPromo : null;
+      if (parsedPromo !== null && parsedPromo > 0) {
+        if (listPriceMinor !== null && !Number.isNaN(listPriceMinor) && parsedPromo >= listPriceMinor) {
+          $("#aislePromoPrice")?.classList.add("invalid");
+          await alertDiscountPriceInvalid(listPriceMinor);
+          $("#aislePromoPrice")?.focus();
+          return;
+        }
+        promoUnitMinor = parsedPromo;
+      } else {
+        promoUnitMinor = null;
+      }
     }
 
     let targetProductId = product.id;
@@ -1164,13 +1174,17 @@ async function openUnifiedItemSheet({ mode, product, sourceProductId = null, cat
     const qty = parseQty(qtyInp.value);
     const validQ = Number.isFinite(qty) && qty > 0 ? qty : 0;
     const listM = storeInp.value ? eurosFromInput(listPrInp.value) : null;
-    const promoM = freeCb.checked ? 0 : eurosFromInput(promoPrInp.value);
+    const rawPromoM = freeCb.checked ? 0 : eurosFromInput(promoPrInp.value);
+    const promoM = freeCb.checked ? 0 : (rawPromoM !== null && !Number.isNaN(rawPromoM) && rawPromoM > 0 ? rawPromoM : null);
     if (clearPromoBtn) clearPromoBtn.disabled = freeCb.checked;
+
+    const hasList = listM !== null && !Number.isNaN(listM) && listM >= 0;
+    const promoTooHigh = !freeCb.checked && hasList && promoM !== null && promoM >= listM;
+    promoPrInp?.classList.toggle("invalid", promoTooHigh);
 
     syncSaveBtnState();
 
-    const hasPromo = freeCb.checked || (promoM !== null && !Number.isNaN(promoM) && promoM >= 0);
-    const hasList = listM !== null && !Number.isNaN(listM) && listM >= 0;
+    const hasPromo = freeCb.checked || promoM !== null;
     const effUnit = hasPromo ? (freeCb.checked ? 0 : promoM) : (hasList ? listM : null);
 
     if (effUnit === null || validQ <= 0) {
@@ -1250,9 +1264,28 @@ async function openUnifiedItemSheet({ mode, product, sourceProductId = null, cat
     const c = eurosFromInput(listPrInp.value);
     if (c !== null && !Number.isNaN(c)) listPrInp.value = fmtEurInput(c);
   });
-  promoPrInp.addEventListener("blur", () => {
+  const validatePromoVsList = async () => {
+    if (freeCb.checked) {
+      promoPrInp.classList.remove("invalid");
+      return true;
+    }
+    const promoM = eurosFromInput(promoPrInp.value);
+    const listM = storeInp.value ? eurosFromInput(listPrInp.value) : null;
+    if (promoM !== null && !Number.isNaN(promoM) && promoM > 0 && listM !== null && !Number.isNaN(listM) && promoM >= listM) {
+      promoPrInp.classList.add("invalid");
+      await alertDiscountPriceInvalid(listM);
+      return false;
+    }
+    promoPrInp.classList.remove("invalid");
+    return true;
+  };
+
+  promoPrInp.addEventListener("blur", (e) => {
     const c = eurosFromInput(promoPrInp.value);
     if (c !== null && !Number.isNaN(c)) promoPrInp.value = fmtEurInput(c);
+    const rel = e.relatedTarget;
+    if (rel && rel.closest?.(".modal-close, #aisleClearPromoBtn, #aisleFreeOffer, [data-modal-action]")) return;
+    validatePromoVsList();
   });
 
   // Navigazione con Invio tra i campi e chiusura tastiera sull'ultima casella
@@ -1273,13 +1306,18 @@ async function openUnifiedItemSheet({ mode, product, sourceProductId = null, cat
       else { listPrInp.blur(); releaseModalKeyboard(); }
     }
   });
-  promoPrInp.addEventListener("keydown", (e) => {
+  promoPrInp.addEventListener("keydown", async (e) => {
     if (e.key === "Enter" || e.keyCode === 13) {
       e.preventDefault();
       const c = eurosFromInput(promoPrInp.value);
       if (c !== null && !Number.isNaN(c)) promoPrInp.value = fmtEurInput(c);
-      promoPrInp.blur();
-      releaseModalKeyboard();
+      const ok = await validatePromoVsList();
+      if (ok) {
+        promoPrInp.blur();
+        releaseModalKeyboard();
+      } else {
+        promoPrInp.focus();
+      }
     }
   });
 
@@ -1289,7 +1327,7 @@ async function openUnifiedItemSheet({ mode, product, sourceProductId = null, cat
       storeId: storeInp.value || null,
       quantity: parseQty(qtyInp.value) || item.quantity,
       manualAmountMinor: null,
-      manualUnitPriceMinor: freeCb.checked ? 0 : (parsedPromo !== null && !Number.isNaN(parsedPromo) ? parsedPromo : null)
+      manualUnitPriceMinor: freeCb.checked ? 0 : (parsedPromo !== null && !Number.isNaN(parsedPromo) && parsedPromo > 0 ? parsedPromo : null)
     };
   };
 

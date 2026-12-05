@@ -3,7 +3,7 @@ import { Capacitor } from "@capacitor/core";
 import { Keyboard } from "@capacitor/keyboard";
 import { state } from "./state.js";
 import { APP_VERSION, ICONS, SVG_CHK, SVG_TIP_BULB, SVG_X, SWIPE_TRASH_SVG } from "./data.js";
-import { $, applyDropdownSearch, esc, filterBySearch, fitStoreChipLabels, searchNorm, searchRank } from "./calculations.js";
+import { $, applyDropdownSearch, esc, filterBySearch, fitStoreChipLabels, money, searchNorm, searchRank } from "./calculations.js";
 import { render } from "./router.js";
 
 const SUB_PAGES = new Set(["storeDetail", "productForm", "categoryDetail", "receiptDetail", "archiveWizard"]);
@@ -797,6 +797,17 @@ export async function confirmDialog(title, message, confirmText = "Elimina", opt
       onClose: onDismiss
     });
   });
+}
+
+export async function alertDiscountPriceInvalid(listPriceMinor) {
+  if ($("#confirmOverlayBackdrop")) return;
+  const listTxt = money(listPriceMinor);
+  await confirmDialog(
+    "Prezzo scontato non valido",
+    `Il <strong>Prezzo Scontato</strong> deve essere inferiore al <strong>Prezzo di Listino</strong> (${esc(listTxt)}).<br><br>Se il prezzo dell\u2019articolo \u00E8 aumentato, aggiorna direttamente il campo <strong>Prezzo di Listino</strong>.`,
+    "Ho capito",
+    { overlay: true, singleButton: true, blueHeader: true, confirmClass: "btn-primary" }
+  );
 }
 
 export function attachSearchClear(inp, cb) {

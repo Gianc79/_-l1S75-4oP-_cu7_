@@ -39,6 +39,7 @@ export type OfficeIconName =
   | "saveEdit"
   | "download"
   | "upload"
+  | "exportFile"
   | "book"
   | "info"
   | "logout"
@@ -436,6 +437,17 @@ export const OFFICE_ICONS: Record<OfficeIconName, string> = {
     <rect x="10.4" y="8.8" width="1.6" height="6.4" rx="0.8" fill="url(#oi-gloss)"/>
   `),
 
+  /** Esporta archivio (foglio documento tabellare blu/smeraldo + freccia uscente) */
+  exportFile: svgIcon(`
+    <path d="M3.4 4.4C3.4 3.2 4.4 2.3 5.6 2.3H13.4L17.6 6.5V19.6C17.6 20.8 16.6 21.7 15.4 21.7H5.6C4.4 21.7 3.4 20.8 3.4 19.6V4.4Z" fill="url(#oi-paper)" stroke="#0284C7" stroke-width="0.8" stroke-linejoin="round"/>
+    <path d="M13.2 2.3L17.6 6.7H14.4C13.7 6.7 13.2 6.2 13.2 5.5V2.3Z" fill="url(#oi-sky)"/>
+    <rect x="5.6" y="7.8" width="7.2" height="1.9" rx="0.95" fill="url(#oi-blue)"/>
+    <rect x="5.6" y="11.2" width="5.4" height="1.7" rx="0.85" fill="url(#oi-sky)"/>
+    <rect x="5.6" y="14.4" width="6.4" height="1.7" rx="0.85" fill="url(#oi-emerald-light)"/>
+    <circle cx="16.8" cy="16.4" r="4.9" fill="url(#oi-emerald)" stroke="#FFFFFF" stroke-width="1"/>
+    <path d="M14.7 16.4H18.8M17 14.5L19 16.4L17 18.3" stroke="#FFFFFF" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
+  `),
+
   /** Guida all'uso (libro viola stile OneNote + pagine bianche + segnalibro oro) */
   book: svgIcon(`
     <path d="M4.2 4.8C4.2 3.4 5.3 2.4 6.7 2.4H18.8C19.6 2.4 20.2 3 20.2 3.8V18.4C20.2 19.2 19.6 19.8 18.8 19.8H6.5C5.2 19.8 4.2 18.8 4.2 17.5V4.8Z" fill="url(#oi-violet)" stroke="#4C1D95" stroke-width="0.7"/>
@@ -605,6 +617,7 @@ export const OfficeFolderIcon = OFFICE_ICONS.folder;
 export const OfficeSaveEditIcon = OFFICE_ICONS.saveEdit;
 export const OfficeDownloadIcon = OFFICE_ICONS.download;
 export const OfficeUploadIcon = OFFICE_ICONS.upload;
+export const OfficeExportFileIcon = OFFICE_ICONS.exportFile;
 export const OfficeBookIcon = OFFICE_ICONS.book;
 export const OfficeInfoIcon = OFFICE_ICONS.info;
 export const OfficeLogoutIcon = OFFICE_ICONS.logout;

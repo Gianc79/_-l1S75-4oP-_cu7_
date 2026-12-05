@@ -688,6 +688,7 @@ function buildReceiptSnapshot({ storeObj, storeId, itemsToArchive, purchaseDate,
       lineTotalMinor: pricing.lineTotalMinor,
       listLineTotalMinor: pricing.listLineTotalMinor,
       isPromo: pricing.isPromo,
+      isFreeOffer: pricing.isFreeOffer,
       priceMissing: pricing.priceMissing
     };
   });
@@ -730,11 +731,12 @@ export function openArchiveCurrentListModal(opts = {}) {
 export async function renderArchive() {
   updateHeader();
 
-  const [receiptsRaw, products, cats, storesList] = await Promise.all([
+  const [receiptsRaw, products, cats, storesList, routes] = await Promise.all([
     getAll("archivedReceipts"),
     getAll("products"),
     getAll("categories"),
-    getAll("stores")
+    getAll("stores"),
+    getAll("storeCategoryRoutes")
   ]);
 
   $("#appMain").innerHTML = `<div class="hub-page"><div id="archiveTabBody"></div></div>`;
@@ -823,7 +825,10 @@ export async function renderArchive() {
   host.innerHTML = `
     <div class="archive-page-head">
       <h1 class="archive-page-title">Archivio Spese</h1>
-      <button type="button" class="icon-btn-subtle${receipts.length ? "" : " dim"}" id="delAllReceiptsBtn" ${receipts.length ? "" : "disabled"} aria-label="Elimina scontrini in elenco" title="Elimina scontrini">${TRASH_OFFICE}</button>
+      <div class="archive-page-actions">
+        <button type="button" class="icon-btn-subtle${receipts.length ? "" : " dim"}" id="exportReceiptsBtn" ${receipts.length ? "" : "disabled"} aria-label="Esporta archivio filtrato" title="Esporta archivio">${ICONS.exportFile}</button>
+        <button type="button" class="icon-btn-subtle${receipts.length ? "" : " dim"}" id="delAllReceiptsBtn" ${receipts.length ? "" : "disabled"} aria-label="Elimina scontrini in elenco" title="Elimina scontrini">${TRASH_OFFICE}</button>
+      </div>
     </div>
     ${receipts.length ? `
       <div class="filters-box-stacked archive-filters-box">
@@ -867,6 +872,7 @@ export async function renderArchive() {
   const summaryEl = $("#archSummaryStrip");
   const searchInp = $("#archSearchInput");
   const resetBtn = $("#archResetFiltersBtn");
+  const exportBtn = $("#exportReceiptsBtn");
   const delAllBtn = $("#delAllReceiptsBtn");
 
   const getBaseReceipts = () => receipts.filter((r) => {
@@ -931,6 +937,10 @@ export async function renderArchive() {
     if (showItemMode) {
       const matchedItems = filterArchivedItems();
       const hasMatchedReceipts = matchedItems.length > 0;
+      if (exportBtn) {
+        exportBtn.disabled = !hasMatchedReceipts;
+        exportBtn.classList.toggle("dim", !hasMatchedReceipts);
+      }
       if (delAllBtn) {
         delAllBtn.disabled = !hasMatchedReceipts;
         delAllBtn.classList.toggle("dim", !hasMatchedReceipts);
@@ -1019,6 +1029,10 @@ export async function renderArchive() {
     }
 
     const filtered = filterReceipts();
+    if (exportBtn) {
+      exportBtn.disabled = !filtered.length;
+      exportBtn.classList.toggle("dim", !filtered.length);
+    }
     if (delAllBtn) {
       delAllBtn.disabled = !filtered.length;
       delAllBtn.classList.toggle("dim", !filtered.length);
@@ -1204,6 +1218,126 @@ export async function renderArchive() {
       if (txt) txt.innerHTML = `${ICONS.calendar} <span>${esc(getDateLabel())}</span>`;
     }
     paint();
+  });
+
+  exportBtn?.addEventListener("click", () => {
+    const hasQuery = !!(af.searchQuery || "").trim();
+    const showItemMode = hasQuery && af.searchField !== "receipt";
+    const matchedItems = showItemMode ? filterArchivedItems() : [];
+    const filteredReceipts = showItemMode ? [] : filterReceipts();
+    const hasData = showItemMode ? matchedItems.length > 0 : filteredReceipts.length > 0;
+    if (!hasData) return;
+
+    const storeLabel = af.storeFilter === "all"
+      ? "Tutti i negozi"
+      : (storeFilterMap.get(af.storeFilter)?.name || "Negozio");
+    const dateLabel = getDateLabel();
+    const hasFilter = af.storeFilter !== "all" || isDateActive() || hasQuery;
+
+    const totalItemsCount = showItemMode
+      ? matchedItems.length
+      : filteredReceipts.reduce((acc, r) => acc + (Array.isArray(r.items) ? r.items.length : 0), 0);
+    const totalAdjCount = showItemMode
+      ? 0
+      : filteredReceipts.reduce((acc, r) => acc + (Array.isArray(r.adjustments) ? r.adjustments.length : 0), 0);
+
+    const scopeSummary = showItemMode
+      ? `Verranno esportati esclusivamente i <strong>${matchedItems.length} ${matchedItems.length === 1 ? "articolo filtrato" : "articoli filtrati"}</strong>.`
+      : `Verranno esportati <strong>${filteredReceipts.length} ${filteredReceipts.length === 1 ? "scontrino" : "scontrini"}</strong>${hasFilter ? " filtrati" : ""} (${totalItemsCount} ${totalItemsCount === 1 ? "articolo" : "articoli"}${totalAdjCount > 0 ? ` + ${totalAdjCount} ${totalAdjCount === 1 ? "voce cassa" : "voci cassa"}` : ""}).`;
+
+    const body = `
+      <div class="export-archive-sheet">
+        <p class="export-archive-summary">${scopeSummary}</p>
+        <div class="export-format-group" role="radiogroup" aria-label="Formato di esportazione">
+          <label class="export-format-opt is-selected">
+            <input type="radio" name="archExportFormat" value="xlsx" checked>
+            <span class="export-format-radio" aria-hidden="true"></span>
+            <span class="export-format-txt">
+              <strong>Excel (.xlsx)</strong>
+              <span class="muted small">Tabella Excel formattata e pronta all\u2019uso</span>
+            </span>
+          </label>
+          <label class="export-format-opt">
+            <input type="radio" name="archExportFormat" value="json">
+            <span class="export-format-radio" aria-hidden="true"></span>
+            <span class="export-format-txt">
+              <strong>JSON (.json)</strong>
+              <span class="muted small">Dataset strutturato con tipi nativi, ideale per l\u2019importazione e l\u2019analisi su piattaforme BI</span>
+            </span>
+          </label>
+          <label class="export-format-opt">
+            <input type="radio" name="archExportFormat" value="csv">
+            <span class="export-format-radio" aria-hidden="true"></span>
+            <span class="export-format-txt">
+              <strong>CSV (.csv)</strong>
+              <span class="muted small">File tabellare UTF-8, universale per l\u2019importazione su fogli di calcolo e piattaforme BI</span>
+            </span>
+          </label>
+        </div>
+      </div>
+    `;
+
+    let exporting = false;
+    modal("Esporta archivio", body, [
+      { label: "Annulla", class: "btn-plain", action: () => closeModal(false) },
+      {
+        id: "archExportConfirmBtn",
+        label: "Esporta",
+        class: "btn-primary",
+        action: async () => {
+          if (exporting) return;
+          exporting = true;
+          const btn = $("#archExportConfirmBtn");
+          if (btn) {
+            btn.disabled = true;
+            btn.textContent = "Esportazione\u2026";
+          }
+          const selectedFmt = document.querySelector('input[name="archExportFormat"]:checked')?.value;
+          const format = selectedFmt === "json" || selectedFmt === "csv" ? selectedFmt : "xlsx";
+          try {
+            const { exportFilteredArchive } = await import("./archiveExport.js");
+            const ok = await exportFilteredArchive({
+              format,
+              mode: showItemMode ? "items" : "receipts",
+              receipts: filteredReceipts,
+              matchedItems,
+              pMap,
+              cMap,
+              sMap,
+              routes,
+              filterMeta: {
+                storeLabel,
+                dateLabel,
+                searchField: af.searchField,
+                searchQuery: (af.searchQuery || "").trim()
+              }
+            });
+            if (ok) closeModal(false);
+            else if (btn) {
+              btn.disabled = false;
+              btn.textContent = "Esporta";
+            }
+          } catch (err) {
+            showToast("Errore durante l\u2019esportazione: " + (err?.message || "errore sconosciuto"));
+            if (btn) {
+              btn.disabled = false;
+              btn.textContent = "Esporta";
+            }
+          } finally {
+            exporting = false;
+          }
+        }
+      }
+    ], { alignTop: true, blueHeader: true, closeButton: true, backdropClose: false });
+
+    const optsWrap = $("#modalRoot .export-format-group");
+    optsWrap?.querySelectorAll('input[name="archExportFormat"]').forEach((radio) => {
+      radio.addEventListener("change", () => {
+        optsWrap.querySelectorAll(".export-format-opt").forEach((lbl) => {
+          lbl.classList.toggle("is-selected", !!lbl.querySelector("input")?.checked);
+        });
+      });
+    });
   });
 
   delAllBtn?.addEventListener("click", async () => {
