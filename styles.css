@@ -4454,12 +4454,40 @@ input[type="checkbox"].cb-3d:disabled {
 .list-row.prod-card-row.rec-prod-card-row {
   background: #ffffff;
   border-color: #c5dcf3;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  transition: background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.list-row.prod-card-row.rec-prod-card-row.is-select-mode {
+  display: flex;
+  align-items: stretch;
+  padding-left: 0;
+}
+
+.list-row.prod-card-row.rec-prod-card-row.is-rec-selected {
+  background: #eef6ff;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 1px rgba(23, 79, 134, 0.22);
+}
+
+.rec-item-check-hit {
+  width: 42px;
+  pointer-events: none;
 }
 
 .list-row.prod-card-row.rec-prod-card-row .prod-card-btn {
   width: 100%;
+  flex: 1;
+  min-width: 0;
   display: flex;
-  cursor: default;
+  cursor: pointer;
+}
+
+.list-row.prod-card-row.rec-prod-card-row.is-select-mode .prod-card-btn {
+  padding-left: 2px;
 }
 
 .list-row.prod-card-row.rec-prod-card-row .shop-row-unitprice {
@@ -4467,6 +4495,179 @@ input[type="checkbox"].cb-3d:disabled {
   align-items: center;
   justify-content: flex-end;
   gap: 5px;
+}
+
+.receipt-add-item-btn {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 9px;
+  border: 1px solid #9cc7f4;
+  background: rgba(255, 255, 255, 0.92);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background 0.14s ease, transform 0.12s ease;
+}
+
+.receipt-add-item-btn:active {
+  background: #dbeeff;
+  transform: scale(0.95);
+}
+
+.receipt-add-item-btn svg {
+  width: 22px;
+  height: 22px;
+}
+
+.receipt-items-band-head.is-selecting {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.rec-select-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.rec-select-bar-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.rec-select-all-lbl {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #0f365e;
+  cursor: pointer;
+  user-select: none;
+}
+
+.rec-select-close-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid #9cc7f4;
+  background: rgba(255, 255, 255, 0.88);
+  color: #0f365e;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.rec-select-close-btn:active {
+  background: #dbeeff;
+}
+
+.rec-select-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.rec-sel-act-btn {
+  min-height: 34px;
+  padding: 5px 6px;
+  font-size: 12.5px;
+  gap: 5px;
+  background: rgba(255, 255, 255, 0.94);
+}
+
+.rec-sel-act-btn svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+.rec-items-hint {
+  font-size: 11.5px;
+  text-align: center;
+  padding: 0 2px 2px;
+  line-height: 1.25;
+}
+
+.rec-sheet-scope-note {
+  margin-top: 6px;
+  font-size: 11.5px;
+  font-style: italic;
+  color: var(--text-2);
+}
+
+.rec-transfer-sheet {
+  display: flex;
+  flex-direction: column;
+}
+
+.rec-transfer-sub {
+  margin-bottom: 8px;
+  font-weight: 600;
+}
+
+.rec-transfer-list {
+  max-height: 44vh;
+  overflow-y: auto;
+  gap: 7px;
+  padding-right: 2px;
+}
+
+.rec-transfer-row {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+  padding: 9px 11px;
+  text-align: left;
+  cursor: pointer;
+  background: #ffffff;
+  border: 1px solid #c5dcf3;
+  border-radius: 11px;
+}
+
+.rec-transfer-row.is-saved-selected {
+  background: #eef6ff;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 1px rgba(23, 79, 134, 0.25);
+}
+
+.rec-transfer-row-top,
+.rec-transfer-row-bot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.rec-transfer-store {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rec-transfer-name {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .rec-promo-disc-pct {

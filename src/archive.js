@@ -1,10 +1,12 @@
-// Archivio spese (Scontrini), dettaglio scontrino a piena pagina, aggiunte/detrazioni cassa e wizard archiviazione (v. 1.97)
+// Archivio spese (Scontrini), dettaglio scontrino con modifica articoli, selezione multipla Sposta/Copia/Rimuovi, salvataggio esplicito e wizard archiviazione (v. 2.09)
 import { state } from "./state.js";
 import { ICONS, PENCIL_SVG, SVG_FILTER_CLEAR, TRASH_OFFICE } from "./data.js";
-import { $, assignUnit, bindNumericValidation, buildPriceLookup, computeListItemPricing, esc, eurosFromInput, extractProductFields, filterBySearch, fitSingleLineTitles, fmtQtyUnit, formatProductNetParts, formatTitleWithNetHtml, isConfezionePackaging, isPiecePackUnit, money, moneyGrouped, moneyPerUnit, norm, now, parsePackPieces, parseQty, productDisplayParts, searchNorm, storeChipHtml, storeHasColors, uuid } from "./calculations.js";
-import { activeItems, delOne, getAll, getOne, putOne, txDone } from "./storage.js";
-import { attachSearchClear, bindSwipeDelete, closeModal, confirmDialog, customDropdown, goBack, modal, releaseModalKeyboard, resetGlobalInputUndoBaseline, selectAllOnFocus, setPage, showToast, showUndoToast, singleFilterHtml, swipeWrap, updateHeader, updateSingleFilterUI, wireCustomDropdown, wireSingleFilter } from "./ui.js";
+import { $, assignUnit, bindNumericValidation, buildPriceLookup, computeListItemPricing, esc, eurosFromInput, extractProductFields, filterBySearch, fitSingleLineTitles, fmtQtyUnit, formatProductNetParts, formatTitleWithNetHtml, isConfezionePackaging, isPiecePackUnit, money, moneyGrouped, moneyPerUnit, norm, now, parsePackPieces, parseQty, productDisplayParts, qtyValid, quantityStepValue, searchNorm, storeChipHtml, storeHasColors, uuid } from "./calculations.js";
+import { activeItems, allStoresSorted, delOne, getAll, getOne, putOne, txDone } from "./storage.js";
+import { alertDiscountPriceInvalid, attachSearchClear, bindSwipeDelete, closeModal, confirmDialog, customDropdown, getAppScrollTop, goBack, modal, releaseModalKeyboard, resetGlobalInputUndoBaseline, selectAllOnFocus, setAppScrollTop, setPage, showToast, showUndoToast, singleFilterHtml, swipeWrap, updateHeader, updateSingleFilterUI, wireCustomDropdown, wireSingleFilter } from "./ui.js";
 import { currentSavedListId } from "./history.js";
+import { openProductPickerModal } from "./picker.js";
+import { openProductForm } from "./products.js";
 import { render } from "./router.js";
 import { exportFilteredArchive } from "./archiveExport.js";
 
@@ -738,6 +740,8 @@ function buildReceiptSnapshot({ storeObj, storeId, itemsToArchive, purchaseDate,
 
 // Navigation helpers
 export function openReceiptDetailWindow(receiptId, _archiveOpts = null, detailState = null) {
+  state.detailReceiptDraft = null;
+  state.detailReceiptLeaveGuard = null;
   state.detailReceiptId = receiptId;
   state.detailReceiptState = detailState || {};
   setPage("receiptDetail");
@@ -1750,26 +1754,938 @@ export function openDateFilterSheet(receipts, df, onApply, opts = {}) {
 }
 
 // ============================================================
-// 2. SUB-PAGE: DETTAGLIO SCONTRINO ARCHIVIATO
+// 2. SUB-PAGE: DETTAGLIO SCONTRINO ARCHIVIATO (v. 2.09)
 // ============================================================
-export async function renderReceiptDetail(receiptId) {
+const fmtRecEurInput = (minor) => (minor !== undefined && minor !== null && Number.isFinite(minor))
+  ? (minor / 100).toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false })
+  : "";
+
+function stripReceiptItemUid(it) {
+  if (!it) return it;
+  const copy = { ...it };
+  delete copy._uid;
+  return copy;
+}
+
+function stripReceiptForDb(r) {
+  return {
+    ...r,
+    note: String(r?.note || "").trim().slice(0, 20),
+    items: (Array.isArray(r?.items) ? r.items : []).map(stripReceiptItemUid),
+    adjustments: (Array.isArray(r?.adjustments) ? r.adjustments : []).map((a) => ({ ...a }))
+  };
+}
+
+function canonicalReceiptDraftJson(r) {
+  return JSON.stringify({
+    note: String(r?.note || "").trim().slice(0, 20),
+    purchaseDate: r?.purchaseDate || "",
+    storeId: r?.storeId || null,
+    items: (Array.isArray(r?.items) ? r.items : []).map(stripReceiptItemUid),
+    adjustments: (Array.isArray(r?.adjustments) ? r.adjustments : []).map((a) => ({
+      id: a.id,
+      type: a.type,
+      label: a.label,
+      amountMinor: a.amountMinor
+    }))
+  });
+}
+
+function initOrReuseReceiptDraft(receipt, opts = {}) {
+  if (state.detailReceiptDraft && state.detailReceiptDraft.receiptId === receipt.id) {
+    return state.detailReceiptDraft;
+  }
+  const cloned = {
+    ...receipt,
+    note: receipt.note || receipt.sourceListName || "",
+    items: (Array.isArray(receipt.items) ? receipt.items : []).map((it) => ({ ...it, _uid: uuid() })),
+    adjustments: (Array.isArray(receipt.adjustments) ? receipt.adjustments : []).map((a) => ({ ...a }))
+  };
+  const ds = {
+    receiptId: receipt.id,
+    baselineJson: canonicalReceiptDraftJson(cloned),
+    draft: cloned,
+    selectedUids: new Set(),
+    selectMode: false,
+    justArchived: Boolean(opts.justArchived)
+  };
+  state.detailReceiptDraft = ds;
+  return ds;
+}
+
+function applyReceiptItemPricing(item, { qty, listUnitPriceMinor, promoUnitMinor, isFreeOffer }) {
+  const hasList = listUnitPriceMinor !== null && listUnitPriceMinor !== undefined && !Number.isNaN(listUnitPriceMinor) && listUnitPriceMinor >= 0;
+  const listMinor = hasList ? listUnitPriceMinor : null;
+  const isFree = Boolean(isFreeOffer);
+  const hasPromoVal = !isFree && promoUnitMinor !== null && promoUnitMinor !== undefined && !Number.isNaN(promoUnitMinor) && promoUnitMinor > 0;
+  const isPromo = isFree || hasPromoVal;
+  const effectiveUnitPriceMinor = isFree ? 0 : (hasPromoVal ? promoUnitMinor : listMinor);
+  const priceMissing = effectiveUnitPriceMinor === null;
+  const lineTotalMinor = priceMissing ? 0 : Math.round(effectiveUnitPriceMinor * qty);
+  const listLineTotalMinor = listMinor !== null ? Math.round(listMinor * qty) : lineTotalMinor;
+  return {
+    ...item,
+    quantity: Number(qty),
+    listUnitPriceMinor: listMinor,
+    effectiveUnitPriceMinor,
+    lineTotalMinor,
+    listLineTotalMinor,
+    isPromo,
+    isFreeOffer: isFree,
+    priceMissing
+  };
+}
+
+function buildReceiptItemSnapshotFromProduct(prod, { storeId, storeNameSnapshot, cMap, qty, listUnitPriceMinor, promoUnitMinor, isFreeOffer }) {
+  const dp = productDisplayParts(prod);
+  const f = extractProductFields(prod);
+  const cat = prod?.categoryId ? cMap[prod.categoryId] : null;
+  const packQtySnapshot = f.packaging === "sfuso"
+    ? 1
+    : (Number.isFinite(Number(prod?.packQty)) && Number(prod.packQty) > 0 ? Math.round(Number(prod.packQty) * 1e3) / 1e3 : null);
+  const packPiecesSnapshot = f.packaging === "confezione" && !isPiecePackUnit(f.packUnit) ? f.packPieces : null;
+  const base = {
+    _uid: uuid(),
+    productId: prod.id,
+    productNameSnapshot: dp.title || prod?.name || "Articolo",
+    itemNameSnapshot: f.itemName || dp.title || prod?.name || "Articolo",
+    productBrandSnapshot: dp.brand || "",
+    categoryId: prod?.categoryId || null,
+    categoryNameSnapshot: cat?.name || "Senza reparto",
+    unitSnapshot: prod?.unit || "pz",
+    packagingSnapshot: prod?.packaging || f.packaging,
+    packUnitSnapshot: f.packUnit || prod?.unit || "pz",
+    packQtySnapshot,
+    packPiecesSnapshot,
+    storeId: storeId || null,
+    storeNameSnapshot: storeNameSnapshot || "Senza negozio"
+  };
+  return applyReceiptItemPricing(base, { qty, listUnitPriceMinor, promoUnitMinor, isFreeOffer });
+}
+
+async function openReceiptItemSheet({ mode, receiptId, draftState, itemUid = null, product = null, pMap, cMap, sMap, priceLookup, onReturn = undefined, instant = false }) {
+  const isAdd = mode === "add";
+  const draft = draftState.draft;
+  const existingItem = !isAdd ? (draft.items || []).find((x) => x._uid === itemUid) : null;
+  if (!isAdd && !existingItem) return;
+  if (isAdd && !product) return;
+
+  const rs = resolveReceiptStore(draft, sMap);
+  let titleHtml = "";
+  let brandText = "";
+  let catName = "";
+  let du = "Cf";
+  let isSfuso = false;
+  let qtyUnit = "pz";
+  let isIntQty = true;
+  let initQty = 1;
+  let initListMinor = null;
+  let initPromoMinor = null;
+  let initFree = false;
+
+  if (isAdd) {
+    const dp = productDisplayParts(product);
+    const f = extractProductFields(product);
+    titleHtml = dp.titleHtml;
+    brandText = dp.brand || "";
+    catName = product.categoryId && cMap[product.categoryId] ? cMap[product.categoryId].name : "";
+    isSfuso = dp.isSfuso;
+    qtyUnit = product.unit || "pz";
+    isIntQty = isConfezionePackaging(product.packaging, product.unit) || product.unit === "pz";
+    du = isSfuso ? assignUnit(qtyUnit) : "Cf";
+    initQty = 1;
+    const pr = draft.storeId ? priceLookup.get(`${product.id}|${draft.storeId}`) : null;
+    initListMinor = pr ? pr.amountMinor : null;
+    initPromoMinor = null;
+    initFree = false;
+    void f;
+  } else {
+    const res = resolveReceiptItem(existingItem, pMap, cMap);
+    const snap = extractSnapshotParts(existingItem);
+    titleHtml = res.resolvedTitleHtml;
+    brandText = res.resolvedBrand || "";
+    catName = res.categoryIsNone ? "" : res.resolvedCategoryName;
+    du = receiptItemDisplayUnit(existingItem);
+    isSfuso = snap.packaging === "sfuso";
+    qtyUnit = existingItem.unitSnapshot || snap.packUnit || "pz";
+    isIntQty = !isSfuso || qtyUnit === "pz";
+    initQty = Number(existingItem.quantity) || 1;
+    if (isIntQty) initQty = Math.max(1, Math.min(9999, Math.round(initQty)));
+    const hasEff = !existingItem.priceMissing && existingItem.effectiveUnitPriceMinor !== null && existingItem.effectiveUnitPriceMinor !== undefined;
+    const hasList = existingItem.listUnitPriceMinor !== null && existingItem.listUnitPriceMinor !== undefined;
+    initFree = Boolean(existingItem.isFreeOffer) || (hasEff && existingItem.effectiveUnitPriceMinor === 0);
+    initListMinor = hasList ? existingItem.listUnitPriceMinor : (!existingItem.isPromo && hasEff ? existingItem.effectiveUnitPriceMinor : null);
+    initPromoMinor = (!initFree && existingItem.isPromo && hasEff && existingItem.effectiveUnitPriceMinor > 0)
+      ? existingItem.effectiveUnitPriceMinor
+      : null;
+  }
+
+  const unitLabelHtml = isSfuso
+    ? `<span class="sfuso-unit-orange">${esc(du)}</span>`
+    : esc(du);
+
+  const body = `
+    <div class="aisle-sheet">
+      <div class="aisle-prod-head">
+        <div class="aisle-prod-title">${titleHtml}</div>
+        ${brandText ? `<div class="aisle-prod-brand brand-bold-blue">${esc(brandText)}</div>` : ""}
+        ${catName ? `<div class="aisle-prod-dept">${esc(catName)}</div>` : ""}
+        <div class="rec-sheet-scope-note">Valido solo per questo scontrino (non modifica il catalogo).</div>
+      </div>
+
+      <div class="field inline-field-row aisle-qty-row">
+        <label for="recItemQty" class="inline-field-lbl">Quantit\xE0 (${unitLabelHtml})</label>
+        <div class="qty-stepper inline-qty-stepper">
+          <button type="button" class="step-btn" id="recItemQtyMinus" aria-label="Diminuisci">\u2212</button>
+          <input type="text" inputmode="${isIntQty ? "numeric" : "decimal"}" enterkeyhint="next" class="tnum" id="recItemQty" value="${esc(fmtQtyUnit(initQty, isIntQty ? "pz" : qtyUnit))}" autocomplete="off">
+          <button type="button" class="step-btn" id="recItemQtyPlus" aria-label="Aumenta">+</button>
+        </div>
+      </div>
+
+      <div class="aisle-grid-2">
+        <div class="field">
+          <label for="recItemListPrice">Listino (\u20AC/${unitLabelHtml})</label>
+          <input type="text" inputmode="decimal" enterkeyhint="next" class="tnum" id="recItemListPrice" placeholder="N/D" value="${esc(fmtRecEurInput(initListMinor))}" autocomplete="off">
+        </div>
+        <div class="field">
+          <label for="recItemPromoPrice">Scontato (\u20AC/${unitLabelHtml})</label>
+          <div class="input-clear-wrap">
+            <input type="text" inputmode="decimal" enterkeyhint="done" class="tnum has-fixed-clear input-discount-green" id="recItemPromoPrice" data-no-global-undo="1" value="${initFree ? "" : esc(fmtRecEurInput(initPromoMinor))}" autocomplete="off"${initFree ? " disabled" : ""}>
+            <button type="button" class="input-clear-btn is-always-visible" id="recItemClearPromoBtn" aria-label="Annulla prezzo scontato" title="Annulla prezzo scontato"${initFree ? " disabled" : ""}>\u00D7</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="check-line-wrap" style="margin:2px 0 12px">
+        <label class="check-line check-line-fit">
+          <input type="checkbox" class="cb-3d" id="recItemFreeOffer"${initFree ? " checked" : ""}>
+          <span>Offerta gratuita (0,00 \u20AC)</span>
+        </label>
+      </div>
+
+      <div class="aisle-subtotal-bar">
+        <div>
+          <span class="aisle-sub-lbl">SUBTOTALE</span>
+          <span class="aisle-sub-save is-green small tnum" id="recItemSaveHint"></span>
+        </div>
+        <strong class="aisle-sub-val tnum" id="recItemSubtotalVal">0,00 \u20AC</strong>
+      </div>
+    </div>
+  `;
+
+  const saveAction = async () => {
+    const qty = parseQty($("#recItemQty").value);
+    const packForValid = isIntQty ? "confezione" : "sfuso";
+    if (!qtyValid(qty, isIntQty ? "pz" : qtyUnit, packForValid)) {
+      showToast(isIntQty ? "Inserisci un numero intero da 1 a 9999." : "Inserisci una quantit\xE0 valida (max 9999, 3 decimali).");
+      return;
+    }
+    const listPriceMinor = eurosFromInput(($("#recItemListPrice").value || "").trim());
+    if (Number.isNaN(listPriceMinor)) {
+      showToast("Controlla il prezzo di listino (0\u20139999, max 2 decimali).");
+      return;
+    }
+    const isFree = Boolean($("#recItemFreeOffer").checked);
+    let promoUnitMinor = null;
+    if (isFree) {
+      promoUnitMinor = 0;
+    } else {
+      const parsedPromo = eurosFromInput(($("#recItemPromoPrice").value || "").trim());
+      if (Number.isNaN(parsedPromo)) {
+        showToast("Controlla il prezzo scontato (0\u20139999, max 2 decimali).");
+        return;
+      }
+      if (parsedPromo !== null && parsedPromo > 0) {
+        if (listPriceMinor !== null && !Number.isNaN(listPriceMinor) && parsedPromo >= listPriceMinor) {
+          $("#recItemPromoPrice")?.classList.add("invalid");
+          await alertDiscountPriceInvalid(listPriceMinor);
+          $("#recItemPromoPrice")?.focus();
+          return;
+        }
+        promoUnitMinor = parsedPromo;
+      }
+    }
+
+    if (isAdd) {
+      const snapItem = buildReceiptItemSnapshotFromProduct(product, {
+        storeId: draft.storeId || null,
+        storeNameSnapshot: rs.isNone ? "Senza negozio" : rs.name,
+        cMap,
+        qty,
+        listUnitPriceMinor: listPriceMinor,
+        promoUnitMinor,
+        isFreeOffer: isFree
+      });
+      draft.items = [...(draft.items || []), snapItem];
+      closeModal(false);
+      await renderReceiptDetail(receiptId, { preserveScroll: true });
+      showToast("Articolo aggiunto alla spesa");
+    } else {
+      draft.items = (draft.items || []).map((x) => (x._uid === itemUid
+        ? applyReceiptItemPricing(x, { qty, listUnitPriceMinor: listPriceMinor, promoUnitMinor, isFreeOffer: isFree })
+        : x));
+      closeModal(false);
+      await renderReceiptDetail(receiptId, { preserveScroll: true });
+      showToast("Articolo aggiornato");
+    }
+  };
+
+  modal(
+    isAdd ? "Aggiungi alla spesa" : "Modifica articolo",
+    body,
+    [
+      { label: "Annulla", class: "btn-plain", action: () => closeModal(!!(isAdd && onReturn)) },
+      { id: "recItemConfirmBtn", label: isAdd ? "Aggiungi" : "Applica", class: "btn-primary", disabled: !isAdd, action: saveAction }
+    ],
+    {
+      alignTop: true,
+      blueHeader: true,
+      stickyFooter: true,
+      closeButton: true,
+      backdropClose: false,
+      keepModalOnClose: !!(isAdd && onReturn),
+      onClose: isAdd ? onReturn : undefined,
+      instant: !!instant
+    }
+  );
+
+  const qtyInp = $("#recItemQty");
+  const listPrInp = $("#recItemListPrice");
+  const promoPrInp = $("#recItemPromoPrice");
+  const freeCb = $("#recItemFreeOffer");
+  const clearPromoBtn = $("#recItemClearPromoBtn");
+  const subValEl = $("#recItemSubtotalVal");
+  const saveHintEl = $("#recItemSaveHint");
+  const confirmBtn = $("#recItemConfirmBtn");
+
+  bindNumericValidation(qtyInp, isIntQty ? { type: "int", min: 1, max: 9999 } : { type: "decimal", max: 9999, maxDecimals: 3 });
+  bindNumericValidation(listPrInp, { type: "decimal", max: 9999.99, maxDecimals: 2 });
+  bindNumericValidation(promoPrInp, { type: "decimal", max: 9999.99, maxDecimals: 2 });
+  selectAllOnFocus(qtyInp);
+  selectAllOnFocus(listPrInp);
+  selectAllOnFocus(promoPrInp);
+  if (listPrInp) listPrInp.dataset.undoInitial = fmtRecEurInput(initListMinor);
+
+  const syncConfirmState = () => {
+    if (isAdd || !confirmBtn) return;
+    const curQty = parseQty(qtyInp.value);
+    const qtyChanged = !Number.isFinite(curQty) || Math.abs(curQty - initQty) > 1e-6;
+    const curListM = eurosFromInput(listPrInp.value);
+    const listChanged = Number.isNaN(curListM) || curListM !== initListMinor;
+    const curFree = Boolean(freeCb.checked);
+    const freeChanged = curFree !== initFree;
+    const rawPromoM = curFree ? null : eurosFromInput(promoPrInp.value);
+    const normPromoM = curFree ? null : (rawPromoM !== null && !Number.isNaN(rawPromoM) && rawPromoM > 0 ? rawPromoM : null);
+    const promoChanged = (!curFree && Number.isNaN(rawPromoM)) || normPromoM !== initPromoMinor;
+    confirmBtn.disabled = !(qtyChanged || listChanged || freeChanged || promoChanged);
+  };
+
+  const recalc = () => {
+    const qty = parseQty(qtyInp.value);
+    const validQ = Number.isFinite(qty) && qty > 0 ? qty : 0;
+    const listM = eurosFromInput(listPrInp.value);
+    const rawPromoM = freeCb.checked ? 0 : eurosFromInput(promoPrInp.value);
+    const promoM = freeCb.checked ? 0 : (rawPromoM !== null && !Number.isNaN(rawPromoM) && rawPromoM > 0 ? rawPromoM : null);
+    if (clearPromoBtn) clearPromoBtn.disabled = freeCb.checked;
+
+    const hasList = listM !== null && !Number.isNaN(listM) && listM >= 0;
+    const promoTooHigh = !freeCb.checked && hasList && promoM !== null && promoM >= listM;
+    promoPrInp?.classList.toggle("invalid", promoTooHigh);
+
+    syncConfirmState();
+
+    const hasPromo = freeCb.checked || promoM !== null;
+    const effUnit = hasPromo ? (freeCb.checked ? 0 : promoM) : (hasList ? listM : null);
+    if (effUnit === null || validQ <= 0) {
+      subValEl.textContent = "N/D";
+      saveHintEl.textContent = "";
+      return;
+    }
+    const lineTot = Math.round(effUnit * validQ);
+    subValEl.textContent = money(lineTot);
+    if (hasPromo && hasList && listM > effUnit) {
+      const saved = Math.round((listM - effUnit) * validQ);
+      saveHintEl.textContent = `Risparmi ${money(saved)}`;
+    } else {
+      saveHintEl.textContent = "";
+    }
+  };
+
+  $("#recItemQtyMinus")?.addEventListener("click", () => {
+    const cur = parseQty(qtyInp.value);
+    const stepU = isIntQty ? "pz" : qtyUnit;
+    const next = quantityStepValue(Number.isFinite(cur) && cur > 0 ? cur : 1, stepU, -1);
+    qtyInp.value = fmtQtyUnit(next, stepU);
+    recalc();
+  });
+  $("#recItemQtyPlus")?.addEventListener("click", () => {
+    const cur = parseQty(qtyInp.value);
+    const stepU = isIntQty ? "pz" : qtyUnit;
+    const next = quantityStepValue(Number.isFinite(cur) && cur > 0 ? cur : 1, stepU, 1);
+    qtyInp.value = fmtQtyUnit(next, stepU);
+    recalc();
+  });
+
+  freeCb.addEventListener("change", () => {
+    promoPrInp.disabled = freeCb.checked;
+    if (freeCb.checked) promoPrInp.value = "";
+    recalc();
+  });
+
+  if (clearPromoBtn) {
+    let lastClr = 0;
+    const doClr = (e) => {
+      if (e.cancelable) e.preventDefault();
+      e.stopPropagation();
+      if (freeCb.checked) return;
+      const t = Date.now();
+      if (t - lastClr < 220) return;
+      lastClr = t;
+      promoPrInp.value = "";
+      recalc();
+    };
+    clearPromoBtn.addEventListener("touchstart", (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+    clearPromoBtn.addEventListener("mousedown", (e) => e.preventDefault());
+    clearPromoBtn.addEventListener("pointerdown", doClr);
+    clearPromoBtn.addEventListener("click", doClr);
+  }
+
+  qtyInp.addEventListener("input", recalc);
+  listPrInp.addEventListener("input", recalc);
+  promoPrInp.addEventListener("input", recalc);
+  listPrInp.addEventListener("blur", () => {
+    const c = eurosFromInput(listPrInp.value);
+    if (c !== null && !Number.isNaN(c)) listPrInp.value = fmtRecEurInput(c);
+  });
+
+  const validatePromoVsList = async () => {
+    if (freeCb.checked) {
+      promoPrInp.classList.remove("invalid");
+      return true;
+    }
+    const promoM = eurosFromInput(promoPrInp.value);
+    const listM = eurosFromInput(listPrInp.value);
+    if (promoM !== null && !Number.isNaN(promoM) && promoM > 0 && listM !== null && !Number.isNaN(listM) && promoM >= listM) {
+      promoPrInp.classList.add("invalid");
+      await alertDiscountPriceInvalid(listM);
+      return false;
+    }
+    promoPrInp.classList.remove("invalid");
+    return true;
+  };
+
+  promoPrInp.addEventListener("blur", (e) => {
+    const c = eurosFromInput(promoPrInp.value);
+    if (c !== null && !Number.isNaN(c)) promoPrInp.value = fmtRecEurInput(c);
+    const rel = e.relatedTarget;
+    if (rel && rel.closest?.(".modal-close, #recItemClearPromoBtn, #recItemFreeOffer, [data-modal-action]")) return;
+    validatePromoVsList();
+  });
+
+  qtyInp.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.keyCode === 13) {
+      e.preventDefault();
+      if (listPrInp && !listPrInp.disabled) listPrInp.focus();
+      else { qtyInp.blur(); releaseModalKeyboard(); }
+    }
+  });
+  listPrInp.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.keyCode === 13) {
+      e.preventDefault();
+      const c = eurosFromInput(listPrInp.value);
+      if (c !== null && !Number.isNaN(c)) listPrInp.value = fmtRecEurInput(c);
+      if (promoPrInp && !promoPrInp.disabled) promoPrInp.focus();
+      else { listPrInp.blur(); releaseModalKeyboard(); }
+    }
+  });
+  promoPrInp.addEventListener("keydown", async (e) => {
+    if (e.key === "Enter" || e.keyCode === 13) {
+      e.preventDefault();
+      const c = eurosFromInput(promoPrInp.value);
+      if (c !== null && !Number.isNaN(c)) promoPrInp.value = fmtRecEurInput(c);
+      const ok = await validatePromoVsList();
+      if (ok) {
+        promoPrInp.blur();
+        releaseModalKeyboard();
+      } else {
+        promoPrInp.focus();
+      }
+    }
+  });
+
+  recalc();
+}
+
+async function openTransferReceiptItemsModal({ mode, draftState, selectedItems, sMap, storesList }) {
+  const isMove = mode === "move";
+  const draft = draftState.draft;
+  const allReceipts = sortReceiptsDesc(await getAll("archivedReceipts"));
+  const otherReceipts = allReceipts.filter((r) => r.id !== draft.id);
+  const selCount = selectedItems.length;
+  const selLabel = selCount === 1 ? "1 articolo selezionato" : `${selCount} articoli selezionati`;
+  const initIso = receiptIsoDate(draft) || todayIsoDate();
+  const initStoreId = draft.storeId && sMap[draft.storeId] ? draft.storeId : "";
+
+  let destMode = otherReceipts.length ? "existing" : "new";
+  let selectedTargetId = null;
+  let searchQ = "";
+
+  const storeOptions = [{ id: "", name: "Senza negozio" }].concat(
+    storesList.map((s) => {
+      const chip = storeHasColors(s) ? storeChipHtml(s) : esc(s.name);
+      return { id: s.id, name: s.name, labelHtml: chip, menuHtml: `<span class="dd-store-opt">${chip}</span>` };
+    })
+  );
+
+  const body = `
+    <div class="rec-transfer-sheet">
+      <div class="rec-transfer-sub muted small">${esc(selLabel)}</div>
+      <div class="seg-control compact-seg adj-type-seg" id="recTransferModeSeg" style="margin-bottom:12px">
+        <button type="button" class="seg-btn${destMode === "existing" ? " active" : ""}" data-tr-mode="existing"${otherReceipts.length ? "" : " disabled"}>Spesa esistente (${otherReceipts.length})</button>
+        <button type="button" class="seg-btn${destMode === "new" ? " active" : ""}" data-tr-mode="new">Nuova spesa</button>
+      </div>
+
+      <div id="recTransferExistingPane"${destMode === "existing" ? "" : " class=\"hidden\""}>
+        <div class="search-wrap" style="margin-bottom:10px">
+          <input type="search" id="recTransferSearch" class="search-input" maxlength="25" placeholder="Cerca spesa, negozio o data\u2026" autocomplete="off">
+        </div>
+        <div class="list-stack rec-transfer-list" id="recTransferList"></div>
+      </div>
+
+      <div id="recTransferNewPane"${destMode === "new" ? "" : " class=\"hidden\""}>
+        <div class="field">
+          <label for="trNewDateText">Data spesa</label>
+          <div class="wiz-date-row">
+            <input id="trNewDateText" type="text" inputmode="numeric" enterkeyhint="done" maxlength="10" class="tnum wiz-date-input" value="${esc(fmtIsoDate(initIso))}" placeholder="GG/MM/AAAA" autocomplete="off">
+            <button type="button" class="icon-btn-subtle wiz-date-cal-btn" id="trNewDateCalBtn" aria-label="Apri calendario" title="Scegli data">
+              ${ICONS.calendar}
+              <input id="trNewDatePicker" type="date" class="wiz-date-native-overlay" value="${initIso}" tabindex="-1" aria-hidden="true">
+            </button>
+          </div>
+        </div>
+        <div class="field">
+          <label>Negozio</label>
+          ${customDropdown("trNewStore", initStoreId, storeOptions, false, false, false)}
+        </div>
+        <div class="field" style="margin-bottom:0">
+          <label for="trNewNote">Nome spesa <span class="label-hint">(max 20)</span></label>
+          <input id="trNewNote" type="text" maxlength="20" enterkeyhint="done" value="" placeholder="Es. Spesa separata" autocomplete="off">
+        </div>
+      </div>
+    </div>
+  `;
+
+  const confirmTransfer = async () => {
+    const isAllMoved = isMove && selCount >= (draft.items || []).length;
+    let destReceiptOrig = null;
+    let destReceiptNext = null;
+    let isNewDest = false;
+    let destStoreId = null;
+    let destStoreName = "Senza negozio";
+
+    if (destMode === "existing") {
+      if (!selectedTargetId) {
+        showToast("Seleziona una spesa di destinazione.");
+        return;
+      }
+      const targetDb = await getOne("archivedReceipts", selectedTargetId);
+      if (!targetDb) {
+        showToast("La spesa selezionata non \xE8 pi\xF9 disponibile.");
+        return;
+      }
+      destReceiptOrig = {
+        ...targetDb,
+        items: (Array.isArray(targetDb.items) ? targetDb.items : []).map((x) => ({ ...x })),
+        adjustments: (Array.isArray(targetDb.adjustments) ? targetDb.adjustments : []).map((a) => ({ ...a }))
+      };
+      const targetRs = resolveReceiptStore(targetDb, sMap);
+      destStoreId = targetDb.storeId || null;
+      destStoreName = targetRs.isNone ? "Senza negozio" : targetRs.name;
+      const clonedItems = selectedItems.map((it) => ({
+        ...stripReceiptItemUid(it),
+        storeId: destStoreId,
+        storeNameSnapshot: destStoreName
+      }));
+      destReceiptNext = {
+        ...targetDb,
+        items: [...(Array.isArray(targetDb.items) ? targetDb.items : []), ...clonedItems],
+        updatedAt: now()
+      };
+    } else {
+      const dateInp = $("#trNewDateText");
+      const purchaseDate = parseItDateToIso(dateInp?.value || "");
+      if (!purchaseDate) {
+        dateInp?.classList.add("invalid");
+        dateInp?.focus();
+        showToast("Inserisci una data valida.");
+        return;
+      }
+      const newStoreVal = ($("#trNewStore")?.value || "").trim();
+      const newStoreObj = newStoreVal ? sMap[newStoreVal] : null;
+      destStoreId = newStoreObj ? newStoreObj.id : null;
+      destStoreName = newStoreObj ? newStoreObj.name : "Senza negozio";
+      const note = ($("#trNewNote")?.value || "").trim().slice(0, 20);
+      const ts = now();
+      const clonedItems = selectedItems.map((it) => ({
+        ...stripReceiptItemUid(it),
+        storeId: destStoreId,
+        storeNameSnapshot: destStoreName
+      }));
+      isNewDest = true;
+      destReceiptNext = {
+        id: uuid(),
+        schemaVersion: 1,
+        itemsOrderedByList: true,
+        archivedAt: ts,
+        purchaseDate,
+        storeId: destStoreId,
+        storeNameSnapshot: destStoreName,
+        storeBgColorSnapshot: newStoreObj?.bgColor || null,
+        storeTextColorSnapshot: newStoreObj?.textColor || null,
+        sourceListName: null,
+        note,
+        currency: "EUR",
+        items: clonedItems,
+        adjustments: [],
+        updatedAt: ts
+      };
+    }
+
+    if (isAllMoved) {
+      const adjCount = (draft.adjustments || []).length;
+      const adjWarn = adjCount > 0
+        ? `<br><br>Nota: anche le <strong>${adjCount}</strong> aggiunte/detrazioni registrate su questo scontrino verranno rimosse.`
+        : "";
+      const yes = await confirmDialog(
+        "Elimina scontrino di origine",
+        `Spostando tutti gli articoli, lo scontrino di origine rester\xE0 vuoto e verr\xE0 <strong>eliminato</strong>. Vuoi procedere?${adjWarn}`,
+        "Sposta ed elimina",
+        { overlay: true, cancelFirst: true, blueHeader: true }
+      );
+      if (!yes) return;
+    } else {
+      const destLabel = isNewDest
+        ? (destReceiptNext.note ? `la nuova spesa \u201C${esc(destReceiptNext.note)}\u201D` : `una nuova spesa (${esc(fmtIsoDate(destReceiptNext.purchaseDate))})`)
+        : `la spesa \u201C${esc((destReceiptNext.note || destReceiptNext.sourceListName || destStoreName || "Spesa").trim())}\u201D`;
+      const confirmTitle = isMove
+        ? (selCount === 1 ? "Sposta articolo" : "Sposta articoli")
+        : (selCount === 1 ? "Copia articolo" : "Copia articoli");
+      const confirmMsg = isMove
+        ? (selCount === 1 ? `Vuoi spostare l'articolo selezionato in <strong>${destLabel}</strong>?` : `Vuoi spostare i <strong>${selCount}</strong> articoli selezionati in <strong>${destLabel}</strong>?`)
+        : (selCount === 1 ? `Vuoi copiare l'articolo selezionato in <strong>${destLabel}</strong>?` : `Vuoi copiare i <strong>${selCount}</strong> articoli selezionati in <strong>${destLabel}</strong>?`);
+      const yes = await confirmDialog(
+        confirmTitle,
+        confirmMsg,
+        isMove ? "Sposta" : "Copia",
+        { overlay: true, cancelFirst: true, confirmClass: "btn-primary", blueHeader: true }
+      );
+      if (!yes) return;
+    }
+
+    const sourceDbOrig = await getOne("archivedReceipts", draft.id);
+    const prevSourceCopy = sourceDbOrig
+      ? {
+        ...sourceDbOrig,
+        items: (Array.isArray(sourceDbOrig.items) ? sourceDbOrig.items : []).map((x) => ({ ...x })),
+        adjustments: (Array.isArray(sourceDbOrig.adjustments) ? sourceDbOrig.adjustments : []).map((a) => ({ ...a }))
+      }
+      : null;
+
+    const moveUidSet = new Set(selectedItems.map((x) => x._uid));
+    const tx = state.db.transaction("archivedReceipts", "readwrite");
+    const os = tx.objectStore("archivedReceipts");
+    os.put(destReceiptNext);
+
+    if (isMove) {
+      if (isAllMoved) {
+        os.delete(draft.id);
+      } else {
+        draft.items = (draft.items || []).filter((x) => !moveUidSet.has(x._uid));
+        const nextSource = { ...stripReceiptForDb(draft), updatedAt: now() };
+        os.put(nextSource);
+      }
+    }
+    await txDone(tx);
+
+    closeModal(false);
+
+    const destTitle = (destReceiptNext.note || destReceiptNext.sourceListName || destStoreName || "spesa").trim();
+    const actionTxt = isMove
+      ? (selCount === 1 ? `Articolo spostato in ${destTitle}` : `${selCount} articoli spostati in ${destTitle}`)
+      : (selCount === 1 ? `Articolo copiato in ${destTitle}` : `${selCount} articoli copiati in ${destTitle}`);
+
+    if (isMove && isAllMoved) {
+      const deletedSourceId = draft.id;
+      state.detailReceiptDraft = null;
+      state.detailReceiptLeaveGuard = null;
+      state.detailReceiptId = destReceiptNext.id;
+      state.detailReceiptState = {};
+      await renderReceiptDetail(destReceiptNext.id);
+      showUndoToast(actionTxt, async () => {
+        const utx = state.db.transaction("archivedReceipts", "readwrite");
+        const uos = utx.objectStore("archivedReceipts");
+        if (prevSourceCopy) uos.put(prevSourceCopy);
+        if (isNewDest) uos.delete(destReceiptNext.id);
+        else if (destReceiptOrig) uos.put(destReceiptOrig);
+        await txDone(utx);
+        state.detailReceiptDraft = null;
+        state.detailReceiptLeaveGuard = null;
+        if (state.page === "receiptDetail" && state.detailReceiptId === destReceiptNext.id) {
+          state.detailReceiptId = deletedSourceId;
+          await renderReceiptDetail(deletedSourceId);
+        } else {
+          await render();
+        }
+      });
+      return;
+    }
+
+    if (isMove) {
+      draftState.baselineJson = canonicalReceiptDraftJson(draft);
+      draftState.justArchived = false;
+    }
+    draftState.selectMode = false;
+    draftState.selectedUids.clear();
+    await renderReceiptDetail(draft.id, { preserveScroll: true });
+
+    showUndoToast(actionTxt, async () => {
+      const utx = state.db.transaction("archivedReceipts", "readwrite");
+      const uos = utx.objectStore("archivedReceipts");
+      if (isMove && prevSourceCopy) uos.put(prevSourceCopy);
+      if (isNewDest) uos.delete(destReceiptNext.id);
+      else if (destReceiptOrig) uos.put(destReceiptOrig);
+      await txDone(utx);
+      if (isMove) state.detailReceiptDraft = null;
+      if (state.page === "receiptDetail" && state.detailReceiptId === draft.id) {
+        await renderReceiptDetail(draft.id, { preserveScroll: true });
+      } else {
+        await render();
+      }
+    });
+  };
+
+  modal(
+    isMove ? "Sposta articoli" : "Copia articoli",
+    body,
+    [
+      { label: "Annulla", class: "btn-plain", action: () => closeModal(false) },
+      {
+        id: "recTransferConfirmBtn",
+        label: isMove ? "Sposta" : "Copia",
+        class: "btn-primary",
+        disabled: destMode === "existing",
+        action: confirmTransfer
+      }
+    ],
+    { alignTop: true, blueHeader: true, stickyFooter: true, closeButton: true, backdropClose: false }
+  );
+
+  wireCustomDropdown("trNewStore");
+
+  const existingPane = $("#recTransferExistingPane");
+  const newPane = $("#recTransferNewPane");
+  const listEl = $("#recTransferList");
+  const searchInp = $("#recTransferSearch");
+  const confirmBtn = $("#recTransferConfirmBtn");
+  const dateTextInp = $("#trNewDateText");
+  const datePicker = $("#trNewDatePicker");
+  const noteInp = $("#trNewNote");
+
+  const syncConfirmBtn = () => {
+    if (!confirmBtn) return;
+    confirmBtn.disabled = destMode === "existing" ? !selectedTargetId : false;
+  };
+
+  const paintOtherReceipts = () => {
+    if (!listEl) return;
+    const q = searchNorm(searchQ);
+    const filtered = otherReceipts.filter((r) => {
+      if (!q) return true;
+      const rStore = resolveReceiptStore(r, sMap);
+      const rDate = fmtIsoDate(receiptIsoDate(r), r.archivedAt);
+      const hay = searchNorm(`${r.note || ""} ${r.sourceListName || ""} ${rStore.name} ${rDate}`);
+      return hay.includes(q);
+    });
+    if (!filtered.length) {
+      listEl.innerHTML = `<div class="empty-inline">Nessuna spesa corrisponde alla ricerca.</div>`;
+      return;
+    }
+    listEl.innerHTML = filtered.map((r) => {
+      const rStore = resolveReceiptStore(r, sMap);
+      const rDate = fmtIsoDate(receiptIsoDate(r), r.archivedAt);
+      const rTot = computeReceiptTotals(r);
+      const rTitle = (r.note || r.sourceListName || "Spesa").trim();
+      const isSel = r.id === selectedTargetId;
+      return `
+        <button type="button" class="list-row rec-transfer-row${isSel ? " is-saved-selected" : ""}" data-tr-target="${r.id}">
+          <div class="rec-transfer-row-top">
+            <span class="rec-transfer-store">${rStore.isNone ? '<span class="it">Senza negozio</span>' : storeChipHtml(rStore, { defaultBold: true })}</span>
+            <span class="receipt-date-pill tnum">${rDate}</span>
+          </div>
+          <div class="rec-transfer-row-bot">
+            <span class="rec-transfer-name">${esc(rTitle)}</span>
+            <span class="muted small tnum">${rTot.itemsCount} art. \u00B7 <strong>${money(rTot.finalTotalMinor)}</strong></span>
+          </div>
+        </button>
+      `;
+    }).join("");
+
+    listEl.querySelectorAll("[data-tr-target]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const tid = btn.dataset.trTarget;
+        selectedTargetId = selectedTargetId === tid ? null : tid;
+        listEl.querySelectorAll("[data-tr-target]").forEach((x) => {
+          x.classList.toggle("is-saved-selected", x.dataset.trTarget === selectedTargetId);
+        });
+        syncConfirmBtn();
+      });
+    });
+  };
+
+  document.querySelectorAll("[data-tr-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (btn.disabled) return;
+      destMode = btn.dataset.trMode;
+      document.querySelectorAll("[data-tr-mode]").forEach((b) => b.classList.toggle("active", b === btn));
+      existingPane?.classList.toggle("hidden", destMode !== "existing");
+      newPane?.classList.toggle("hidden", destMode !== "new");
+      syncConfirmBtn();
+    });
+  });
+
+  if (searchInp) {
+    attachSearchClear(searchInp, () => {
+      searchQ = "";
+      paintOtherReceipts();
+    });
+    searchInp.addEventListener("input", () => {
+      searchQ = searchInp.value.slice(0, 25);
+      paintOtherReceipts();
+    });
+  }
+
+  if (dateTextInp) {
+    dateTextInp.dataset.undoInitial = fmtIsoDate(initIso);
+    selectAllOnFocus(dateTextInp);
+    let lastDateDel = false;
+    dateTextInp.addEventListener("beforeinput", (e) => {
+      lastDateDel = (e.inputType || "").startsWith("delete");
+    });
+    dateTextInp.addEventListener("input", () => {
+      const digits = String(dateTextInp.value || "").replace(/\D/g, "").slice(0, 8);
+      let formatted = digits;
+      if (digits.length === 2) formatted = lastDateDel ? digits : `${digits}/`;
+      else if (digits.length > 2 && digits.length < 4) formatted = `${digits.slice(0, 2)}/${digits.slice(2)}`;
+      else if (digits.length === 4) formatted = lastDateDel ? `${digits.slice(0, 2)}/${digits.slice(2)}` : `${digits.slice(0, 2)}/${digits.slice(2)}/`;
+      else if (digits.length > 4) formatted = `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
+      if (dateTextInp.value !== formatted) dateTextInp.value = formatted;
+      lastDateDel = false;
+      dateTextInp.classList.remove("invalid");
+      const iso = parseItDateToIso(dateTextInp.value);
+      if (iso && datePicker) datePicker.value = iso;
+    });
+    dateTextInp.addEventListener("blur", () => {
+      const iso = parseItDateToIso(dateTextInp.value);
+      if (iso) {
+        dateTextInp.value = fmtIsoDate(iso);
+        if (datePicker) datePicker.value = iso;
+        dateTextInp.classList.remove("invalid");
+      }
+    });
+  }
+  if (datePicker) {
+    datePicker.addEventListener("click", () => { try { datePicker.showPicker?.(); } catch (_) {} });
+    datePicker.addEventListener("change", () => {
+      const iso = datePicker.value;
+      if (iso && /^\d{4}-\d{2}-\d{2}$/.test(iso) && dateTextInp) {
+        const formatted = fmtIsoDate(iso);
+        dateTextInp.value = formatted;
+        dateTextInp.classList.remove("invalid");
+        resetGlobalInputUndoBaseline(dateTextInp, formatted);
+      }
+    });
+  }
+  if (noteInp) {
+    noteInp.addEventListener("input", () => {
+      if (noteInp.value.length > 20) noteInp.value = noteInp.value.slice(0, 20);
+    });
+    noteInp.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.keyCode === 13) {
+        e.preventDefault();
+        noteInp.blur();
+        releaseModalKeyboard();
+      }
+    });
+  }
+
+  paintOtherReceipts();
+  syncConfirmBtn();
+}
+
+let suppressRecItemClickUntil = 0;
+
+export async function renderReceiptDetail(receiptId, opts = {}) {
+  const prevScrollY = opts?.preserveScroll ? getAppScrollTop() : 0;
   document.querySelectorAll(".saved-rename-overlay.is-fixed-overlay").forEach((el) => el.remove());
-  const receipt = await getOne("archivedReceipts", receiptId);
-  if (!receipt) {
+  const receiptFromDb = await getOne("archivedReceipts", receiptId);
+  if (!receiptFromDb) {
+    state.detailReceiptDraft = null;
+    state.detailReceiptLeaveGuard = null;
     goBack("archive");
     return;
   }
 
-  const [products, cats, storesList, routes] = await Promise.all([
+  const [products, cats, storesList, routes, prices] = await Promise.all([
     getAll("products"),
     getAll("categories"),
-    getAll("stores"),
-    getAll("storeCategoryRoutes")
+    allStoresSorted(),
+    getAll("storeCategoryRoutes"),
+    getAll("productPrices")
   ]);
 
   const pMap = Object.fromEntries(products.map((p) => [p.id, p]));
   const cMap = Object.fromEntries(cats.map((c) => [c.id, c]));
   const sMap = Object.fromEntries(storesList.map((s) => [s.id, s]));
+  const priceLookup = buildPriceLookup(prices);
+
+  const ds = initOrReuseReceiptDraft(receiptFromDb, { justArchived: Boolean(state.detailReceiptState?.justArchived) });
+  const receipt = ds.draft;
+
+  // Rimuove eventuali UID selezionati non più presenti nella bozza
+  const validUidSet = new Set((receipt.items || []).map((x) => x._uid));
+  for (const uid of [...ds.selectedUids]) {
+    if (!validUidSet.has(uid)) ds.selectedUids.delete(uid);
+  }
+  if (!(receipt.items || []).length) {
+    ds.selectMode = false;
+    ds.selectedUids.clear();
+  }
+
+  const isDraftDirty = () => canonicalReceiptDraftJson(receipt) !== ds.baselineJson;
+  const canSaveDraft = () => isDraftDirty() || ds.justArchived;
+
+  const leaveReceiptDetail = async (fallbackPage = "archive") => {
+    if (ds.selectMode) {
+      ds.selectMode = false;
+      ds.selectedUids.clear();
+      await renderReceiptDetail(receiptId, { preserveScroll: true });
+      return;
+    }
+    if (isDraftDirty()) {
+      const yes = await confirmDialog(
+        "Modifiche non salvate",
+        "Hai modifiche non ancora salvate in questa spesa. Vuoi uscire senza salvare?",
+        "Esci senza salvare",
+        { cancelFirst: true, blueHeader: true, cancelLabel: "Resta" }
+      );
+      if (!yes) return;
+    }
+    state.detailReceiptDraft = null;
+    state.detailReceiptLeaveGuard = null;
+    state.detailReceiptState = {};
+    goBack(fallbackPage || "archive");
+  };
+  state.detailReceiptLeaveGuard = leaveReceiptDetail;
 
   const rs = resolveReceiptStore(receipt, sMap);
   const tot = computeReceiptTotals(receipt);
@@ -1791,9 +2707,11 @@ export async function renderReceiptDetail(receiptId) {
     ? Math.round((savingsMinor / tot.listTotalMinor) * 100)
     : 0;
   const savingsPctStr = savingsPct.toLocaleString("it-IT", { maximumFractionDigits: 0 });
+  const selCount = ds.selectedUids.size;
+  const allSelected = resolvedItems.length > 0 && selCount === resolvedItems.length;
 
   $("#appMain").innerHTML = `
-    <div class="subpage-layout">
+    <div class="subpage-layout" id="recDetailLayout">
       <section class="card form-card blue-card receipt-hero-card">
         <div class="receipt-detail-head">
           <div>${rs.isNone ? '<span class="it">Senza negozio</span>' : storeChipHtml(rs, { defaultBold: true })}</div>
@@ -1801,7 +2719,7 @@ export async function renderReceiptDetail(receiptId) {
         </div>
         <div class="field" style="margin:10px 0 12px">
           <label for="recNoteInput">Nome spesa <span class="label-hint">(max 20)</span></label>
-          <input id="recNoteInput" type="text" maxlength="20" enterkeyhint="done" placeholder="Es. Spesa settimanale" value="${esc(receipt.note || receipt.sourceListName || "")}" autocomplete="off">
+          <input id="recNoteInput" type="text" maxlength="20" enterkeyhint="done" placeholder="Es. Spesa settimanale" value="${esc(receipt.note || "")}" autocomplete="off">
         </div>
         <div class="home-month-kpis">
           <div class="kpi-mini">
@@ -1871,14 +2789,35 @@ export async function renderReceiptDetail(receiptId) {
       </section>
 
       <section class="card form-card blue-card receipt-section-card">
-        <div class="receipt-band-head receipt-items-band-head">
-          <div class="receipt-band-left">
-            <h2 class="section-title">Articoli acquistati</h2>
-            <span class="count-pill-circle tnum">${resolvedItems.length}</span>
-          </div>
-          <span class="receipt-band-total-pill tnum">${money(tot.itemsSubtotalMinor)}</span>
+        <div class="receipt-band-head receipt-items-band-head${ds.selectMode ? " is-selecting" : ""}">
+          ${ds.selectMode ? `
+            <div class="rec-select-bar">
+              <div class="rec-select-bar-top">
+                <label class="rec-select-all-lbl">
+                  <input type="checkbox" class="cb-3d" id="recSelectAllCb"${allSelected ? " checked" : ""}>
+                  <span id="recSelectCountTxt" class="tnum">${selCount} di ${resolvedItems.length} selezionati</span>
+                </label>
+                <button type="button" class="rec-select-close-btn" id="recExitSelectBtn" aria-label="Esci dalla selezione" title="Chiudi selezione">\u00D7</button>
+              </div>
+              <div class="rec-select-actions">
+                <button type="button" class="btn btn-secondary btn-small rec-sel-act-btn" id="recBulkCopyBtn"${selCount ? "" : " disabled"}>${ICONS.copy}<span>Copia</span></button>
+                <button type="button" class="btn btn-secondary btn-small rec-sel-act-btn" id="recBulkMoveBtn"${selCount ? "" : " disabled"}>${ICONS.replace}<span>Sposta</span></button>
+                <button type="button" class="btn btn-danger-outline btn-small rec-sel-act-btn" id="recBulkDeleteBtn"${selCount ? "" : " disabled"}>${TRASH_OFFICE}<span>Rimuovi</span></button>
+              </div>
+            </div>
+          ` : `
+            <div class="receipt-band-left">
+              <h2 class="section-title">Articoli acquistati</h2>
+              <span class="count-pill-circle tnum">${resolvedItems.length}</span>
+              <button type="button" class="receipt-add-item-btn" id="recAddItemBtn" aria-label="Aggiungi articolo alla spesa" title="Aggiungi articolo">${ICONS.plus}</button>
+            </div>
+            <div class="receipt-band-right">
+              <span class="receipt-band-total-pill tnum">${money(tot.itemsSubtotalMinor)}</span>
+            </div>
+          `}
         </div>
-        <div class="receipt-band-body receipt-items-list">
+        <div class="receipt-band-body receipt-items-list" id="recItemsList">
+          ${!ds.selectMode && resolvedItems.length ? `<div class="rec-items-hint muted small">Tocca un articolo per modificarlo o tieni premuto per copiarlo, spostarlo o rimuoverlo</div>` : ""}
           ${resolvedItems.map((it) => {
             const du = receiptItemDisplayUnit(it);
             const qtyStr = `${fmtQtyUnit(it.quantity, it.unitSnapshot || "pz")} ${du}`;
@@ -1905,9 +2844,16 @@ export async function renderReceiptDetail(receiptId) {
             const totalHtml = !hasEff
               ? '<span class="is-nd-txt">N/D</span>'
               : `<span class="tnum${it.isPromo ? " is-promo-txt" : ""}">${money(it.lineTotalMinor)}</span>`;
+            const isSel = ds.selectMode && ds.selectedUids.has(it._uid);
 
-            return `<div class="list-row prod-card-row rec-prod-card-row">
-              <div class="row-button prod-card-btn">
+            return `<div class="list-row prod-card-row rec-prod-card-row${ds.selectMode ? " is-select-mode" : ""}${isSel ? " is-rec-selected" : ""}" data-rec-item-uid="${esc(it._uid)}">
+              ${ds.selectMode ? `
+                <span class="shop-check-hit rec-item-check-hit" aria-hidden="true">
+                  <input type="checkbox" class="shop-check-input rec-item-cb" tabindex="-1"${isSel ? " checked" : ""}>
+                  <span class="shop-check-box">${ICONS.check}</span>
+                </span>
+              ` : ""}
+              <button type="button" class="row-button prod-card-btn rec-item-card-btn">
                 <div class="prod-card-body-row prod-card-head-row">
                   <div class="row-main-line prod-row-title-1line">${it.resolvedTitleHtml}</div>
                   <div class="shop-row-qty tnum">${esc(qtyStr)}</div>
@@ -1920,13 +2866,18 @@ export async function renderReceiptDetail(receiptId) {
                   <div class="prod-row-cat${it.categoryIsNone ? " it" : ""}">${it.categoryIsNone ? "Senza reparto" : esc(it.resolvedCategoryName)}</div>
                   <div class="shop-row-total">${totalHtml}</div>
                 </div>
-              </div>
+              </button>
             </div>`;
           }).join("")}
         </div>
       </section>
 
       <button type="button" class="btn btn-danger-outline btn-block" id="deleteReceiptBtn">${TRASH_OFFICE}<span>Elimina scontrino</span></button>
+
+      <div class="sticky-form-footer">
+        <button type="button" class="btn btn-plain" id="recCancelBtn">Annulla</button>
+        <button type="button" class="btn btn-primary" id="recSaveBtn"${canSaveDraft() ? "" : " disabled"}>Salva</button>
+      </div>
     </div>
   `;
 
@@ -1937,28 +2888,29 @@ export async function renderReceiptDetail(receiptId) {
     heroKpiVals.forEach((el) => { el.style.fontSize = `${minFs}px`; });
   }
 
+  const saveReceiptBtn = $("#recSaveBtn");
+  const syncSaveBtnState = () => {
+    if (saveReceiptBtn) saveReceiptBtn.disabled = !canSaveDraft();
+  };
+
   const fmtEurVal = (minor) => (minor / 100).toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false });
 
-  // Salvataggio inline nome spesa
+  // Aggiornamento bozza nome spesa (salvataggio definitivo con pulsante Salva)
   const noteInp = $("#recNoteInput");
-  const saveNote = async () => {
-    const val = noteInp.value.trim().slice(0, 20);
-    if (noteInp.value.length > 20) noteInp.value = val;
-    if (val === (receipt.note || "")) return;
+  const syncNoteDraft = (trimVal = false) => {
+    const raw = noteInp.value.slice(0, 20);
+    const val = trimVal ? raw.trim() : raw;
+    if (noteInp.value !== val) noteInp.value = val;
     receipt.note = val;
-    receipt.updatedAt = now();
-    await putOne("archivedReceipts", receipt);
-    showToast("Nome spesa aggiornato");
+    syncSaveBtnState();
   };
-  noteInp?.addEventListener("input", () => {
-    if (noteInp.value.length > 20) noteInp.value = noteInp.value.slice(0, 20);
-  });
-  noteInp?.addEventListener("blur", saveNote);
-  noteInp?.addEventListener("keydown", async (e) => {
+  noteInp?.addEventListener("input", () => syncNoteDraft(false));
+  noteInp?.addEventListener("blur", () => syncNoteDraft(true));
+  noteInp?.addEventListener("keydown", (e) => {
     if (e.key === "Enter" || e.keyCode === 13) {
       e.preventDefault();
       e.stopPropagation();
-      await saveNote();
+      syncNoteDraft(true);
       noteInp.blur();
       releaseModalKeyboard();
     }
@@ -2034,7 +2986,7 @@ export async function renderReceiptDetail(receiptId) {
   }
 
   // Clic/tap su una parte vuota della finestra -> conferma e chiude la tastiera
-  $("#appMain")?.addEventListener("pointerdown", (e) => {
+  $("#recDetailLayout")?.addEventListener("pointerdown", (e) => {
     const active = document.activeElement;
     if (active && active.matches("input, textarea") && !e.target.closest("input, textarea, .input-clear-btn, .input-undo-x, button")) {
       active.blur();
@@ -2102,25 +3054,23 @@ export async function renderReceiptDetail(receiptId) {
     }
     const nextAdj = { id: uuid(), type: adjType, label, amountMinor: amt, createdAt: now() };
     receipt.adjustments = [...adjustments, nextAdj];
-    receipt.updatedAt = now();
     state.detailReceiptState = { ...state.detailReceiptState, adjOpen: true };
-    await putOne("archivedReceipts", receipt);
-    await renderReceiptDetail(receiptId);
+    await renderReceiptDetail(receiptId, { preserveScroll: true });
   });
 
   bindSwipeDelete($("#adjList"), "[data-adj-del]", async (row) => {
     const id = row.dataset.adjDel;
-    const prev = [...adjustments];
+    const prev = adjustments.map((a) => ({ ...a }));
     receipt.adjustments = adjustments.filter((x) => x.id !== id);
-    receipt.updatedAt = now();
     state.detailReceiptState = { ...state.detailReceiptState, adjOpen: true };
-    await putOne("archivedReceipts", receipt);
-    await renderReceiptDetail(receiptId);
+    await renderReceiptDetail(receiptId, { preserveScroll: true });
     showUndoToast("Voce rimossa", async () => {
-      receipt.adjustments = prev;
-      receipt.updatedAt = now();
-      await putOne("archivedReceipts", receipt);
-      if (state.page === "receiptDetail" && state.detailReceiptId === receiptId) await renderReceiptDetail(receiptId);
+      if (state.detailReceiptDraft?.receiptId === receiptId) {
+        state.detailReceiptDraft.draft.adjustments = prev;
+        if (state.page === "receiptDetail" && state.detailReceiptId === receiptId) {
+          await renderReceiptDetail(receiptId, { preserveScroll: true });
+        }
+      }
     });
   });
 
@@ -2178,10 +3128,8 @@ export async function renderReceiptDetail(receiptId) {
         closeAdjEditOverlay();
         releaseModalKeyboard();
         receipt.adjustments = adjustments.map((x) => (x.id === target.id ? { ...x, amountMinor: amt } : x));
-        receipt.updatedAt = now();
         state.detailReceiptState = { ...state.detailReceiptState, adjOpen: true };
-        await putOne("archivedReceipts", receipt);
-        await renderReceiptDetail(receiptId);
+        await renderReceiptDetail(receiptId, { preserveScroll: true });
       };
 
       overlay.addEventListener("pointerdown", (e) => {
@@ -2225,21 +3173,320 @@ export async function renderReceiptDetail(receiptId) {
     });
   });
 
+  // ---- Pulsante "+" aggiungi articolo allo scontrino ----
+  const openReceiptAddItemPicker = async (pickerOpts = {}) => {
+    const pvs = state.receiptPickerViewState || (state.receiptPickerViewState = { store: "all", cat: "all", query: "" });
+    const defaultStore = receipt.storeId && sMap[receipt.storeId] ? receipt.storeId : "all";
+    const initStore = pickerOpts.keepFilters ? (pvs.store || defaultStore) : defaultStore;
+    const initCat = pickerOpts.keepFilters ? (pvs.cat || "all") : "all";
+    const initQuery = pickerOpts.keepFilters ? (pvs.query || "") : "";
+
+    await openProductPickerModal({
+      title: "Aggiungi alla spesa",
+      initialStoreId: initStore,
+      initialCategoryId: initCat,
+      initialQuery: initQuery,
+      showStoreFilter: true,
+      showCategoryFilter: true,
+      inListProductIds: new Set(),
+      createNewLabel: "Crea nuovo articolo",
+      keepOpenOnSelect: true,
+      instant: !!pickerOpts.instant,
+      onFilterChange: ({ store, cat, query }) => {
+        pvs.store = store || "all";
+        pvs.cat = cat || "all";
+        pvs.query = query || "";
+      },
+      onSelect: async (prod) => {
+        await openReceiptItemSheet({
+          mode: "add",
+          receiptId,
+          draftState: ds,
+          product: prod,
+          pMap,
+          cMap,
+          sMap,
+          priceLookup,
+          onReturn: () => openReceiptAddItemPicker({ keepFilters: true })
+        });
+      },
+      onCreateNew: (prefillName, ctx) => {
+        return openProductForm(null, "receiptDetail", null, async (res) => {
+          if (state.pageStack.length && state.pageStack[state.pageStack.length - 1]?.page === "receiptDetail") {
+            state.pageStack.pop();
+          }
+          state.page = "receiptDetail";
+          await render();
+          if (res?.saved && res.product) {
+            const [freshProds, freshCats, freshPrices] = await Promise.all([
+              getAll("products"),
+              getAll("categories"),
+              getAll("productPrices")
+            ]);
+            const freshPMap = Object.fromEntries(freshProds.map((p) => [p.id, p]));
+            const freshCMap = Object.fromEntries(freshCats.map((c) => [c.id, c]));
+            const freshPriceLookup = buildPriceLookup(freshPrices);
+            await openReceiptItemSheet({
+              mode: "add",
+              receiptId,
+              draftState: ds,
+              product: res.product,
+              pMap: freshPMap,
+              cMap: freshCMap,
+              sMap,
+              priceLookup: freshPriceLookup,
+              onReturn: () => openReceiptAddItemPicker({ keepFilters: true }),
+              instant: true
+            });
+          } else {
+            await openReceiptAddItemPicker({ keepFilters: true, instant: true });
+          }
+        }, ctx?.selectedCategory || null, [], null, {
+          prefillName,
+          presetStore: ctx?.selectedStore || (receipt.storeId && sMap[receipt.storeId] ? receipt.storeId : null)
+        });
+      }
+    });
+  };
+
+  $("#recAddItemBtn")?.addEventListener("click", () => openReceiptAddItemPicker());
+
+  // ---- Selezione multipla (long-press) e modifica singola (tap breve) sugli articoli ----
+  const selectAllCb = $("#recSelectAllCb");
+  const selectCountTxt = $("#recSelectCountTxt");
+  const bulkMoveBtn = $("#recBulkMoveBtn");
+  const bulkCopyBtn = $("#recBulkCopyBtn");
+  const bulkDeleteBtn = $("#recBulkDeleteBtn");
+  const itemsListEl = $("#recItemsList");
+
+  const syncSelectionBarUI = () => {
+    const total = resolvedItems.length;
+    const cnt = ds.selectedUids.size;
+    if (selectCountTxt) selectCountTxt.textContent = `${cnt} di ${total} selezionati`;
+    if (selectAllCb) {
+      selectAllCb.checked = total > 0 && cnt === total;
+      selectAllCb.indeterminate = cnt > 0 && cnt < total;
+    }
+    if (bulkMoveBtn) bulkMoveBtn.disabled = cnt === 0;
+    if (bulkCopyBtn) bulkCopyBtn.disabled = cnt === 0;
+    if (bulkDeleteBtn) bulkDeleteBtn.disabled = cnt === 0;
+  };
+  if (ds.selectMode) syncSelectionBarUI();
+
+  selectAllCb?.addEventListener("change", () => {
+    if (selectAllCb.checked) {
+      for (const it of resolvedItems) ds.selectedUids.add(it._uid);
+    } else {
+      ds.selectedUids.clear();
+    }
+    itemsListEl?.querySelectorAll("[data-rec-item-uid]").forEach((row) => {
+      const uid = row.dataset.recItemUid;
+      const checked = ds.selectedUids.has(uid);
+      row.classList.toggle("is-rec-selected", checked);
+      const cb = row.querySelector(".rec-item-cb");
+      if (cb) cb.checked = checked;
+    });
+    syncSelectionBarUI();
+  });
+
+  $("#recExitSelectBtn")?.addEventListener("click", async () => {
+    ds.selectMode = false;
+    ds.selectedUids.clear();
+    await renderReceiptDetail(receiptId, { preserveScroll: true });
+  });
+
+  const getSelectedDraftItems = () => (receipt.items || []).filter((x) => ds.selectedUids.has(x._uid));
+
+  bulkMoveBtn?.addEventListener("click", async () => {
+    const selItems = getSelectedDraftItems();
+    if (!selItems.length) return;
+    await openTransferReceiptItemsModal({ mode: "move", draftState: ds, selectedItems: selItems, sMap, storesList });
+  });
+
+  bulkCopyBtn?.addEventListener("click", async () => {
+    const selItems = getSelectedDraftItems();
+    if (!selItems.length) return;
+    await openTransferReceiptItemsModal({ mode: "copy", draftState: ds, selectedItems: selItems, sMap, storesList });
+  });
+
+  bulkDeleteBtn?.addEventListener("click", async () => {
+    const selItems = getSelectedDraftItems();
+    if (!selItems.length) return;
+    const isAll = selItems.length >= (receipt.items || []).length;
+    if (isAll) {
+      const adjWarn = adjustments.length > 0
+        ? `<br><br>Anche le <strong>${adjustments.length}</strong> aggiunte/detrazioni registrate verranno rimosse.`
+        : "";
+      const yes = await confirmDialog(
+        "Elimina scontrino vuoto",
+        `Rimuovendo tutti gli articoli, questa spesa del <strong>${dateStr}</strong> rester\xE0 vuota.<br><br>Vuoi <strong>eliminare definitivamente</strong> l'intero scontrino?${adjWarn}`,
+        "Elimina scontrino",
+        { cancelFirst: true, blueHeader: true }
+      );
+      if (!yes) return;
+      const origSaved = await getOne("archivedReceipts", receipt.id);
+      const deletedCopy = origSaved
+        ? {
+          ...origSaved,
+          items: (Array.isArray(origSaved.items) ? origSaved.items : []).map((x) => ({ ...x })),
+          adjustments: (Array.isArray(origSaved.adjustments) ? origSaved.adjustments : []).map((a) => ({ ...a }))
+        }
+        : null;
+      await delOne("archivedReceipts", receipt.id);
+      state.detailReceiptDraft = null;
+      state.detailReceiptLeaveGuard = null;
+      state.detailReceiptState = {};
+      await goBack("archive");
+      showUndoToast("Scontrino eliminato", async () => {
+        if (deletedCopy) await putOne("archivedReceipts", deletedCopy);
+        await render();
+      });
+      return;
+    }
+
+    const yesRemove = await confirmDialog(
+      selItems.length === 1 ? "Rimuovi articolo" : "Rimuovi articoli",
+      selItems.length === 1
+        ? "Vuoi rimuovere l'articolo selezionato da questa spesa?"
+        : `Vuoi rimuovere i <strong>${selItems.length}</strong> articoli selezionati da questa spesa?`,
+      "Rimuovi",
+      { cancelFirst: true, blueHeader: true }
+    );
+    if (!yesRemove) return;
+
+    const prevItems = (receipt.items || []).map((x) => ({ ...x }));
+    const rmSet = new Set(selItems.map((x) => x._uid));
+    receipt.items = (receipt.items || []).filter((x) => !rmSet.has(x._uid));
+    ds.selectMode = false;
+    ds.selectedUids.clear();
+    await renderReceiptDetail(receiptId, { preserveScroll: true });
+    showUndoToast(selItems.length === 1 ? "Articolo rimosso" : `${selItems.length} articoli rimossi`, async () => {
+      if (state.detailReceiptDraft?.receiptId === receiptId) {
+        state.detailReceiptDraft.draft.items = prevItems;
+        if (state.page === "receiptDetail" && state.detailReceiptId === receiptId) {
+          await renderReceiptDetail(receiptId, { preserveScroll: true });
+        }
+      }
+    });
+  });
+
+  itemsListEl?.querySelectorAll("[data-rec-item-uid]").forEach((row) => {
+    const uid = row.dataset.recItemUid;
+    row.addEventListener("contextmenu", (e) => e.preventDefault());
+
+    if (!ds.selectMode) {
+      row.addEventListener("pointerdown", (e) => {
+        if (e.pointerType === "mouse" && e.button !== 0) return;
+        const pid = e.pointerId;
+        const startX = e.clientX;
+        const startY = e.clientY;
+        let canceled = false;
+        const timer = setTimeout(async () => {
+          if (canceled) return;
+          cleanup();
+          row.dataset.lpFired = "1";
+          suppressRecItemClickUntil = Date.now() + 500;
+          try { navigator.vibrate?.(18); } catch (_) {}
+          ds.selectMode = true;
+          ds.selectedUids.clear();
+          ds.selectedUids.add(uid);
+          await renderReceiptDetail(receiptId, { preserveScroll: true });
+        }, 420);
+
+        const onMove = (ev) => {
+          if (ev.pointerId !== pid) return;
+          if (Math.hypot(ev.clientX - startX, ev.clientY - startY) > 10) {
+            canceled = true;
+            clearTimeout(timer);
+            cleanup();
+          }
+        };
+        const onEnd = (ev) => {
+          if (ev.pointerId !== pid) return;
+          canceled = true;
+          clearTimeout(timer);
+          cleanup();
+        };
+        const cleanup = () => {
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", onEnd);
+          window.removeEventListener("pointercancel", onEnd);
+        };
+        window.addEventListener("pointermove", onMove, { passive: true });
+        window.addEventListener("pointerup", onEnd);
+        window.addEventListener("pointercancel", onEnd);
+      });
+    }
+
+    row.addEventListener("click", async () => {
+      if (Date.now() < suppressRecItemClickUntil || row.dataset.lpFired === "1") {
+        delete row.dataset.lpFired;
+        return;
+      }
+      if (ds.selectMode) {
+        const nextChecked = !ds.selectedUids.has(uid);
+        if (nextChecked) ds.selectedUids.add(uid);
+        else ds.selectedUids.delete(uid);
+        row.classList.toggle("is-rec-selected", nextChecked);
+        const cb = row.querySelector(".rec-item-cb");
+        if (cb) cb.checked = nextChecked;
+        syncSelectionBarUI();
+        return;
+      }
+      await openReceiptItemSheet({
+        mode: "edit",
+        receiptId,
+        draftState: ds,
+        itemUid: uid,
+        pMap,
+        cMap,
+        sMap,
+        priceLookup
+      });
+    });
+  });
+
+  // ---- Pulsanti Annulla / Salva (sticky footer) ed Elimina scontrino ----
+  $("#recCancelBtn")?.addEventListener("click", () => leaveReceiptDetail("archive"));
+
+  saveReceiptBtn?.addEventListener("click", async () => {
+    if (!canSaveDraft()) return;
+    if (noteInp) receipt.note = noteInp.value.trim().slice(0, 20);
+    const toSave = { ...stripReceiptForDb(receipt), updatedAt: now() };
+    await putOne("archivedReceipts", toSave);
+    const wasJustArchived = ds.justArchived;
+    state.detailReceiptDraft = null;
+    state.detailReceiptLeaveGuard = null;
+    state.detailReceiptState = {};
+    await goBack("archive");
+    showToast(wasJustArchived ? "Spesa archiviata e salvata" : "Modifiche salvate");
+  });
+
   $("#deleteReceiptBtn")?.addEventListener("click", async () => {
     const yes = await confirmDialog("Elimina scontrino", `Eliminare definitivamente questa spesa del <strong>${dateStr}</strong>?`, "Elimina", { cancelFirst: true });
     if (!yes) return;
-    const deletedReceipt = {
-      ...receipt,
-      items: Array.isArray(receipt.items) ? receipt.items.map((it) => ({ ...it })) : [],
-      adjustments: Array.isArray(receipt.adjustments) ? receipt.adjustments.map((a) => ({ ...a })) : []
-    };
+    const origSaved = await getOne("archivedReceipts", receipt.id);
+    const deletedReceipt = origSaved
+      ? {
+        ...origSaved,
+        items: Array.isArray(origSaved.items) ? origSaved.items.map((it) => ({ ...it })) : [],
+        adjustments: Array.isArray(origSaved.adjustments) ? origSaved.adjustments.map((a) => ({ ...a })) : []
+      }
+      : stripReceiptForDb(receipt);
     await delOne("archivedReceipts", receipt.id);
+    state.detailReceiptDraft = null;
+    state.detailReceiptLeaveGuard = null;
+    state.detailReceiptState = {};
     await goBack("archive");
     showUndoToast("Scontrino eliminato", async () => {
       await putOne("archivedReceipts", deletedReceipt);
       await render();
     });
   });
+
+  if (opts?.preserveScroll) {
+    requestAnimationFrame(() => setAppScrollTop(prevScrollY, "auto"));
+  }
 }
 
 // ============================================================
@@ -2660,7 +3907,10 @@ export async function renderArchiveWizard() {
     state.archiveWizardCancelFn = null;
     state.pageStack = [];
     if (createdReceipts.length === 1) {
+      state.detailReceiptDraft = null;
+      state.detailReceiptLeaveGuard = null;
       state.detailReceiptId = createdReceipts[0].id;
+      state.detailReceiptState = { justArchived: true };
       state.archiveTab = "receipts";
       state.pageStack.push({ page: "archive", archiveTab: "receipts" });
       setPage("receiptDetail", { remember: false });

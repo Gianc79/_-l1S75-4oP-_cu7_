@@ -1039,6 +1039,11 @@ export function goBack(fallbackPage = "list") {
     fn();
     return;
   }
+  if (state.page === "receiptDetail" && typeof state.detailReceiptLeaveGuard === "function") {
+    const fn = state.detailReceiptLeaveGuard;
+    fn(fallbackPage);
+    return;
+  }
   if (state.pageStack.length) {
     const prev = state.pageStack.pop();
     if (typeof prev === "string") {

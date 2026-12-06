@@ -1,9 +1,9 @@
-// Costanti statiche, unità di misura, palette colori, icone SVG stile Office 365 / Fluent UI e guida v. 2.08
+// Costanti statiche, unità di misura, palette colori, icone SVG stile Office 365 / Fluent UI e guida v. 2.09
 import { OFFICE_ICONS } from "./components/OfficeIcons.tsx";
 
 export const CART_CELEBRATION_DATA_URI = "./CarrelloSpesa.webp";
 export const APP_NAME = "SpesaSuMisura";
-export const APP_VERSION = "2.08";
+export const APP_VERSION = "2.09";
 export const DB_NAME = "spesaSuMisuraDB";
 export const DB_VERSION = 3;
 
@@ -95,7 +95,7 @@ export const GUIDE_HTML = `<div class="guide-text">
   </div>
   <div class="guide-section">
     <h3>3. ARCHIVIO <span class="guide-h-sub">(Scontrini salvati)</span></h3>
-    <p>Terminata la spesa, premi <strong>Archivia</strong> per congelare i prezzi reali in uno scontrino storico immutabile, con supporto per sacchetti, buoni e detrazioni cassa.</p>
+    <p>Terminata la spesa, premi <strong>Archivia</strong> per congelare i prezzi reali in uno scontrino storico, con supporto per sacchetti, buoni e detrazioni cassa. Nel dettaglio scontrino puoi aggiungere articoli (<strong>+</strong>), toccare una riga per correggerne quantità e prezzo storico, oppure <strong>tenere premuto</strong> su un articolo per selezionarne uno o più e <strong>spostarli, copiarli o rimuoverli</strong>, confermando infine con <strong>Salva</strong>.</p>
   </div>
   <div class="guide-section">
     <h3>4. STATS <span class="guide-h-sub">(Andamento, Ripartizione e Prezzi)</span></h3>
