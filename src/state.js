@@ -24,6 +24,7 @@ export const state = {
   receiptPickerViewState: { store: "all", cat: "all", query: "" },
   archiveWizardReturnPage: "list",
   archiveWizardCancelFn: null,
+  pendingArchiveQueue: null,
   routeStoreId: null,
   routeDragId: null,
   celebrationShownFor: "",

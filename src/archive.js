@@ -740,6 +740,7 @@ function buildReceiptSnapshot({ storeObj, storeId, itemsToArchive, purchaseDate,
 
 // Navigation helpers
 export function openReceiptDetailWindow(receiptId, _archiveOpts = null, detailState = null) {
+  state.pendingArchiveQueue = null;
   state.detailReceiptDraft = null;
   state.detailReceiptLeaveGuard = null;
   state.detailReceiptId = receiptId;
@@ -748,6 +749,7 @@ export function openReceiptDetailWindow(receiptId, _archiveOpts = null, detailSt
 }
 
 export function openArchiveCurrentListModal(opts = {}) {
+  state.pendingArchiveQueue = null;
   state.archiveWizardReturnPage = opts?.returnPage || state.page;
   state.archiveWizardCancelFn = typeof opts?.onCancel === "function" ? opts.onCancel : null;
   return setPage("archiveWizard");
@@ -1807,7 +1809,8 @@ function initOrReuseReceiptDraft(receipt, opts = {}) {
     draft: cloned,
     selectedUids: new Set(),
     selectMode: false,
-    justArchived: Boolean(opts.justArchived)
+    justArchived: Boolean(opts.justArchived),
+    isPendingArchive: Boolean(opts.isPendingArchive)
   };
   state.detailReceiptDraft = ds;
   return ds;
@@ -2351,15 +2354,18 @@ async function openTransferReceiptItemsModal({ mode, draftState, selectedItems, 
       };
     }
 
+    const isPendingSource = Boolean(draftState.isPendingArchive);
     if (isAllMoved) {
       const adjCount = (draft.adjustments || []).length;
       const adjWarn = adjCount > 0
         ? `<br><br>Nota: anche le <strong>${adjCount}</strong> aggiunte/detrazioni registrate su questo scontrino verranno rimosse.`
         : "";
       const yes = await confirmDialog(
-        "Elimina scontrino di origine",
-        `Spostando tutti gli articoli, lo scontrino di origine rester\xE0 vuoto e verr\xE0 <strong>eliminato</strong>. Vuoi procedere?${adjWarn}`,
-        "Sposta ed elimina",
+        isPendingSource ? "Annulla spesa di origine" : "Elimina scontrino di origine",
+        isPendingSource
+          ? `Spostando tutti gli articoli, questa spesa da archiviare rester\xE0 vuota e verr\xE0 <strong>annullata</strong>. Vuoi procedere?${adjWarn}`
+          : `Spostando tutti gli articoli, lo scontrino di origine rester\xE0 vuoto e verr\xE0 <strong>eliminato</strong>. Vuoi procedere?${adjWarn}`,
+        isPendingSource ? "Sposta e annulla" : "Sposta ed elimina",
         { overlay: true, cancelFirst: true, blueHeader: true }
       );
       if (!yes) return;
@@ -2382,7 +2388,7 @@ async function openTransferReceiptItemsModal({ mode, draftState, selectedItems, 
       if (!yes) return;
     }
 
-    const sourceDbOrig = await getOne("archivedReceipts", draft.id);
+    const sourceDbOrig = isPendingSource ? null : await getOne("archivedReceipts", draft.id);
     const prevSourceCopy = sourceDbOrig
       ? {
         ...sourceDbOrig,
@@ -2390,6 +2396,7 @@ async function openTransferReceiptItemsModal({ mode, draftState, selectedItems, 
         adjustments: (Array.isArray(sourceDbOrig.adjustments) ? sourceDbOrig.adjustments : []).map((a) => ({ ...a }))
       }
       : null;
+    const prevDraftItems = (draft.items || []).map((x) => ({ ...x }));
 
     const moveUidSet = new Set(selectedItems.map((x) => x._uid));
     const tx = state.db.transaction("archivedReceipts", "readwrite");
@@ -2398,11 +2405,13 @@ async function openTransferReceiptItemsModal({ mode, draftState, selectedItems, 
 
     if (isMove) {
       if (isAllMoved) {
-        os.delete(draft.id);
+        if (!isPendingSource) os.delete(draft.id);
       } else {
         draft.items = (draft.items || []).filter((x) => !moveUidSet.has(x._uid));
-        const nextSource = { ...stripReceiptForDb(draft), updatedAt: now() };
-        os.put(nextSource);
+        if (!isPendingSource) {
+          const nextSource = { ...stripReceiptForDb(draft), updatedAt: now() };
+          os.put(nextSource);
+        }
       }
     }
     await txDone(tx);
@@ -2416,21 +2425,35 @@ async function openTransferReceiptItemsModal({ mode, draftState, selectedItems, 
 
     if (isMove && isAllMoved) {
       const deletedSourceId = draft.id;
+      const pendingQ = isPendingSource ? state.pendingArchiveQueue : null;
       state.detailReceiptDraft = null;
       state.detailReceiptLeaveGuard = null;
-      state.detailReceiptId = destReceiptNext.id;
       state.detailReceiptState = {};
+      if (pendingQ && pendingQ.index + 1 < pendingQ.entries.length) {
+        pendingQ.index++;
+        const nextRec = pendingQ.entries[pendingQ.index].receipt;
+        state.detailReceiptId = nextRec.id;
+        await renderReceiptDetail(nextRec.id);
+        showToast(actionTxt);
+        return;
+      }
+      if (isPendingSource) {
+        state.pendingArchiveQueue = null;
+        state.archiveWizardCancelFn = null;
+        state.pageStack = [{ page: "archive", archiveTab: "receipts" }];
+      }
+      state.detailReceiptId = destReceiptNext.id;
       await renderReceiptDetail(destReceiptNext.id);
       showUndoToast(actionTxt, async () => {
         const utx = state.db.transaction("archivedReceipts", "readwrite");
         const uos = utx.objectStore("archivedReceipts");
-        if (prevSourceCopy) uos.put(prevSourceCopy);
+        if (!isPendingSource && prevSourceCopy) uos.put(prevSourceCopy);
         if (isNewDest) uos.delete(destReceiptNext.id);
         else if (destReceiptOrig) uos.put(destReceiptOrig);
         await txDone(utx);
         state.detailReceiptDraft = null;
         state.detailReceiptLeaveGuard = null;
-        if (state.page === "receiptDetail" && state.detailReceiptId === destReceiptNext.id) {
+        if (!isPendingSource && state.page === "receiptDetail" && state.detailReceiptId === destReceiptNext.id) {
           state.detailReceiptId = deletedSourceId;
           await renderReceiptDetail(deletedSourceId);
         } else {
@@ -2440,7 +2463,7 @@ async function openTransferReceiptItemsModal({ mode, draftState, selectedItems, 
       return;
     }
 
-    if (isMove) {
+    if (isMove && !isPendingSource) {
       draftState.baselineJson = canonicalReceiptDraftJson(draft);
       draftState.justArchived = false;
     }
@@ -2451,11 +2474,17 @@ async function openTransferReceiptItemsModal({ mode, draftState, selectedItems, 
     showUndoToast(actionTxt, async () => {
       const utx = state.db.transaction("archivedReceipts", "readwrite");
       const uos = utx.objectStore("archivedReceipts");
-      if (isMove && prevSourceCopy) uos.put(prevSourceCopy);
+      if (isMove && !isPendingSource && prevSourceCopy) uos.put(prevSourceCopy);
       if (isNewDest) uos.delete(destReceiptNext.id);
       else if (destReceiptOrig) uos.put(destReceiptOrig);
       await txDone(utx);
-      if (isMove) state.detailReceiptDraft = null;
+      if (isMove && isPendingSource) {
+        if (state.detailReceiptDraft?.receiptId === draft.id) {
+          state.detailReceiptDraft.draft.items = prevDraftItems;
+        }
+      } else if (isMove) {
+        state.detailReceiptDraft = null;
+      }
       if (state.page === "receiptDetail" && state.detailReceiptId === draft.id) {
         await renderReceiptDetail(draft.id, { preserveScroll: true });
       } else {
@@ -2627,8 +2656,14 @@ let suppressRecItemClickUntil = 0;
 export async function renderReceiptDetail(receiptId, opts = {}) {
   const prevScrollY = opts?.preserveScroll ? getAppScrollTop() : 0;
   document.querySelectorAll(".saved-rename-overlay.is-fixed-overlay").forEach((el) => el.remove());
-  const receiptFromDb = await getOne("archivedReceipts", receiptId);
-  if (!receiptFromDb) {
+  const pendingQueue = state.pendingArchiveQueue;
+  const pendingEntry = pendingQueue && pendingQueue.entries[pendingQueue.index]?.receipt?.id === receiptId
+    ? pendingQueue.entries[pendingQueue.index]
+    : null;
+  const isPendingArchive = Boolean(pendingEntry);
+  const receiptFromDb = isPendingArchive ? null : await getOne("archivedReceipts", receiptId);
+  const sourceReceipt = isPendingArchive ? pendingEntry.receipt : receiptFromDb;
+  if (!sourceReceipt) {
     state.detailReceiptDraft = null;
     state.detailReceiptLeaveGuard = null;
     goBack("archive");
@@ -2648,7 +2683,10 @@ export async function renderReceiptDetail(receiptId, opts = {}) {
   const sMap = Object.fromEntries(storesList.map((s) => [s.id, s]));
   const priceLookup = buildPriceLookup(prices);
 
-  const ds = initOrReuseReceiptDraft(receiptFromDb, { justArchived: Boolean(state.detailReceiptState?.justArchived) });
+  const ds = initOrReuseReceiptDraft(sourceReceipt, {
+    justArchived: Boolean(state.detailReceiptState?.justArchived),
+    isPendingArchive
+  });
   const receipt = ds.draft;
 
   // Rimuove eventuali UID selezionati non più presenti nella bozza
@@ -2662,13 +2700,49 @@ export async function renderReceiptDetail(receiptId, opts = {}) {
   }
 
   const isDraftDirty = () => canonicalReceiptDraftJson(receipt) !== ds.baselineJson;
-  const canSaveDraft = () => isDraftDirty() || ds.justArchived;
+  const canSaveDraft = () => ((receipt.items || []).length > 0) && (isDraftDirty() || ds.isPendingArchive || ds.justArchived);
+
+  const exitPendingReceipt = async () => {
+    state.detailReceiptDraft = null;
+    state.detailReceiptLeaveGuard = null;
+    state.detailReceiptState = {};
+    if (pendingQueue && pendingQueue.index + 1 < pendingQueue.entries.length) {
+      pendingQueue.index++;
+      const nextRec = pendingQueue.entries[pendingQueue.index].receipt;
+      state.detailReceiptId = nextRec.id;
+      await setPage("receiptDetail", { remember: false });
+      return;
+    }
+    const savedSoFar = pendingQueue?.savedCount || 0;
+    state.pendingArchiveQueue = null;
+    if (savedSoFar > 0) {
+      state.archiveWizardCancelFn = null;
+      state.archiveTab = "receipts";
+      await setPage("archive", { clearStack: true });
+    } else {
+      goBack("archiveWizard");
+    }
+  };
 
   const leaveReceiptDetail = async (fallbackPage = "archive") => {
     if (ds.selectMode) {
       ds.selectMode = false;
       ds.selectedUids.clear();
       await renderReceiptDetail(receiptId, { preserveScroll: true });
+      return;
+    }
+    if (isPendingArchive) {
+      const isMulti = pendingQueue && pendingQueue.total > 1;
+      const yes = await confirmDialog(
+        isMulti ? "Salta spesa" : "Annulla archiviazione",
+        isMulti
+          ? `Questa spesa (${pendingQueue.index + 1} di ${pendingQueue.total}) non \xE8 ancora stata archiviata. Vuoi saltarla senza archiviarla?`
+          : "Questa spesa non \xE8 ancora stata archiviata. Vuoi tornare indietro senza archiviarla?",
+        isMulti ? "Salta spesa" : "Torna indietro",
+        { cancelFirst: true, blueHeader: true, cancelLabel: "Resta" }
+      );
+      if (!yes) return;
+      await exitPendingReceipt();
       return;
     }
     if (isDraftDirty()) {
@@ -2697,7 +2771,12 @@ export async function renderReceiptDetail(receiptId, opts = {}) {
     routes
   );
 
-  updateHeader(rs.isNone ? "Senza negozio" : rs.name, `Scontrino del ${dateStr}`);
+  const headerSub = isPendingArchive
+    ? (pendingQueue.total > 1
+      ? `Configura spesa ${pendingQueue.index + 1} di ${pendingQueue.total} \u00B7 ${dateStr}`
+      : `Configura spesa del ${dateStr}`)
+    : `Scontrino del ${dateStr}`;
+  updateHeader(rs.isNone ? "Senza negozio" : rs.name, headerSub);
 
   const adjustments = Array.isArray(receipt.adjustments) ? receipt.adjustments : [];
   let adjType = state.detailReceiptState?.adjType === "deduct" ? "deduct" : "add";
@@ -2872,7 +2951,7 @@ export async function renderReceiptDetail(receiptId, opts = {}) {
         </div>
       </section>
 
-      <button type="button" class="btn btn-danger-outline btn-block" id="deleteReceiptBtn">${TRASH_OFFICE}<span>Elimina scontrino</span></button>
+      ${isPendingArchive ? "" : `<button type="button" class="btn btn-danger-outline btn-block" id="deleteReceiptBtn">${TRASH_OFFICE}<span>Elimina scontrino</span></button>`}
 
       <div class="sticky-form-footer">
         <button type="button" class="btn btn-plain" id="recCancelBtn">Annulla</button>
@@ -3314,6 +3393,17 @@ export async function renderReceiptDetail(receiptId, opts = {}) {
     if (!selItems.length) return;
     const isAll = selItems.length >= (receipt.items || []).length;
     if (isAll) {
+      if (isPendingArchive) {
+        const yes = await confirmDialog(
+          "Annulla archiviazione",
+          `Rimuovendo tutti gli articoli, questa spesa del <strong>${dateStr}</strong> rester\xE0 vuota e non potr\xE0 essere archiviata.<br><br>Vuoi annullare questa spesa?`,
+          "Annulla spesa",
+          { cancelFirst: true, blueHeader: true }
+        );
+        if (!yes) return;
+        await exitPendingReceipt();
+        return;
+      }
       const adjWarn = adjustments.length > 0
         ? `<br><br>Anche le <strong>${adjustments.length}</strong> aggiunte/detrazioni registrate verranno rimosse.`
         : "";
@@ -3453,6 +3543,63 @@ export async function renderReceiptDetail(receiptId, opts = {}) {
     if (!canSaveDraft()) return;
     if (noteInp) receipt.note = noteInp.value.trim().slice(0, 20);
     const toSave = { ...stripReceiptForDb(receipt), updatedAt: now() };
+
+    if (isPendingArchive) {
+      const removeIds = pendingQueue.removeArchived ? (pendingEntry.itemIds || []) : [];
+      const syncPrices = pendingQueue.syncCatalog ? (pendingEntry.quickPrices || []) : [];
+      const [allAssocs, allPrices] = syncPrices.length
+        ? await Promise.all([getAll("productStores"), getAll("productPrices")])
+        : [[], []];
+
+      const txStores = ["archivedReceipts"];
+      if (removeIds.length) txStores.push("shoppingListItems");
+      if (syncPrices.length) txStores.push("productStores", "productPrices");
+
+      const tx = state.db.transaction(txStores, "readwrite");
+      tx.objectStore("archivedReceipts").put(toSave);
+      if (removeIds.length) {
+        for (const id of removeIds) tx.objectStore("shoppingListItems").delete(id);
+      }
+      if (syncPrices.length) {
+        for (const qp of syncPrices) {
+          if (!allAssocs.some((a) => a.productId === qp.productId && a.storeId === qp.storeId)) {
+            tx.objectStore("productStores").put({ id: uuid(), productId: qp.productId, storeId: qp.storeId, createdAt: now() });
+          }
+          const exP = allPrices.find((x) => x.productId === qp.productId && x.storeId === qp.storeId);
+          tx.objectStore("productPrices").put({
+            id: exP ? exP.id : uuid(),
+            productId: qp.productId,
+            storeId: qp.storeId,
+            amountMinor: qp.unitMinor,
+            currency: "EUR",
+            updatedAt: now()
+          });
+        }
+      }
+      await txDone(tx);
+
+      pendingQueue.savedCount++;
+      state.detailReceiptDraft = null;
+      state.detailReceiptLeaveGuard = null;
+      state.detailReceiptState = {};
+
+      if (pendingQueue.index + 1 < pendingQueue.entries.length) {
+        pendingQueue.index++;
+        const nextRec = pendingQueue.entries[pendingQueue.index].receipt;
+        state.detailReceiptId = nextRec.id;
+        await setPage("receiptDetail", { remember: false });
+        showToast("Spesa archiviata");
+      } else {
+        const totalSaved = pendingQueue.savedCount;
+        state.pendingArchiveQueue = null;
+        state.archiveWizardCancelFn = null;
+        state.archiveTab = "receipts";
+        await setPage("archive", { clearStack: true });
+        showToast(totalSaved > 1 ? `${totalSaved} spese archiviate` : "Spesa archiviata");
+      }
+      return;
+    }
+
     await putOne("archivedReceipts", toSave);
     const wasJustArchived = ds.justArchived;
     state.detailReceiptDraft = null;
@@ -3493,7 +3640,7 @@ export async function renderReceiptDetail(receiptId, opts = {}) {
 // 3. SUB-PAGE: WIZARD ARCHIVIAZIONE SPESA CORRENTE
 // ============================================================
 export async function renderArchiveWizard() {
-  updateHeader("Archivia spesa", "Salva scontrino nello storico");
+  updateHeader("Archivia spesa", "Prepara scontrino da archiviare");
 
   const [itemsRaw, products, cats, storesList, prices, routes, savedLists, curSavedId] = await Promise.all([
     activeItems(),
@@ -3587,7 +3734,7 @@ export async function renderArchiveWizard() {
 
       <div class="sticky-form-footer">
         <button type="button" class="btn btn-plain" id="wizCancelBtn">Annulla</button>
-        <button type="button" class="btn btn-primary" id="wizSaveBtn">Archivia spesa</button>
+        <button type="button" class="btn btn-primary" id="wizSaveBtn">Configura spesa</button>
       </div>
     </div>
   `;
@@ -3809,6 +3956,7 @@ export async function renderArchiveWizard() {
     }
 
     saveBtn.disabled = selectedStoreKeys.size === 0;
+    saveBtn.textContent = selectedStoreKeys.size > 1 ? "Configura spese" : "Configura spesa";
   };
 
   document.querySelectorAll("[data-wiz-scope]").forEach((btn) => {
@@ -3837,8 +3985,7 @@ export async function renderArchiveWizard() {
 
     const scoped = getScopedItems();
     const byStore = getStoreKeysFor(scoped);
-    const createdReceipts = [];
-    const archivedItemIds = new Set();
+    const pendingEntries = [];
 
     for (const sk of selectedStoreKeys) {
       const groupItems = byStore.get(sk) || [];
@@ -3858,68 +4005,46 @@ export async function renderArchiveWizard() {
         priceLookup,
         routes
       });
-      createdReceipts.push(rec);
-      for (const it of groupItems) archivedItemIds.add(it.id);
+      const groupQuickPrices = [];
+      if (syncCatalog && quickPricesMap.size) {
+        for (const it of groupItems) {
+          if (!it.storeId || !quickPricesMap.has(it.id)) continue;
+          const unitMinor = quickPricesMap.get(it.id);
+          if (unitMinor !== null && !Number.isNaN(unitMinor)) {
+            groupQuickPrices.push({ productId: it.productId, storeId: it.storeId, unitMinor });
+          }
+        }
+      }
+      pendingEntries.push({
+        receipt: rec,
+        itemIds: groupItems.map((it) => it.id),
+        quickPrices: groupQuickPrices
+      });
     }
 
-    if (!createdReceipts.length) { showToast("Nessun articolo da archiviare."); return; }
+    if (!pendingEntries.length) { showToast("Nessun articolo da archiviare."); return; }
 
     const existingReceipts = await getAll("archivedReceipts");
     const existingSigs = new Set(existingReceipts.map(receiptDuplicateSignature));
-    if (createdReceipts.some((r) => existingSigs.has(receiptDuplicateSignature(r)))) {
+    if (pendingEntries.some((entry) => existingSigs.has(receiptDuplicateSignature(entry.receipt)))) {
       showToast("Spesa gi\xE0 archiviata.");
       return;
     }
 
-    const [allAssocs, allPrices] = syncCatalog && quickPricesMap.size
-      ? await Promise.all([getAll("productStores"), getAll("productPrices")])
-      : [[], []];
-
-    const txStores = ["archivedReceipts"];
-    if (removeArchived) txStores.push("shoppingListItems");
-    if (syncCatalog && quickPricesMap.size) txStores.push("productStores", "productPrices");
-
-    const tx = state.db.transaction(txStores, "readwrite");
-    for (const r of createdReceipts) tx.objectStore("archivedReceipts").put(r);
-    if (removeArchived) {
-      for (const id of archivedItemIds) tx.objectStore("shoppingListItems").delete(id);
-    }
-    if (syncCatalog && quickPricesMap.size) {
-      for (const [itemId, unitMinor] of quickPricesMap.entries()) {
-        const it = scoped.find((x) => x.id === itemId);
-        if (!it || !it.storeId || unitMinor === null || Number.isNaN(unitMinor)) continue;
-        if (!allAssocs.some((a) => a.productId === it.productId && a.storeId === it.storeId)) {
-          tx.objectStore("productStores").put({ id: uuid(), productId: it.productId, storeId: it.storeId, createdAt: now() });
-        }
-        const exP = allPrices.find((x) => x.productId === it.productId && x.storeId === it.storeId);
-        tx.objectStore("productPrices").put({
-          id: exP ? exP.id : uuid(),
-          productId: it.productId,
-          storeId: it.storeId,
-          amountMinor: unitMinor,
-          currency: "EUR",
-          updatedAt: now()
-        });
-      }
-    }
-    await txDone(tx);
-
-    state.archiveWizardCancelFn = null;
-    state.pageStack = [];
-    if (createdReceipts.length === 1) {
-      state.detailReceiptDraft = null;
-      state.detailReceiptLeaveGuard = null;
-      state.detailReceiptId = createdReceipts[0].id;
-      state.detailReceiptState = { justArchived: true };
-      state.archiveTab = "receipts";
-      state.pageStack.push({ page: "archive", archiveTab: "receipts" });
-      setPage("receiptDetail", { remember: false });
-      showToast("Spesa archiviata");
-    } else {
-      state.archiveTab = "receipts";
-      setPage("archive", { clearStack: true });
-      showToast(`${createdReceipts.length} spese archiviate`);
-    }
+    state.pendingArchiveQueue = {
+      entries: pendingEntries,
+      index: 0,
+      total: pendingEntries.length,
+      savedCount: 0,
+      removeArchived,
+      syncCatalog,
+      returnPage: state.archiveWizardReturnPage || "list"
+    };
+    state.detailReceiptDraft = null;
+    state.detailReceiptLeaveGuard = null;
+    state.detailReceiptId = pendingEntries[0].receipt.id;
+    state.detailReceiptState = {};
+    setPage("receiptDetail");
   });
 
   paintDynamic();
