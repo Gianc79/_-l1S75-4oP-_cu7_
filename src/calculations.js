@@ -626,3 +626,12 @@ export function packQtyPlaceholderFor(packUnit) {
   if (packUnit === "cm") return "Es. 30";
   return "Es. 0,5";
 }
+
+export function formatCompactTabCount(count) {
+  const n = Math.max(0, Math.floor(Number(count) || 0));
+  if (n <= 999) return { text: String(n), isCompact: false };
+  const tenths = Math.floor(n / 100);
+  const whole = Math.floor(tenths / 10);
+  const dec = tenths % 10;
+  return { text: `${whole},${dec}k`, isCompact: n > 9999 };
+}

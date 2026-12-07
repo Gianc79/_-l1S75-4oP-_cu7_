@@ -1,7 +1,7 @@
 // Gestione articoli (catalogo) e scheda anagrafica completa a piena pagina (v. 1.95)
 import { state } from "./state.js";
 import { ICONS, PROD_BRAND_MAX, PROD_CONFEZIONE_UNITS, PROD_NAME_MAX, PROD_SFUSO_UNITS, SVG_FILTER_CLEAR, TRASH_OFFICE } from "./data.js";
-import { $, bindNumericValidation, buildPriceLookup, composeProductDescription, computeListItemPricing, displayUnit, esc, eurosFromInput, extractProductFields, filterBySearch, fitSingleLineTitles, fitStoreChipLabels, fmtQtyUnit, formatPackQtyValue, formatProductNetParts, formatTitleWithNetHtml, isConfezionePackaging, isLengthPackUnit, isPiecePackUnit, isVolumePackUnit, money, moneyPerUnit, norm, now, packQtyPlaceholderFor, packQtyValid, parsePackPieces, parseQty, productAutocompleteCandidates, productDisplayParts, productInStore, productSearchText, qtyValid, quantityStepValue, salesUnitForPackaging, storeChipHtml, storeHasColors, storesDescFor, uuid } from "./calculations.js";
+import { $, bindNumericValidation, buildPriceLookup, composeProductDescription, computeListItemPricing, displayUnit, esc, eurosFromInput, extractProductFields, filterBySearch, fitSingleLineTitles, fitStoreChipLabels, fmtQtyUnit, formatCompactTabCount, formatPackQtyValue, formatProductNetParts, formatTitleWithNetHtml, isConfezionePackaging, isLengthPackUnit, isPiecePackUnit, isVolumePackUnit, money, moneyPerUnit, norm, now, packQtyPlaceholderFor, packQtyValid, parsePackPieces, parseQty, productAutocompleteCandidates, productDisplayParts, productInStore, productSearchText, qtyValid, quantityStepValue, salesUnitForPackaging, storeChipHtml, storeHasColors, storesDescFor, uuid } from "./calculations.js";
 import { activeItems, allCategoriesSorted, allProductsSorted, allStoresSorted, getAll, getOne, putOne, settings, txDone } from "./storage.js";
 import { alertDiscountPriceInvalid, attachSearchAutocomplete, attachSearchClear, bindSwipeDelete, closeModal, confirmDialog, customDropdown, forceUppercaseInput, goBack, modal, releaseModalKeyboard, resetGlobalInputUndoBaseline, selectAllOnFocus, setDropdownValue, setPage, showToast, showUndoToast, singleFilterHtml, swipeWrap, updateHeader, updateSingleFilterUI, wireCustomDropdown, wireSingleFilter } from "./ui.js";
 import { createCategoryRecord } from "./categories.js";
@@ -24,7 +24,7 @@ export async function renderProductsSection(host, preloaded = null, isStillActiv
     preloaded ? Promise.resolve(preloaded.products) : allProductsSorted(),
     preloaded ? Promise.resolve(preloaded.cats) : allCategoriesSorted(),
     preloaded ? Promise.resolve(preloaded.storesList) : allStoresSorted(),
-    getAll("productStores"),
+    preloaded?.productStores ? Promise.resolve(preloaded.productStores) : getAll("productStores"),
     getAll("productPrices"),
     settings(),
     getAll("archivedReceipts")
@@ -197,6 +197,12 @@ export async function renderProductsSection(host, preloaded = null, isStillActiv
       resetBtn.classList.toggle("dim", !hasFilter);
     }
     const filtered = getFiltered();
+    const prodTabCountEl = document.querySelector('[data-cat-tab="products"] .seg-count');
+    if (prodTabCountEl) {
+      const prodCountFmt = formatCompactTabCount(filtered.length);
+      prodTabCountEl.textContent = prodCountFmt.text;
+      prodTabCountEl.classList.toggle("is-compact", prodCountFmt.isCompact);
+    }
     if (delAllBtn) {
       delAllBtn.disabled = !filtered.length;
       delAllBtn.classList.toggle("dim", !filtered.length);

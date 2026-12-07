@@ -787,10 +787,16 @@ body.is-subpage {
   color: #547496;
   font-weight: 600;
   opacity: 0.72;
+  white-space: nowrap;
 }
 
 .catalog-seg-control .seg-btn .seg-count {
   opacity: 0.7;
+}
+
+.catalog-seg-control .seg-btn .seg-count.is-compact {
+  font-size: 10px;
+  letter-spacing: -0.02em;
 }
 
 .catalog-seg-control .seg-btn.active {
