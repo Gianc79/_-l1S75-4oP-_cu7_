@@ -830,7 +830,7 @@ export async function renderProductForm() {
     const listM = getSelectedAddStoreListMinor();
     const rawPromoM = isFree ? 0 : eurosFromInput($("#addNewProdDiscount")?.value || "");
     const promoM = isFree ? 0 : (rawPromoM !== null && !Number.isNaN(rawPromoM) && rawPromoM > 0 ? rawPromoM : null);
-    $("#addNewProdDiscount")?.classList.toggle("invalid", !isFree && listM !== null && promoM !== null && promoM >= listM);
+    $("#addNewProdDiscount")?.classList.toggle("invalid", !isFree && listM !== null && rawPromoM !== null && !Number.isNaN(rawPromoM) && rawPromoM >= listM);
 
     let effUnit = null;
     if (isFree) {
@@ -1168,44 +1168,19 @@ export async function renderProductForm() {
         releaseModalKeyboard();
       }
     });
-    const validateAddDiscountVsList = async () => {
-      if (addFreeCb.checked) {
-        addDiscInp.classList.remove("invalid");
-        return true;
-      }
-      const c = eurosFromInput(addDiscInp.value);
-      const listM = getSelectedAddStoreListMinor();
-      if (c !== null && !Number.isNaN(c) && c > 0 && listM !== null && c >= listM) {
-        addDiscInp.classList.add("invalid");
-        await alertDiscountPriceInvalid(listM);
-        return false;
-      }
-      addDiscInp.classList.remove("invalid");
-      return true;
-    };
-    const commitDiscountInput = (e = null) => {
+    const commitDiscountInput = () => {
       const c = eurosFromInput(addDiscInp.value);
       if (c !== null && !Number.isNaN(c)) addDiscInp.value = fmtPrice(c);
       syncPreview();
-      const rel = e?.relatedTarget;
-      if (rel && rel.closest?.("#prodCancelBtn, #prodSaveBtn, #addNewProdClearDiscBtn, #addNewProdFreeOffer")) return;
-      validateAddDiscountVsList();
     };
     addDiscInp.addEventListener("input", syncPreview);
     addDiscInp.addEventListener("blur", commitDiscountInput);
-    addDiscInp.addEventListener("keydown", async (e) => {
+    addDiscInp.addEventListener("keydown", (e) => {
       if (e.key === "Enter" || e.keyCode === 13) {
         e.preventDefault();
-        const c = eurosFromInput(addDiscInp.value);
-        if (c !== null && !Number.isNaN(c)) addDiscInp.value = fmtPrice(c);
-        syncPreview();
-        const ok = await validateAddDiscountVsList();
-        if (ok) {
-          addDiscInp.blur();
-          releaseModalKeyboard();
-        } else {
-          addDiscInp.focus();
-        }
+        commitDiscountInput();
+        addDiscInp.blur();
+        releaseModalKeyboard();
       }
     });
     if (addClearDiscBtn) {
@@ -1436,20 +1411,16 @@ async function saveProductForm({ productId, returnPage, returnCategoryId, return
     } else {
       const discMinor = eurosFromInput(($("#addNewProdDiscount")?.value || "").trim());
       if (Number.isNaN(discMinor)) { showToast("Controlla il prezzo scontato."); return; }
-      if (discMinor !== null && discMinor > 0) {
-        const addStoreEl = $("#addNewProdStore");
-        const targetAddStoreId = addStoreEl ? (addStoreEl.value || null) : (selected.length === 1 ? selected[0] : null);
-        const listRec = targetAddStoreId ? priceRecords.find((pr) => pr.storeId === targetAddStoreId) : null;
-        if (listRec && discMinor >= listRec.amountMinor) {
-          $("#addNewProdDiscount")?.classList.add("invalid");
-          await alertDiscountPriceInvalid(listRec.amountMinor);
-          $("#addNewProdDiscount")?.focus();
-          return;
-        }
-        addDiscountUnitMinor = discMinor;
-      } else {
-        addDiscountUnitMinor = null;
+      const addStoreEl = $("#addNewProdStore");
+      const targetAddStoreId = addStoreEl ? (addStoreEl.value || null) : (selected.length === 1 ? selected[0] : null);
+      const listRec = targetAddStoreId ? priceRecords.find((pr) => pr.storeId === targetAddStoreId) : null;
+      if (discMinor !== null && listRec && discMinor >= listRec.amountMinor) {
+        $("#addNewProdDiscount")?.classList.add("invalid");
+        await alertDiscountPriceInvalid(listRec.amountMinor);
+        $("#addNewProdDiscount")?.focus();
+        return;
       }
+      addDiscountUnitMinor = discMinor !== null && discMinor > 0 ? discMinor : null;
     }
   }
 

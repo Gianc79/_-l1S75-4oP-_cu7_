@@ -799,15 +799,22 @@ export async function confirmDialog(title, message, confirmText = "Elimina", opt
   });
 }
 
+let discountPriceAlertOpen = false;
+
 export async function alertDiscountPriceInvalid(listPriceMinor) {
-  if ($("#confirmOverlayBackdrop")) return;
-  const listTxt = money(listPriceMinor);
-  await confirmDialog(
-    "Prezzo scontato non valido",
-    `Il <strong>Prezzo Scontato</strong> deve essere inferiore al <strong>Prezzo di Listino</strong> (${esc(listTxt)}).<br><br>Se il prezzo dell\u2019articolo \u00E8 aumentato, aggiorna direttamente il campo <strong>Prezzo di Listino</strong>.`,
-    "Ho capito",
-    { overlay: true, singleButton: true, blueHeader: true, confirmClass: "btn-primary" }
-  );
+  if (discountPriceAlertOpen || $("#confirmOverlayBackdrop")) return;
+  discountPriceAlertOpen = true;
+  try {
+    const listTxt = money(listPriceMinor);
+    await confirmDialog(
+      "Prezzo scontato non valido",
+      `Il <strong>Prezzo Scontato</strong> deve essere inferiore al <strong>Prezzo di Listino</strong> (${esc(listTxt)}).<br><br>Se il prezzo dell\u2019articolo \u00E8 aumentato, aggiorna direttamente il campo <strong>Prezzo di Listino</strong>.`,
+      "Ho capito",
+      { overlay: true, singleButton: true, blueHeader: true, confirmClass: "btn-primary" }
+    );
+  } finally {
+    discountPriceAlertOpen = false;
+  }
 }
 
 export function attachSearchClear(inp, cb) {

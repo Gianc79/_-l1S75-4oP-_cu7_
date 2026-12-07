@@ -4109,6 +4109,26 @@ input[type="checkbox"].cb-3d:disabled {
   line-height: 21px;
 }
 
+.receipt-hero-card .kpi-mini.kpi-mini-total {
+  background: linear-gradient(180deg, #1d5fa0 0%, #174f86 100%);
+  border: 1.5px solid #123e6b;
+  box-shadow: 0 3px 10px rgba(23, 79, 134, 0.24);
+}
+
+.receipt-hero-card .kpi-mini.kpi-mini-total .kpi-mini-lbl {
+  color: rgba(255, 255, 255, 0.92);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.receipt-hero-card .kpi-mini.kpi-mini-total .kpi-mini-val {
+  color: #ffffff;
+  font-size: 16.5px;
+  font-weight: 800;
+  height: 22px;
+  line-height: 22px;
+}
+
 .receipt-adj-summary {
   margin-top: 10px;
   padding-top: 8px;

@@ -1998,13 +1998,13 @@ async function openReceiptItemSheet({ mode, receiptId, draftState, itemUid = nul
         showToast("Controlla il prezzo scontato (0\u20139999, max 2 decimali).");
         return;
       }
+      if (parsedPromo !== null && listPriceMinor !== null && !Number.isNaN(listPriceMinor) && parsedPromo >= listPriceMinor) {
+        $("#recItemPromoPrice")?.classList.add("invalid");
+        await alertDiscountPriceInvalid(listPriceMinor);
+        $("#recItemPromoPrice")?.focus();
+        return;
+      }
       if (parsedPromo !== null && parsedPromo > 0) {
-        if (listPriceMinor !== null && !Number.isNaN(listPriceMinor) && parsedPromo >= listPriceMinor) {
-          $("#recItemPromoPrice")?.classList.add("invalid");
-          await alertDiscountPriceInvalid(listPriceMinor);
-          $("#recItemPromoPrice")?.focus();
-          return;
-        }
         promoUnitMinor = parsedPromo;
       }
     }
@@ -2092,7 +2092,7 @@ async function openReceiptItemSheet({ mode, receiptId, draftState, itemUid = nul
     if (clearPromoBtn) clearPromoBtn.disabled = freeCb.checked;
 
     const hasList = listM !== null && !Number.isNaN(listM) && listM >= 0;
-    const promoTooHigh = !freeCb.checked && hasList && promoM !== null && promoM >= listM;
+    const promoTooHigh = !freeCb.checked && hasList && rawPromoM !== null && !Number.isNaN(rawPromoM) && rawPromoM >= listM;
     promoPrInp?.classList.toggle("invalid", promoTooHigh);
 
     syncConfirmState();
@@ -2161,28 +2161,10 @@ async function openReceiptItemSheet({ mode, receiptId, draftState, itemUid = nul
     if (c !== null && !Number.isNaN(c)) listPrInp.value = fmtRecEurInput(c);
   });
 
-  const validatePromoVsList = async () => {
-    if (freeCb.checked) {
-      promoPrInp.classList.remove("invalid");
-      return true;
-    }
-    const promoM = eurosFromInput(promoPrInp.value);
-    const listM = eurosFromInput(listPrInp.value);
-    if (promoM !== null && !Number.isNaN(promoM) && promoM > 0 && listM !== null && !Number.isNaN(listM) && promoM >= listM) {
-      promoPrInp.classList.add("invalid");
-      await alertDiscountPriceInvalid(listM);
-      return false;
-    }
-    promoPrInp.classList.remove("invalid");
-    return true;
-  };
-
-  promoPrInp.addEventListener("blur", (e) => {
+  promoPrInp.addEventListener("blur", () => {
     const c = eurosFromInput(promoPrInp.value);
     if (c !== null && !Number.isNaN(c)) promoPrInp.value = fmtRecEurInput(c);
-    const rel = e.relatedTarget;
-    if (rel && rel.closest?.(".modal-close, #recItemClearPromoBtn, #recItemFreeOffer, [data-modal-action]")) return;
-    validatePromoVsList();
+    recalc();
   });
 
   qtyInp.addEventListener("keydown", (e) => {
@@ -2201,18 +2183,14 @@ async function openReceiptItemSheet({ mode, receiptId, draftState, itemUid = nul
       else { listPrInp.blur(); releaseModalKeyboard(); }
     }
   });
-  promoPrInp.addEventListener("keydown", async (e) => {
+  promoPrInp.addEventListener("keydown", (e) => {
     if (e.key === "Enter" || e.keyCode === 13) {
       e.preventDefault();
       const c = eurosFromInput(promoPrInp.value);
       if (c !== null && !Number.isNaN(c)) promoPrInp.value = fmtRecEurInput(c);
-      const ok = await validatePromoVsList();
-      if (ok) {
-        promoPrInp.blur();
-        releaseModalKeyboard();
-      } else {
-        promoPrInp.focus();
-      }
+      recalc();
+      promoPrInp.blur();
+      releaseModalKeyboard();
     }
   });
 
@@ -2801,7 +2779,7 @@ export async function renderReceiptDetail(receiptId, opts = {}) {
           <input id="recNoteInput" type="text" maxlength="20" enterkeyhint="done" placeholder="Es. Spesa settimanale" value="${esc(receipt.note || "")}" autocomplete="off">
         </div>
         <div class="home-month-kpis">
-          <div class="kpi-mini">
+          <div class="kpi-mini kpi-mini-total">
             <span class="kpi-mini-lbl">Totale cassa</span>
             <strong class="kpi-mini-val tnum kpi-val-fit">${money(tot.finalTotalMinor)}</strong>
           </div>
@@ -2961,7 +2939,7 @@ export async function renderReceiptDetail(receiptId, opts = {}) {
   `;
 
   fitSingleLineTitles($("#appMain"));
-  const heroKpiVals = [...document.querySelectorAll(".receipt-hero-card .kpi-mini-val")];
+  const heroKpiVals = [...document.querySelectorAll(".receipt-hero-card .kpi-mini:not(.kpi-mini-total) .kpi-mini-val")];
   if (heroKpiVals.length > 1) {
     const minFs = Math.min(...heroKpiVals.map((el) => parseFloat(getComputedStyle(el).fontSize) || 15.5));
     heroKpiVals.forEach((el) => { el.style.fontSize = `${minFs}px`; });
