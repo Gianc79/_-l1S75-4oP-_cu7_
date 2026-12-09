@@ -64,6 +64,7 @@ export const state = {
     deptSortMetric: "spent", // "spent" | "count" | "items"
     showAllCats: false,
     priceRespectFilters: false,
+    priceListTab: "top", // "top" | "favorites"
     queryProductId: "",
     queryProductSearch: "",
     selectedPricePointIdx: -1

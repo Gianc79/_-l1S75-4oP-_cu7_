@@ -536,7 +536,7 @@ function bindBackdropScrollGuard(backdropEl) {
   if (!backdropEl || backdropEl.dataset.scrollGuardBound) return;
   backdropEl.dataset.scrollGuardBound = "1";
   backdropEl.addEventListener("touchmove", (e) => {
-    const scrollable = e.target?.closest?.(".modal-scroll-body, .modal-body, .custom-dropdown-menu, .store-filter-menu, .chip-scroll, .arch-search-suggest, .stats-adv-chips-scroll");
+    const scrollable = e.target?.closest?.(".modal-scroll-body, .modal-body, .custom-dropdown-menu, .store-filter-menu, .chip-scroll, .arch-search-suggest, .stats-adv-chips-scroll, .stats-adv-opt-list");
     if (!scrollable) {
       if (e.cancelable) e.preventDefault();
       return;
@@ -817,8 +817,9 @@ export async function alertDiscountPriceInvalid(listPriceMinor) {
   }
 }
 
-export function attachSearchClear(inp, cb) {
+export function attachSearchClear(inp, cb, opts = {}) {
   if (!inp) return;
+  const focusOnClear = opts.focusOnClear !== false;
   const box = document.createElement("div");
   box.className = "search-box";
   inp.replaceWith(box);
@@ -842,8 +843,13 @@ export function attachSearchClear(inp, cb) {
     inp.value = "";
     upd();
     cb();
-    if (document.activeElement !== inp) {
-      try { inp.focus({ preventScroll: true }); } catch (_) { try { inp.focus(); } catch (__) {} }
+    if (focusOnClear) {
+      if (document.activeElement !== inp) {
+        try { inp.focus({ preventScroll: true }); } catch (_) { try { inp.focus(); } catch (__) {} }
+      }
+    } else if (document.activeElement === inp) {
+      inp.blur();
+      releaseModalKeyboard();
     }
   };
   b.addEventListener("touchstart", (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });

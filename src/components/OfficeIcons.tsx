@@ -12,6 +12,8 @@ export type OfficeIconName =
   | "plus"
   | "plusFab"
   | "plusCircle"
+  | "adjAddCircle"
+  | "adjDeductCircle"
   | "check"
   | "undo"
   | "closeCircle"
@@ -200,6 +202,22 @@ export const OFFICE_ICONS: Record<OfficeIconName, string> = {
     <path d="M12 7.6V16.4M7.6 12H16.4" stroke="#065F46" stroke-opacity="0.35" stroke-width="2.9" stroke-linecap="round" transform="translate(0 0.65)"/>
     <path d="M12 7.6V16.4M7.6 12H16.4" stroke="#FFFFFF" stroke-width="2.5" stroke-linecap="round"/>
   `, "btn-plus-ico"),
+
+  /** + in cerchio rosso corallo per tab Aggiunte */
+  adjAddCircle: svgIcon(`
+    <circle cx="12" cy="12" r="9.8" fill="url(#oi-coral)" stroke="#FFFFFF" stroke-opacity="0.88" stroke-width="0.9"/>
+    <path d="M4.8 10.6C5.6 6.8 8.5 4.2 12 4.2C15.5 4.2 18.4 6.8 19.2 10.6C16.8 11.4 14.5 11.8 12 11.8C9.5 11.8 7.2 11.4 4.8 10.6Z" fill="url(#oi-gloss)"/>
+    <path d="M12 7.6V16.4M7.6 12H16.4" stroke="#7F1D1D" stroke-opacity="0.35" stroke-width="2.9" stroke-linecap="round" transform="translate(0 0.65)"/>
+    <path d="M12 7.6V16.4M7.6 12H16.4" stroke="#FFFFFF" stroke-width="2.5" stroke-linecap="round"/>
+  `),
+
+  /** − in cerchio verde smeraldo per tab Detrazioni */
+  adjDeductCircle: svgIcon(`
+    <circle cx="12" cy="12" r="9.8" fill="url(#oi-emerald)" stroke="#FFFFFF" stroke-opacity="0.88" stroke-width="0.9"/>
+    <path d="M4.8 10.6C5.6 6.8 8.5 4.2 12 4.2C15.5 4.2 18.4 6.8 19.2 10.6C16.8 11.4 14.5 11.8 12 11.8C9.5 11.8 7.2 11.4 4.8 10.6Z" fill="url(#oi-gloss)"/>
+    <path d="M7.6 12H16.4" stroke="#065F46" stroke-opacity="0.35" stroke-width="2.9" stroke-linecap="round" transform="translate(0 0.65)"/>
+    <path d="M7.6 12H16.4" stroke="#FFFFFF" stroke-width="2.5" stroke-linecap="round"/>
+  `),
 
   /** Spunta verde smeraldo Fluent con riflesso e segno bianco nitido */
   check: svgIcon(`
@@ -590,6 +608,8 @@ export function mountStaticOfficeIcons(root: ParentNode = document): void {
 export const OfficePlusIcon = OFFICE_ICONS.plus;
 export const OfficePlusFabIcon = OFFICE_ICONS.plusFab;
 export const OfficePlusCircleIcon = OFFICE_ICONS.plusCircle;
+export const OfficeAdjAddCircleIcon = OFFICE_ICONS.adjAddCircle;
+export const OfficeAdjDeductCircleIcon = OFFICE_ICONS.adjDeductCircle;
 export const OfficeCheckIcon = OFFICE_ICONS.check;
 export const OfficeUndoIcon = OFFICE_ICONS.undo;
 export const OfficeCloseCircleIcon = OFFICE_ICONS.closeCircle;

@@ -15,7 +15,7 @@ import {
   storeChipHtml,
   storeHasColors
 } from "./calculations.js";
-import { getAll } from "./storage.js";
+import { getAll, putOne, settings } from "./storage.js";
 import {
   attachSearchAutocomplete,
   attachSearchClear,
@@ -610,15 +610,16 @@ function buildPriceLineChartSvg(pricedAsc, avgMinor, unit, selectedIdx) {
 export async function renderStats() {
   updateHeader();
   $("#appMain").innerHTML = `<div class="hub-page" id="statsPageHost"></div>`;
-  await renderStatsSection($("#statsPageHost"));
+  await renderStatsSection($("#statsPageHost"), { syncPriceScope: true });
 }
 
 export async function renderStatsSection(host, opts = {}) {
-  const [receiptsRaw, products, cats, storesList] = await Promise.all([
+  const [receiptsRaw, products, cats, storesList, stg] = await Promise.all([
     getAll("archivedReceipts"),
     getAll("products"),
     getAll("categories"),
-    getAll("stores")
+    getAll("stores"),
+    settings()
   ]);
 
   if (!receiptsRaw.length) {
@@ -629,8 +630,13 @@ export async function renderStatsSection(host, opts = {}) {
   const pMap = Object.fromEntries(products.map((p) => [p.id, p]));
   const cMap = Object.fromEntries(cats.map((c) => [c.id, c]));
   const sMap = Object.fromEntries(storesList.map((s) => [s.id, s]));
+  const favKeysSet = new Set(
+    Array.isArray(stg?.favoritePriceProductKeys)
+      ? stg.favoritePriceProductKeys.filter((k) => typeof k === "string" && k)
+      : []
+  );
 
-  // Normalizzazione stato filtri Stats v. 2.01
+  // Normalizzazione stato filtri Stats v. 2.12
   const sf = state.statsFilters;
   if (!["overview", "breakdown", "prices"].includes(sf.tab)) sf.tab = "overview";
   if (!sf.dateFilter || typeof sf.dateFilter !== "object") {
@@ -648,6 +654,7 @@ export async function renderStatsSection(host, opts = {}) {
   if (sf.selectedWeekKey !== null && typeof sf.selectedWeekKey !== "string") sf.selectedWeekKey = "";
   if (!["spent", "count", "items"].includes(sf.storeSortMetric)) sf.storeSortMetric = "spent";
   if (!["spent", "count", "items"].includes(sf.deptSortMetric)) sf.deptSortMetric = "spent";
+  if (!["top", "favorites"].includes(sf.priceListTab)) sf.priceListTab = "top";
 
   const df = sf.dateFilter;
   const todayIso = todayIsoDate();
@@ -734,14 +741,21 @@ export async function renderStatsSection(host, opts = {}) {
     if (nameSet && nameSet.size > 0 && !nameSet.has(rec.nameKey)) return null;
 
     if (!catSet || catSet.size === 0) {
+      const promoSavingsMinor = rec.tot.promoSavingsMinor;
+      const additionsMinor = rec.tot.additionsMinor;
+      const deductionsMinor = rec.tot.deductionsMinor;
+      const netSavingsMinor = promoSavingsMinor + deductionsMinor - additionsMinor;
       return {
         rec,
         spentMinor: rec.tot.finalTotalMinor,
         listMinor: rec.tot.listTotalMinor,
-        savingsMinor: Math.max(0, rec.tot.totalSavingsMinor),
+        promoSavingsMinor,
+        additionsMinor,
+        deductionsMinor,
+        savingsMinor: netSavingsMinor,
         itemsCount: rec.tot.itemsCount,
         itemsSubtotalMinor: rec.tot.itemsSubtotalMinor,
-        hasAdjustments: rec.tot.additionsMinor > 0 || rec.tot.deductionsMinor > 0,
+        hasAdjustments: additionsMinor > 0 || deductionsMinor > 0,
         scopedItems: rec.items
       };
     }
@@ -750,7 +764,7 @@ export async function renderStatsSection(host, opts = {}) {
     if (!scopedItems.length) return null;
     let spentMinor = 0;
     let listMinor = 0;
-    let savingsMinor = 0;
+    let promoSavingsMinor = 0;
     for (const it of scopedItems) {
       const lineTotal = Number.isFinite(it.raw.lineTotalMinor) ? it.raw.lineTotalMinor : 0;
       spentMinor += lineTotal;
@@ -760,8 +774,8 @@ export async function renderStatsSection(host, opts = {}) {
           ? it.raw.listLineTotalMinor
           : Math.round(it.raw.listUnitPriceMinor * (Number(it.raw.quantity) || 0));
         listMinor += listLine;
-        if (!it.raw.priceMissing && it.raw.effectiveUnitPriceMinor !== null && it.raw.effectiveUnitPriceMinor !== undefined && listLine > lineTotal) {
-          savingsMinor += (listLine - lineTotal);
+        if (!it.raw.priceMissing && it.raw.effectiveUnitPriceMinor !== null && it.raw.effectiveUnitPriceMinor !== undefined) {
+          promoSavingsMinor += (listLine - lineTotal);
         }
       } else {
         listMinor += lineTotal;
@@ -771,7 +785,10 @@ export async function renderStatsSection(host, opts = {}) {
       rec,
       spentMinor,
       listMinor,
-      savingsMinor,
+      promoSavingsMinor,
+      additionsMinor: 0,
+      deductionsMinor: 0,
+      savingsMinor: promoSavingsMinor,
       itemsCount: scopedItems.length,
       itemsSubtotalMinor: spentMinor,
       hasAdjustments: false,
@@ -786,6 +803,14 @@ export async function renderStatsSection(host, opts = {}) {
   const hasStoreFilter = activeStoreSet.size > 0;
   const hasDateFilter = isDateFilterActive(df);
   const hasNameFilter = activeNameSet.size > 0;
+  const advFilterCount = (hasStoreFilter ? 1 : 0) + (hasCatFilter ? 1 : 0) + (hasNameFilter ? 1 : 0);
+  const anyFilterActive = hasDateFilter || advFilterCount > 0;
+
+  if (!anyFilterActive) {
+    sf.priceRespectFilters = false;
+  } else if (opts.syncPriceScope) {
+    sf.priceRespectFilters = true;
+  }
 
   const evalAll = (opts) => {
     const out = [];
@@ -821,6 +846,9 @@ export async function renderStatsSection(host, opts = {}) {
   // Aggregazioni KPI principali
   let totalSpentMinor = 0;
   let totalListMinor = 0;
+  let totalPromoSavingsMinor = 0;
+  let totalAdditionsMinor = 0;
+  let totalDeductionsMinor = 0;
   let totalSavingsMinor = 0;
   let totalItemsCount = 0;
   let anyAdjustments = false;
@@ -829,11 +857,13 @@ export async function renderStatsSection(host, opts = {}) {
   const byWeek = new Map();
   const byStore = new Map();
   const byCategory = new Map();
-  const topProdSpend = new Map();
 
   for (const ev of filteredEval) {
     totalSpentMinor += ev.spentMinor;
     totalListMinor += ev.listMinor;
+    totalPromoSavingsMinor += ev.promoSavingsMinor;
+    totalAdditionsMinor += ev.additionsMinor;
+    totalDeductionsMinor += ev.deductionsMinor;
     totalSavingsMinor += ev.savingsMinor;
     totalItemsCount += ev.itemsCount;
     if (ev.hasAdjustments) anyAdjustments = true;
@@ -891,20 +921,6 @@ export async function renderStatsSection(host, opts = {}) {
         seenCatsInReceipt.add(it.catKey);
         cAcc.receiptCount += 1;
       }
-
-      if (!topProdSpend.has(it.prodKey)) {
-        topProdSpend.set(it.prodKey, {
-          key: it.prodKey,
-          title: it.res.resolvedTitle,
-          titleHtml: it.res.resolvedTitleHtml,
-          brand: it.res.resolvedBrand,
-          spentMinor: 0,
-          count: 0
-        });
-      }
-      const pAcc = topProdSpend.get(it.prodKey);
-      pAcc.spentMinor += lineTotal;
-      pAcc.count += 1;
     }
   }
 
@@ -925,6 +941,7 @@ export async function renderStatsSection(host, opts = {}) {
   const avgMonthlyMinor = filteredEval.length ? Math.round(totalSpentMinor / monthsDiv) : 0;
   const avgWeeklyMinor = filteredEval.length ? Math.round(totalSpentMinor / weeksDiv) : 0;
   const avgTicketMinor = filteredEval.length ? Math.round(totalSpentMinor / filteredEval.length) : 0;
+  const promoSavingsPct = totalListMinor > 0 ? (totalPromoSavingsMinor / totalListMinor) * 100 : 0;
   const savingsPct = totalListMinor > 0 ? (totalSavingsMinor / totalListMinor) * 100 : 0;
 
   // Calcolo Ultimi 30 gg / Ultimi 7 gg sul perimetro filtrato e media storica sullo stesso perimetro non-date (per discostamento KPI 2 & KPI 3)
@@ -1024,7 +1041,7 @@ export async function renderStatsSection(host, opts = {}) {
     sf.selectedWeekKey = lastNonZeroW ? lastNonZeroW.key : (weeklySeries[weeklySeries.length - 1]?.key || "");
   }
 
-  // Classifiche KPI 4 (Negozi, ordinati secondo la tab selezionata), KPI 5 (Reparti), Top 5 Articoli
+  // Classifiche KPI 4 (Negozi, ordinati secondo l'opzione selezionata) e KPI 5 (Reparti)
   const storeMetricValOf = (row) => (sf.storeSortMetric === "count" ? row.count : (sf.storeSortMetric === "items" ? row.itemsCount : row.spentMinor));
   const storeRows = [...byStore.values()].map((s) => ({
     ...s,
@@ -1041,12 +1058,11 @@ export async function renderStatsSection(host, opts = {}) {
   const totalCatItems = catRows.reduce((acc, c) => acc + c.itemsCount, 0);
   const totalCatReceiptApps = catRows.reduce((acc, c) => acc + c.receiptCount, 0);
 
-  const topProducts = [...topProdSpend.values()]
-    .filter((p) => p.spentMinor > 0)
-    .sort((a, b) => b.spentMinor - a.spentMinor || b.count - a.count)
-    .slice(0, 5);
-
   // Indice articoli per Tab Prezzi (KPI 6)
+  const allHistoryProdKeys = new Set();
+  for (const rec of resolvedReceipts) {
+    for (const it of rec.items) allHistoryProdKeys.add(it.prodKey);
+  }
   const priceSourceReceipts = sf.priceRespectFilters
     ? filteredEval.map((ev) => ({ rec: ev.rec, items: ev.scopedItems }))
     : resolvedReceipts.map((rec) => ({ rec, items: rec.items }));
@@ -1055,6 +1071,7 @@ export async function renderStatsSection(host, opts = {}) {
   const archivedProductMap = new Map();
   for (const { rec, items } of priceSortedSource) {
     for (const it of items) {
+      const lineTotal = Number.isFinite(it.raw.lineTotalMinor) ? it.raw.lineTotalMinor : 0;
       if (!archivedProductMap.has(it.prodKey)) {
         archivedProductMap.set(it.prodKey, {
           key: it.prodKey,
@@ -1063,11 +1080,19 @@ export async function renderStatsSection(host, opts = {}) {
           titleHtml: it.res.resolvedTitleHtml,
           brand: it.res.resolvedBrand,
           categoryName: it.res.resolvedCategoryName,
+          categoryIsNone: it.res.categoryIsNone,
+          spentMinor: 0,
           unit: displayUnit(it.raw.unitSnapshot || "pz", it.raw.packagingSnapshot || "confezione"),
           entries: []
         });
       }
-      archivedProductMap.get(it.prodKey).entries.push({
+      const pEntry = archivedProductMap.get(it.prodKey);
+      if (pEntry.categoryIsNone && !it.res.categoryIsNone) {
+        pEntry.categoryName = it.res.resolvedCategoryName;
+        pEntry.categoryIsNone = it.res.categoryIsNone;
+      }
+      pEntry.spentMinor += lineTotal;
+      pEntry.entries.push({
         receiptId: rec.id,
         date: rec.iso,
         receiptName: rec.name || "Spesa",
@@ -1090,10 +1115,6 @@ export async function renderStatsSection(host, opts = {}) {
     sf.queryProductId = "";
     sf.selectedPricePointIdx = -1;
   }
-
-  // Contatore filtri avanzati attivi
-  const advFilterCount = (hasStoreFilter ? 1 : 0) + (hasCatFilter ? 1 : 0) + (hasNameFilter ? 1 : 0);
-  const anyFilterActive = hasDateFilter || advFilterCount > 0;
 
   // Chip dei filtri attivi (rimovibili con un tap)
   const activeFilterChips = [];
@@ -1133,23 +1154,34 @@ export async function renderStatsSection(host, opts = {}) {
       `;
     }
     const selAvgDelta = formatPaceDelta(activeAvgMinor, selItem.spentMinor);
+    const selSavPct = selItem.listMinor > 0 ? (selItem.savingsMinor / selItem.listMinor) * 100 : 0;
+    const selSavPctHtml = selItem.listMinor > 0
+      ? `<span class="stats-insp-sav-pct">(${selItem.savingsMinor > 0 ? `\u2212${fmtPctFixed(selSavPct, 1)}` : `+${fmtPctFixed(Math.abs(selSavPct), 1)}`})</span> `
+      : "";
+    const selSavHtml = selItem.savingsMinor > 0
+      ? `<span class="stats-insp-sav is-green tnum">${selSavPctHtml}\u2212${moneyGrouped(selItem.savingsMinor)}</span>`
+      : (selItem.savingsMinor < 0
+        ? `<span class="stats-insp-sav adj-amt-add tnum">${selSavPctHtml}+${moneyGrouped(Math.abs(selItem.savingsMinor))}</span>`
+        : "");
     return `
-      <span class="stats-eyebrow">Dettagli selezione</span>
+      <div class="stats-insp-head">
+        <span class="stats-eyebrow">Dettagli selezione</span>
+        ${selAvgDelta.has ? `
+          <div class="stats-delta-line ${selAvgDelta.tone} tnum">
+            <span aria-hidden="true">${selAvgDelta.arrow}</span>
+            <span>${esc(selAvgDelta.text)}</span>
+            <span class="stats-delta-desc">${selAvgDelta.tone === "is-good" ? "sotto media" : (selAvgDelta.tone === "is-high" ? "sopra media" : "in linea")}</span>
+          </div>
+        ` : ""}
+      </div>
       <div class="stats-insp-main">
         <strong class="stats-insp-title${isWeekly ? " tnum" : ""}">${esc(isWeekly ? fmtWeekFullTitle(selItem.key) : fmtYmLabel(selItem.key, true))}</strong>
         <span class="stats-insp-val tnum">${moneyGrouped(selItem.spentMinor)}</span>
       </div>
       <div class="stats-insp-sub tnum">
         <span>${selItem.count} ${selItem.count === 1 ? "spesa" : "spese"} <span class="meta-sep" aria-hidden="true">\u00B7</span> ${selItem.itemsCount} ${selItem.itemsCount === 1 ? "articolo" : "articoli"}</span>
-        ${selItem.savingsMinor > 0 ? `<span class="is-green tnum">-${moneyGrouped(selItem.savingsMinor)}</span>` : ""}
+        ${selSavHtml}
       </div>
-      ${selAvgDelta.has ? `
-        <div class="stats-delta-line ${selAvgDelta.tone} tnum">
-          <span aria-hidden="true">${selAvgDelta.arrow}</span>
-          <span>${esc(selAvgDelta.text)}</span>
-          <span class="stats-delta-desc">${selAvgDelta.tone === "is-good" ? "sotto media" : (selAvgDelta.tone === "is-high" ? "sopra media" : "in linea")}</span>
-        </div>
-      ` : ""}
     `;
   };
 
@@ -1169,25 +1201,22 @@ export async function renderStatsSection(host, opts = {}) {
     const periodMax = Math.max(1, ...activeSeries.map((m) => m.spentMinor));
     const periodListRows = [...activeSeries].reverse().map((m) => {
       const barPct = m.spentMinor > 0 ? Math.max(3, Math.round((m.spentMinor / periodMax) * 100)) : 0;
-      const col1Line1 = isWeekly
-        ? fmtWeekRangeShort(m.key)
-        : (IT_MONTHS_FULL[Number(m.key.slice(5, 7)) - 1] || m.key.slice(5, 7));
-      const col1Line2 = isWeekly ? fmtWeekYearLabel(m.key) : m.key.slice(0, 4);
-      const savPct = m.listMinor > 0 && m.savingsMinor > 0 ? (m.savingsMinor / m.listMinor) * 100 : 0;
+      const periodName = isWeekly
+        ? `${fmtWeekRangeShort(m.key)} ${fmtWeekYearLabel(m.key)}`
+        : `${IT_MONTHS_FULL[Number(m.key.slice(5, 7)) - 1] || m.key.slice(5, 7)} ${m.key.slice(0, 4)}`;
+      const savPct = m.listMinor > 0 ? (m.savingsMinor / m.listMinor) * 100 : 0;
       const savTxt = m.spentMinor === 0
         ? "\u2014"
-        : (savPct > 0 ? `-${fmtPctFixed(savPct, 1)}` : fmtPctFixed(0, 1));
-      const savCls = savPct > 0 ? "is-green" : "muted";
+        : (savPct > 0.005
+          ? `\u2212${fmtPctFixed(savPct, 1)}`
+          : (savPct < -0.005 ? `+${fmtPctFixed(Math.abs(savPct), 1)}` : fmtPctFixed(0, 1)));
+      const savCls = savPct > 0.005 ? "is-green" : (savPct < -0.005 ? "adj-amt-add" : "muted");
       return `
         <div class="stats-m-row${m.spentMinor === 0 ? " is-zero" : ""}">
           <div class="stats-m-grid">
             <div class="stats-m-col-period">
-              <strong class="stats-m-name${isWeekly ? " tnum" : ""}">${esc(col1Line1)}</strong>
-              <span class="stats-m-sub muted tnum">${esc(col1Line2)}</span>
-            </div>
-            <div class="stats-m-col-count tnum">
-              <strong class="stats-m-count-val">${m.count}</strong>
-              <span class="stats-m-sub muted">${m.count === 1 ? "spesa" : "spese"}</span>
+              <strong class="stats-m-name${isWeekly ? " tnum" : ""}">${esc(periodName)}</strong>
+              <span class="stats-m-sub muted tnum">${m.count} ${m.count === 1 ? "spesa" : "spese"}</span>
             </div>
             <div class="stats-m-col-amount tnum">
               <strong class="stats-m-amt-val">${moneyGrouped(m.spentMinor)}</strong>
@@ -1199,21 +1228,85 @@ export async function renderStatsSection(host, opts = {}) {
       `;
     }).join("");
 
+    const promoTone = totalPromoSavingsMinor > 0 ? "is-good" : (totalPromoSavingsMinor < 0 ? "is-bad" : "is-zero");
+    const promoAmtTxt = totalPromoSavingsMinor > 0
+      ? `\u2212${moneyGrouped(totalPromoSavingsMinor)}`
+      : (totalPromoSavingsMinor < 0 ? `+${moneyGrouped(Math.abs(totalPromoSavingsMinor))}` : moneyGrouped(0));
+    const promoPctTxt = promoSavingsPct > 0.005
+      ? `\u2212${fmtPctFixed(promoSavingsPct, 1)}`
+      : (promoSavingsPct < -0.005 ? `+${fmtPctFixed(Math.abs(promoSavingsPct), 1)}` : fmtPctFixed(0, 1));
+
+    const addTone = !hasCatFilter && totalAdditionsMinor > 0 ? "is-bad" : "is-zero";
+    const addAmtTxt = hasCatFilter
+      ? "\u2014"
+      : (totalAdditionsMinor > 0 ? `+${moneyGrouped(totalAdditionsMinor)}` : moneyGrouped(0));
+
+    const deductTone = !hasCatFilter && totalDeductionsMinor > 0 ? "is-good" : "is-zero";
+    const deductAmtTxt = hasCatFilter
+      ? "\u2014"
+      : (totalDeductionsMinor > 0 ? `\u2212${moneyGrouped(totalDeductionsMinor)}` : moneyGrouped(0));
+
+    const netTone = totalSavingsMinor > 0 ? "is-good" : (totalSavingsMinor < 0 ? "is-bad" : "is-zero");
+    const netAmtTxt = totalSavingsMinor > 0
+      ? `\u2212${moneyGrouped(totalSavingsMinor)}`
+      : (totalSavingsMinor < 0 ? `+${moneyGrouped(Math.abs(totalSavingsMinor))}` : moneyGrouped(0));
+    const netPctTxt = savingsPct > 0.005
+      ? `\u2212${fmtPctFixed(savingsPct, 1)}`
+      : (savingsPct < -0.005 ? `+${fmtPctFixed(Math.abs(savingsPct), 1)}` : fmtPctFixed(0, 1));
+
     return `
       <section class="card stats-hero-card">
-        <div class="stats-hero-grid">
-          <span class="stats-eyebrow">Totale speso</span>
-          <span class="stats-eyebrow stats-hero-right">${totalSavingsMinor > 0 ? "Risparmio" : ""}</span>
-          <strong class="stats-hero-amount tnum">${moneyGrouped(totalSpentMinor)}</strong>
-          ${totalSavingsMinor > 0
-            ? `<strong class="stats-savings-val stats-hero-right tnum">-${moneyGrouped(totalSavingsMinor)}</strong>`
-            : `<span class="stats-hero-right"></span>`}
-          <span class="stats-hero-sub tnum">${filteredEval.length} ${filteredEval.length === 1 ? "spesa" : "spese"}</span>
-          ${totalSavingsMinor > 0 && savingsPct > 0
-            ? `<span class="stats-savings-sub stats-hero-right tnum">-${fmtPct(savingsPct, 1)} sul listino</span>`
-            : `<span class="stats-hero-right"></span>`}
+        <div class="stats-hero-top">
+          <div class="stats-hero-top-row">
+            <span class="stats-hero-eyebrow">Totale speso</span>
+            <span class="stats-hero-count-pill tnum">${filteredEval.length} ${filteredEval.length === 1 ? "spesa" : "spese"}</span>
+          </div>
+          <strong class="stats-hero-amount tnum kpi-val-fit">${moneyGrouped(totalSpentMinor)}</strong>
         </div>
-        ${hasCatFilter ? `<div class="stats-footnote">Totali calcolati sugli articoli dei reparti selezionati.</div>` : ""}
+
+        <div class="stats-hero-breakdown">
+          <div class="stats-hero-row">
+            <span class="stats-hero-row-lbl">
+              <span class="stats-hero-dot is-promo" aria-hidden="true"></span>
+              <span>Promo sul listino</span>
+            </span>
+            <span class="stats-hero-row-vals tnum">
+              ${totalListMinor > 0 ? `<span class="stats-hero-pct ${promoTone}">${esc(promoPctTxt)}</span>` : ""}
+              <strong class="stats-hero-amt ${promoTone} kpi-val-fit">${esc(promoAmtTxt)}</strong>
+            </span>
+          </div>
+          <div class="stats-hero-row">
+            <span class="stats-hero-row-lbl">
+              <span class="stats-hero-dot is-add" aria-hidden="true"></span>
+              <span>Aggiunte</span>
+            </span>
+            <span class="stats-hero-row-vals tnum">
+              <strong class="stats-hero-amt ${addTone} kpi-val-fit">${esc(addAmtTxt)}</strong>
+            </span>
+          </div>
+          <div class="stats-hero-row">
+            <span class="stats-hero-row-lbl">
+              <span class="stats-hero-dot is-deduct" aria-hidden="true"></span>
+              <span>Detrazioni</span>
+            </span>
+            <span class="stats-hero-row-vals tnum">
+              <strong class="stats-hero-amt ${deductTone} kpi-val-fit">${esc(deductAmtTxt)}</strong>
+            </span>
+          </div>
+        </div>
+
+        <div class="stats-hero-total-band ${netTone}">
+          <div class="stats-hero-total-lbl-wrap">
+            <span class="stats-hero-total-lbl">Risparmio totale</span>
+            <span class="stats-hero-total-sub">sui prezzi di Listino</span>
+          </div>
+          <div class="stats-hero-total-vals tnum">
+            ${totalListMinor > 0 ? `<span class="stats-hero-total-pct ${netTone}">${esc(netPctTxt)}</span>` : ""}
+            <strong class="stats-hero-total-amt ${netTone} kpi-val-fit">${esc(netAmtTxt)}</strong>
+          </div>
+        </div>
+
+        ${hasCatFilter ? `<div class="stats-hero-footnote">Totali e promo calcolati sui reparti selezionati; aggiunte e detrazioni escluse perch\u00E9 riferite all\u2019intero scontrino.</div>` : ""}
       </section>
 
       <div class="stats-pace-grid">
@@ -1290,29 +1383,6 @@ export async function renderStatsSection(host, opts = {}) {
           <div class="stats-monthly-list">${periodListRows}</div>
         `}
       </section>
-
-      ${topProducts.length ? `
-        <section class="card stats-section">
-          <div class="section-head">
-            <h2 class="section-title">Top 5 articoli acquistati</h2>
-          </div>
-          <div class="stats-top-prods">
-            ${topProducts.map((p, idx) => `
-              <button type="button" class="stats-top-prod-row" data-jump-price-prod="${esc(p.key)}">
-                <span class="stats-rank-num tnum">${idx + 1}</span>
-                <div class="stats-top-prod-main">
-                  <div class="stats-top-prod-title">${p.titleHtml}</div>
-                  <div class="stats-top-prod-meta">
-                    <span class="stats-top-prod-sub muted small">${[p.brand, `${p.count} ${p.count === 1 ? "acquisto" : "acquisti"}`].filter(Boolean).map(esc).join(" \u00B7 ")}</span>
-                    <strong class="stats-top-prod-amt tnum">${money(p.spentMinor)}</strong>
-                  </div>
-                </div>
-                <span class="stats-top-prod-chevron" aria-hidden="true">${ICONS.chevronRight}</span>
-              </button>
-            `).join("")}
-          </div>
-        </section>
-      ` : ""}
     `;
   };
 
@@ -1320,6 +1390,40 @@ export async function renderStatsSection(host, opts = {}) {
     if (!filteredEval.length) {
       return `<div class="empty">Nessuna spesa corrisponde ai filtri applicati.<br>Prova ad ampliare il periodo o rimuovere un filtro.</div>`;
     }
+
+    const buildMetricRadioGroup = (name, currentVal, ariaLabel) => `
+      <div class="stats-metric-radio-group" role="radiogroup" aria-label="${esc(ariaLabel)}">
+        ${[
+          { val: "spent", label: "Importo" },
+          { val: "count", label: "Nr. Spese" },
+          { val: "items", label: "Nr. Articoli" }
+        ].map((opt) => {
+          const sel = currentVal === opt.val;
+          return `
+            <label class="stats-scope-opt stats-metric-opt${sel ? " is-selected" : ""}">
+              <input type="radio" name="${esc(name)}" value="${opt.val}"${sel ? " checked" : ""}>
+              <span class="prod-mode-radio" aria-hidden="true"></span>
+              <span class="stats-scope-opt-label">${esc(opt.label)}</span>
+            </label>
+          `;
+        }).join("")}
+      </div>
+    `;
+
+    // Riga totale Negozi
+    const totalStoreSpent = storeRows.reduce((acc, r) => acc + r.spentMinor, 0);
+    const totalStoreCount = storeRows.reduce((acc, r) => acc + r.count, 0);
+    const totalStoreItems = storeRows.reduce((acc, r) => acc + r.itemsCount, 0);
+    const totalStoreQtyText = sf.storeSortMetric === "count"
+      ? String(totalStoreCount)
+      : (sf.storeSortMetric === "items"
+        ? String(totalStoreItems)
+        : moneyGrouped(totalStoreSpent));
+    const totalStorePct = sf.storeSortMetric === "count"
+      ? (storeDenomCount > 0 ? (totalStoreCount / storeDenomCount) * 100 : 0)
+      : (sf.storeSortMetric === "items"
+        ? (storeDenomItems > 0 ? (totalStoreItems / storeDenomItems) * 100 : 0)
+        : (storeDenomSpent > 0 ? (totalStoreSpent / storeDenomSpent) * 100 : 0));
 
     // Barra proporzionale multi-segmento per Reparti (KPI 5)
     const stackedMax = Math.min(10, catRows.length);
@@ -1337,12 +1441,57 @@ export async function renderStatsSection(host, opts = {}) {
       stackedSegments.push(`<span class="stats-stack-seg" style="width:${pct.toFixed(2)}%;background:#94a3b8" title="Altri reparti: ${esc(fmtPctFixed(pct, 1))}"></span>`);
     }
 
-    const visibleCatCount = sf.showAllCats ? catRows.length : Math.min(10, catRows.length);
+    const isDeptCompact = !sf.showAllCats && catRows.length > 10;
+    const visibleCatCount = isDeptCompact ? 10 : catRows.length;
     const visibleCats = catRows.slice(0, visibleCatCount);
     const maxCatMetric = Math.max(1, catRows[0] ? deptMetricValOf(catRows[0]) : 1);
     const pctDenom = sf.deptSortMetric === "count"
       ? filteredEval.length
       : (sf.deptSortMetric === "items" ? totalCatItems : totalCatSpent);
+
+    // Voce "ALTRI REPARTI" in modalità compatta
+    let otherDeptRowHtml = "";
+    if (isDeptCompact) {
+      const hiddenCats = catRows.slice(10);
+      let otherMetricVal = 0;
+      if (sf.deptSortMetric === "spent") {
+        otherMetricVal = hiddenCats.reduce((acc, c) => acc + c.spentMinor, 0);
+      } else if (sf.deptSortMetric === "items") {
+        otherMetricVal = hiddenCats.reduce((acc, c) => acc + c.itemsCount, 0);
+      } else {
+        const hiddenCatKeys = new Set(hiddenCats.map((c) => c.key));
+        for (const ev of filteredEval) {
+          if (ev.scopedItems.some((it) => hiddenCatKeys.has(it.catKey))) {
+            otherMetricVal += 1;
+          }
+        }
+      }
+      const otherShare = pctDenom > 0 ? (otherMetricVal / pctDenom) * 100 : 0;
+      const otherBarPct = otherMetricVal > 0 ? Math.min(100, Math.max(3, Math.round((otherMetricVal / maxCatMetric) * 100))) : 0;
+      const otherValText = sf.deptSortMetric === "spent" ? moneyGrouped(otherMetricVal) : String(otherMetricVal);
+      otherDeptRowHtml = `
+        <div class="stats-dept-row stats-dept-other-row">
+          <div class="stats-dept-head">
+            <span class="stats-dept-name-wrap">
+              <span class="stats-dept-swatch" style="background:#94a3b8" aria-hidden="true"></span>
+              <span class="stats-dept-name">ALTRI REPARTI</span>
+            </span>
+            <span class="stats-dept-metric-val tnum">${esc(otherValText)}</span>
+            <strong class="stats-dept-pct tnum">${esc(fmtPctFixed(otherShare, 1))}</strong>
+          </div>
+          <div class="bar-track stats-thin-track"><div class="bar-fill" style="width:${otherBarPct}%;background:#94a3b8"></div></div>
+        </div>
+      `;
+    }
+
+    // Riga totale Reparti
+    const totalDeptMetricVal = sf.deptSortMetric === "count"
+      ? filteredEval.length
+      : (sf.deptSortMetric === "items" ? totalCatItems : totalCatSpent);
+    const totalDeptValText = sf.deptSortMetric === "spent"
+      ? moneyGrouped(totalCatSpent)
+      : String(totalDeptMetricVal);
+    const totalDeptPct = totalDeptMetricVal > 0 ? 100 : 0;
 
     return `
       <section class="card stats-section">
@@ -1354,11 +1503,7 @@ export async function renderStatsSection(host, opts = {}) {
           ${hasStoreFilter ? `<span class="muted small">Quote su tutti i negozi</span>` : ""}
         </div>
 
-        <div class="stats-full-seg stats-full-seg-3" role="tablist" aria-label="Metrica negozi">
-          <button type="button" role="tab" class="stats-full-seg-btn${sf.storeSortMetric === "spent" ? " active" : ""}" aria-selected="${sf.storeSortMetric === "spent"}" data-store-metric="spent">Importo</button>
-          <button type="button" role="tab" class="stats-full-seg-btn${sf.storeSortMetric === "count" ? " active" : ""}" aria-selected="${sf.storeSortMetric === "count"}" data-store-metric="count">Nr. Spese</button>
-          <button type="button" role="tab" class="stats-full-seg-btn${sf.storeSortMetric === "items" ? " active" : ""}" aria-selected="${sf.storeSortMetric === "items"}" data-store-metric="items">Nr. Articoli</button>
-        </div>
+        ${buildMetricRadioGroup("statsStoreMetric", sf.storeSortMetric, "Metrica negozi")}
 
         <div class="stats-store-list">
           ${storeRows.map((row) => {
@@ -1369,9 +1514,9 @@ export async function renderStatsSection(host, opts = {}) {
               ? row.pctCount
               : (sf.storeSortMetric === "items" ? row.pctItems : row.pctSpent);
             const qtyText = sf.storeSortMetric === "count"
-              ? `${row.count} ${row.count === 1 ? "spesa" : "spese"}`
+              ? String(row.count)
               : (sf.storeSortMetric === "items"
-                ? `${row.itemsCount} ${row.itemsCount === 1 ? "articolo" : "articoli"}`
+                ? String(row.itemsCount)
                 : moneyGrouped(row.spentMinor));
             return `
               <div class="stats-store-item">
@@ -1386,27 +1531,33 @@ export async function renderStatsSection(host, opts = {}) {
               </div>
             `;
           }).join("")}
+          ${storeRows.length ? `
+            <div class="stats-store-item stats-total-row">
+              <div class="stats-store-item-head">
+                <div class="stats-store-item-name">
+                  <strong class="stats-total-label">Totale</strong>
+                </div>
+                <strong class="stats-store-metric-val stats-total-val tnum">${esc(totalStoreQtyText)}</strong>
+                <strong class="stats-store-pct tnum">${esc(fmtPctFixed(totalStorePct, 1))}</strong>
+              </div>
+            </div>
+          ` : ""}
         </div>
       </section>
 
       <section class="card stats-section">
-        <div class="stats-dept-section-head">
-          <div class="stats-dept-title-row">
-            <h2 class="section-title">Spesa per reparto</h2>
-            <strong class="stats-dept-total tnum">${moneyGrouped(totalCatSpent)}</strong>
+        <div class="section-head">
+          <div class="stats-title-with-count">
+            <h2 class="section-title">Reparti</h2>
+            <span class="count-pill-circle tnum">${catRows.length}</span>
           </div>
-          <span class="muted small tnum">${catRows.length} ${catRows.length === 1 ? "reparto" : "reparti"}</span>
         </div>
 
-        <div class="stats-full-seg stats-full-seg-3" role="tablist" aria-label="Metrica reparti">
-          <button type="button" role="tab" class="stats-full-seg-btn${sf.deptSortMetric === "spent" ? " active" : ""}" aria-selected="${sf.deptSortMetric === "spent"}" data-dept-metric="spent">Importo</button>
-          <button type="button" role="tab" class="stats-full-seg-btn${sf.deptSortMetric === "count" ? " active" : ""}" aria-selected="${sf.deptSortMetric === "count"}" data-dept-metric="count">Nr. Spese</button>
-          <button type="button" role="tab" class="stats-full-seg-btn${sf.deptSortMetric === "items" ? " active" : ""}" aria-selected="${sf.deptSortMetric === "items"}" data-dept-metric="items">Nr. Articoli</button>
-        </div>
+        ${buildMetricRadioGroup("statsDeptMetric", sf.deptSortMetric, "Metrica reparti")}
 
         ${stackDenom > 0 ? `<div class="stats-stacked-bar" aria-hidden="true">${stackedSegments.join("")}</div>` : ""}
 
-        <div class="stats-dept-list${sf.deptSortMetric === "spent" ? " is-amount-col" : " is-count-col"}">
+        <div class="stats-dept-list">
           ${visibleCats.map((row, idx) => {
             const metricVal = deptMetricValOf(row);
             const share = pctDenom > 0 ? (metricVal / pctDenom) * 100 : 0;
@@ -1422,13 +1573,25 @@ export async function renderStatsSection(host, opts = {}) {
                     <span class="stats-dept-swatch" style="background:${color}" aria-hidden="true"></span>
                     <span class="stats-dept-name${row.isNone ? " it" : ""}">${esc(row.name)}</span>
                   </span>
-                  <strong class="stats-dept-pct tnum">${esc(fmtPctFixed(share, 1))}</strong>
                   <span class="stats-dept-metric-val tnum">${esc(valText)}</span>
+                  <strong class="stats-dept-pct tnum">${esc(fmtPctFixed(share, 1))}</strong>
                 </div>
                 <div class="bar-track stats-thin-track"><div class="bar-fill" style="width:${wPct}%;background:${color}"></div></div>
               </div>
             `;
           }).join("")}
+          ${otherDeptRowHtml}
+          ${catRows.length ? `
+            <div class="stats-dept-row stats-total-row">
+              <div class="stats-dept-head">
+                <span class="stats-dept-name-wrap">
+                  <strong class="stats-total-label">Totale</strong>
+                </span>
+                <strong class="stats-dept-metric-val stats-total-val tnum">${esc(totalDeptValText)}</strong>
+                <strong class="stats-dept-pct tnum">${esc(fmtPctFixed(totalDeptPct, 1))}</strong>
+              </div>
+            </div>
+          ` : ""}
         </div>
 
         ${catRows.length > 10 ? `
@@ -1441,26 +1604,37 @@ export async function renderStatsSection(host, opts = {}) {
     `;
   };
 
+  const formatPriceSearchLabel = (item) => item?.title || "";
+
   const renderPricesTab = () => {
-    const canResetPricesList = !!(sf.queryProductId || (sf.queryProductSearch || "").trim());
+    const selectedProd = sf.queryProductId ? archivedProductMap.get(sf.queryProductId) : null;
+    const searchVal = selectedProd
+      ? formatPriceSearchLabel(selectedProd)
+      : String(sf.queryProductSearch || "").slice(0, 25);
     return `
     <section class="card stats-section">
-      <div class="section-head">
+      <div class="section-head stats-price-head">
         <div>
           <h2 class="section-title">Andamento prezzi articolo</h2>
           <span class="muted small tnum">${archivedProductsList.length} articoli tracciati</span>
         </div>
-        <div class="stats-price-head-actions">
-          ${anyFilterActive ? `
-            <button type="button" class="stats-scope-toggle${sf.priceRespectFilters ? " is-active" : ""}" id="statsPriceScopeBtn" title="Scegli se applicare i filtri pagina anche allo storico prezzi">
-              ${sf.priceRespectFilters ? "Filtri attivi" : "Tutto lo storico"}
-            </button>
-          ` : ""}
-          <button type="button" class="icon-btn-subtle stats-price-reset-btn${canResetPricesList ? "" : " dim"}" id="statsPriceResetListBtn" ${canResetPricesList ? "" : "disabled"} aria-label="Ripristina elenco articoli" title="Ripristina elenco articoli">${ICONS.list}</button>
+        <div class="stats-price-head-actions has-scope">
+          <div class="stats-scope-radio-group" id="statsPriceScopeBtn" role="radiogroup" aria-label="Ambito storico prezzi">
+            <label class="stats-scope-opt${!sf.priceRespectFilters ? " is-selected" : ""}">
+              <input type="radio" name="statsPriceScope" value="all"${!sf.priceRespectFilters ? " checked" : ""}>
+              <span class="prod-mode-radio" aria-hidden="true"></span>
+              <span class="stats-scope-opt-label">Tutto lo storico</span>
+            </label>
+            <label class="stats-scope-opt${sf.priceRespectFilters ? " is-selected" : ""}${!anyFilterActive ? " is-disabled" : ""}">
+              <input type="radio" name="statsPriceScope" value="filtered"${sf.priceRespectFilters ? " checked" : ""}${!anyFilterActive ? " disabled" : ""}>
+              <span class="prod-mode-radio" aria-hidden="true"></span>
+              <span class="stats-scope-opt-label">Solo filtri</span>
+            </label>
+          </div>
         </div>
       </div>
       <div class="search-wrap stats-price-search-wrap">
-        <input type="search" id="statsProdQuerySearch" class="search-input" enterkeyhint="search" placeholder="Cerca articolo o marca\u2026" autocomplete="off" value="${esc(sf.queryProductSearch || "")}">
+        <input type="search" id="statsProdQuerySearch" class="search-input" maxlength="25" enterkeyhint="search" placeholder="Cerca articolo o marca\u2026" autocomplete="off" value="${esc(searchVal)}">
       </div>
       <div id="statsProdQueryResults"></div>
       <div id="statsProdHistoryDetail"></div>
@@ -1493,13 +1667,19 @@ export async function renderStatsSection(host, opts = {}) {
 
       <div class="seg-control catalog-seg-control stats-seg-control" role="tablist" aria-label="Sezioni statistiche">
         <button type="button" role="tab" class="seg-btn${sf.tab === "overview" ? " active" : ""}" aria-selected="${sf.tab === "overview"}" data-stats-tab="overview">
-          <span>Andamento</span>
+          <span class="stats-tab-ico" aria-hidden="true">${ICONS.chart}</span>
+          <span class="stats-tab-title">Andamento</span>
+          <span class="stats-tab-sub">Spese e medie</span>
         </button>
         <button type="button" role="tab" class="seg-btn${sf.tab === "breakdown" ? " active" : ""}" aria-selected="${sf.tab === "breakdown"}" data-stats-tab="breakdown">
-          <span>Ripartizione</span>
+          <span class="stats-tab-ico" aria-hidden="true">${ICONS.store}</span>
+          <span class="stats-tab-title">Ripartizione</span>
+          <span class="stats-tab-sub">Negozi e reparti</span>
         </button>
         <button type="button" role="tab" class="seg-btn${sf.tab === "prices" ? " active" : ""}" aria-selected="${sf.tab === "prices"}" data-stats-tab="prices">
-          <span>Prezzi</span>
+          <span class="stats-tab-ico" aria-hidden="true">${ICONS.tag}</span>
+          <span class="stats-tab-title">Prezzi</span>
+          <span class="stats-tab-sub">Per articolo</span>
         </button>
       </div>
 
@@ -1534,7 +1714,7 @@ export async function renderStatsSection(host, opts = {}) {
     openDateFilterSheet(
       scopedNoDate.map((e) => e.rec.raw),
       df,
-      () => renderStatsSection(host),
+      () => renderStatsSection(host, { syncPriceScope: true }),
       { statsPresets: true }
     );
   });
@@ -1549,7 +1729,7 @@ export async function renderStatsSection(host, opts = {}) {
       sf,
       df,
       evaluateReceipt,
-      onApply: () => renderStatsSection(host)
+      onApply: () => renderStatsSection(host, { syncPriceScope: true })
     });
   });
 
@@ -1563,7 +1743,8 @@ export async function renderStatsSection(host, opts = {}) {
     sf.storeKeys = [];
     sf.categoryKeys = [];
     sf.receiptNames = [];
-    renderStatsSection(host);
+    sf.priceRespectFilters = false;
+    renderStatsSection(host, { syncPriceScope: true });
   });
 
   // Rimozione rapida singolo chip filtro attivo
@@ -1635,28 +1816,20 @@ export async function renderStatsSection(host, opts = {}) {
       if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); }
     });
   });
-  host.querySelectorAll("[data-jump-price-prod]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      sf.queryProductId = btn.dataset.jumpPriceProd;
-      sf.queryProductSearch = "";
-      sf.selectedPricePointIdx = -1;
-      sf.tab = "prices";
-      renderStatsSection(host, { scrollToPriceTitle: true });
-    });
-  });
-
   // Eventi Tab Ripartizione
-  host.querySelectorAll("[data-store-metric]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const next = btn.dataset.storeMetric;
+  host.querySelectorAll('input[name="statsStoreMetric"]').forEach((radio) => {
+    radio.addEventListener("change", () => {
+      if (!radio.checked) return;
+      const next = radio.value;
       if (sf.storeSortMetric === next) return;
       sf.storeSortMetric = next;
       renderStatsSection(host);
     });
   });
-  host.querySelectorAll("[data-dept-metric]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const next = btn.dataset.deptMetric;
+  host.querySelectorAll('input[name="statsDeptMetric"]').forEach((radio) => {
+    radio.addEventListener("change", () => {
+      if (!radio.checked) return;
+      const next = radio.value;
       if (sf.deptSortMetric === next) return;
       sf.deptSortMetric = next;
       renderStatsSection(host);
@@ -1669,12 +1842,17 @@ export async function renderStatsSection(host, opts = {}) {
 
   // Eventi Tab Prezzi
   if (sf.tab === "prices") {
-    $("#statsPriceScopeBtn")?.addEventListener("click", () => {
-      sf.priceRespectFilters = !sf.priceRespectFilters;
-      sf.selectedPricePointIdx = -1;
-      renderStatsSection(host);
+    host.querySelectorAll('input[name="statsPriceScope"]').forEach((radio) => {
+      radio.addEventListener("change", () => {
+        if (!radio.checked) return;
+        const nextRespect = radio.value === "filtered";
+        if (sf.priceRespectFilters === nextRespect) return;
+        sf.priceRespectFilters = nextRespect;
+        sf.selectedPricePointIdx = -1;
+        renderStatsSection(host);
+      });
     });
-    wirePricesTab({ archivedProductMap, archivedProductsList, sf, host });
+    wirePricesTab({ archivedProductMap, archivedProductsList, sf, host, favKeysSet, allHistoryProdKeys });
     if (opts.scrollToPriceTitle) {
       scrollToPriceTitle(host);
     }
@@ -1712,18 +1890,37 @@ function scrollToPriceTitle(root, opts = {}) {
   );
 }
 
-function wirePricesTab({ archivedProductMap, archivedProductsList, sf, host }) {
+function wirePricesTab({ archivedProductMap, archivedProductsList, sf, host, favKeysSet, allHistoryProdKeys }) {
   const qInp = $("#statsProdQuerySearch");
   const qResEl = $("#statsProdQueryResults");
   const qDetEl = $("#statsProdHistoryDetail");
-  const resetListBtn = $("#statsPriceResetListBtn");
   if (!qInp || !qResEl || !qDetEl) return;
 
-  const syncResetListBtn = () => {
-    if (!resetListBtn) return;
-    const active = !!(sf.queryProductId || (qInp.value || "").trim());
-    resetListBtn.disabled = !active;
-    resetListBtn.classList.toggle("dim", !active);
+  const formatSelectedSearchLabel = (item) => item?.title || "";
+  const syncSearchClearBtn = () => {
+    const clearBtn = qInp.parentElement?.querySelector(".search-clear");
+    if (clearBtn) clearBtn.hidden = !qInp.value;
+  };
+
+  const toggleFavoriteKey = async (prodKey) => {
+    if (!prodKey) return false;
+    const curStg = await settings();
+    const curArr = Array.isArray(curStg?.favoritePriceProductKeys)
+      ? curStg.favoritePriceProductKeys.filter((k) => typeof k === "string" && k)
+      : [];
+    const nextSet = new Set(curArr);
+    let nextActive = false;
+    if (nextSet.has(prodKey)) {
+      nextSet.delete(prodKey);
+      favKeysSet.delete(prodKey);
+      nextActive = false;
+    } else {
+      nextSet.add(prodKey);
+      favKeysSet.add(prodKey);
+      nextActive = true;
+    }
+    await putOne("settings", { ...curStg, favoritePriceProductKeys: [...nextSet] });
+    return nextActive;
   };
 
   const renderSelectedProductHistory = (preserveScrollLeft = null) => {
@@ -1789,13 +1986,18 @@ function wirePricesTab({ archivedProductMap, archivedProductsList, sf, host }) {
     }
     const legendStores = [...legendStoresMap.values()];
 
+    const isSelectedFav = favKeysSet.has(selected.key);
+
     qDetEl.innerHTML = `
       <div class="price-history-card">
         <div class="price-history-head">
-          <div>
+          <div class="price-history-head-main">
             <div class="price-history-title">${selected.titleHtml}</div>
             <div class="muted small">${[selected.brand, selected.categoryName].filter(Boolean).map(esc).join(" \u00B7 ")}</div>
           </div>
+          <button type="button" class="stats-fav-star-btn stats-fav-star-head${isSelectedFav ? " is-active" : ""}" id="statsPriceDetailFavBtn" aria-pressed="${isSelectedFav}" aria-label="${isSelectedFav ? "Rimuovi dai preferiti" : "Aggiungi ai preferiti"}" title="${isSelectedFav ? "Rimuovi dai preferiti" : "Aggiungi ai preferiti"}">
+            ${isSelectedFav ? ICONS.starFilled : ICONS.star}
+          </button>
         </div>
 
         ${pricedAsc.length ? `
@@ -1894,6 +2096,19 @@ function wirePricesTab({ archivedProductMap, archivedProductsList, sf, host }) {
         : pScroll.scrollWidth;
     }
 
+    $("#statsPriceDetailFavBtn")?.addEventListener("click", async () => {
+      const btn = $("#statsPriceDetailFavBtn");
+      const nowFav = await toggleFavoriteKey(selected.key);
+      if (btn && btn.isConnected) {
+        btn.classList.toggle("is-active", nowFav);
+        btn.setAttribute("aria-pressed", String(nowFav));
+        const lbl = nowFav ? "Rimuovi dai preferiti" : "Aggiungi ai preferiti";
+        btn.setAttribute("aria-label", lbl);
+        btn.setAttribute("title", lbl);
+        btn.innerHTML = nowFav ? ICONS.starFilled : ICONS.star;
+      }
+    });
+
     qDetEl.querySelectorAll("[data-select-price-pt]").forEach((g) => {
       const pick = () => {
         g.blur?.();
@@ -1914,40 +2129,95 @@ function wirePricesTab({ archivedProductMap, archivedProductsList, sf, host }) {
       return;
     }
     const q = searchNorm(qInp.value || "");
+    const favProducts = archivedProductsList.filter((x) => favKeysSet.has(x.key));
+    const totalFavInHistory = [...favKeysSet].filter((k) => allHistoryProdKeys.has(k)).length;
+    const isFavTab = !q && sf.priceListTab === "favorites";
+    const showRank = !q && sf.priceListTab === "top";
+
     const list = q
-      ? filterBySearch(archivedProductsList, q, (x) => `${x.title} ${x.brand}`)
-      : archivedProductsList.slice(0, 8);
+      ? filterBySearch(archivedProductsList, q, (x) => `${x.title} ${x.brand}`).slice(0, 14)
+      : (isFavTab ? favProducts : archivedProductsList.slice(0, 10));
+
+    const tabsHtml = !q ? `
+      <div class="stats-full-seg stats-full-seg-2 stats-price-subtabs" role="tablist" aria-label="Elenco articoli">
+        <button type="button" role="tab" class="stats-full-seg-btn${sf.priceListTab === "top" ? " active" : ""}" aria-selected="${sf.priceListTab === "top"}" data-price-list-tab="top">Più acquistati</button>
+        <button type="button" role="tab" class="stats-full-seg-btn${sf.priceListTab === "favorites" ? " active" : ""}" aria-selected="${sf.priceListTab === "favorites"}" data-price-list-tab="favorites">Preferiti${favProducts.length ? ` <span class="stats-tab-count tnum">(${favProducts.length})</span>` : ""}</button>
+      </div>
+    ` : "";
+
+    let listHtml = "";
     if (!list.length) {
-      qResEl.innerHTML = `<div class="muted small" style="padding:8px 0">Nessun articolo trovato nello storico.</div>`;
-      return;
+      if (q) {
+        listHtml = `<div class="muted small" style="padding:8px 0">Nessun articolo trovato nello storico.</div>`;
+      } else if (isFavTab) {
+        listHtml = totalFavInHistory > 0 && sf.priceRespectFilters
+          ? `<div class="stats-fav-empty muted small">Nessun articolo preferito nei filtri attivi (${totalFavInHistory} ${totalFavInHistory === 1 ? "preferito" : "preferiti"} nello storico completo).</div>`
+          : `<div class="stats-fav-empty muted small">Nessun articolo preferito.<br>Tocca la stella su un articolo per monitorarne rapidamente il prezzo.</div>`;
+      } else {
+        listHtml = `<div class="muted small" style="padding:8px 0">Nessun articolo trovato nello storico.</div>`;
+      }
+    } else {
+      listHtml = `
+        <div class="ph-suggest-list">${list.map((item, idx) => {
+          const isFav = favKeysSet.has(item.key);
+          const favLabel = isFav ? "Rimuovi dai preferiti" : "Aggiungi ai preferiti";
+          return `
+            <div class="stats-top-prod-row ph-suggest-row">
+              <button type="button" class="stats-top-prod-pick" data-pick-hist-prod="${esc(item.key)}">
+                ${showRank ? `<span class="stats-rank-num tnum">${idx + 1}</span>` : ""}
+                <div class="stats-top-prod-main">
+                  <div class="stats-top-prod-title">${item.titleHtml}</div>
+                  <div class="prod-row-brand brand-bold-blue">${item.brand ? esc(item.brand) : "&nbsp;"}</div>
+                  <div class="prod-row-cat${item.categoryIsNone ? " it" : ""}">${item.categoryIsNone ? "Senza reparto" : esc(item.categoryName)}</div>
+                  <div class="stats-top-prod-meta">
+                    <span class="stats-top-prod-sub muted small">${item.entries.length} ${item.entries.length === 1 ? "acquisto" : "acquisti"}</span>
+                  </div>
+                </div>
+              </button>
+              <div class="stats-top-prod-side">
+                <button type="button" class="stats-fav-star-btn${isFav ? " is-active" : ""}" data-toggle-price-fav="${esc(item.key)}" aria-pressed="${isFav}" aria-label="${favLabel}" title="${favLabel}">
+                  ${isFav ? ICONS.starFilled : ICONS.star}
+                </button>
+                <button type="button" class="stats-top-prod-amt tnum" data-pick-hist-prod="${esc(item.key)}" tabindex="-1">${money(item.spentMinor)}</button>
+              </div>
+            </div>
+          `;
+        }).join("")}</div>
+      `;
     }
-    qResEl.innerHTML = `
-      ${!q ? `<div class="stats-suggest-kicker">Articoli più frequenti</div>` : ""}
-      <div class="ph-suggest-list">${list.slice(0, 14).map((item) => `
-        <button type="button" class="ph-suggest-row" data-pick-hist-prod="${esc(item.key)}">
-          <div class="ph-suggest-main">
-            <div class="ph-suggest-title">${item.titleHtml}</div>
-            <div class="muted small">${[item.brand, `${item.entries.length} ${item.entries.length === 1 ? "acquisto" : "acquisti"}`].filter(Boolean).map(esc).join(" \u00B7 ")}</div>
-          </div>
-          <span class="step-arrow">${ICONS.chevronRight}</span>
-        </button>
-      `).join("")}</div>
-    `;
+
+    qResEl.innerHTML = `${tabsHtml}${listHtml}`;
 
     const selectProduct = (prodKey, { fromSearch = false } = {}) => {
+      const chosen = archivedProductMap.get(prodKey) || null;
       sf.queryProductId = prodKey;
       sf.queryProductSearch = "";
       sf.selectedPricePointIdx = -1;
-      qInp.value = "";
-      const clearBtn = qInp.parentElement?.querySelector(".search-clear");
-      if (clearBtn) clearBtn.hidden = true;
+      qInp.value = formatSelectedSearchLabel(chosen);
+      syncSearchClearBtn();
       qInp.blur();
       releaseModalKeyboard();
       renderQueryList();
       renderSelectedProductHistory();
-      syncResetListBtn();
       scrollToPriceTitle(host, { afterKeyboard: fromSearch });
     };
+
+    qResEl.querySelectorAll("[data-price-list-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const next = btn.dataset.priceListTab;
+        if (next === sf.priceListTab) return;
+        sf.priceListTab = next;
+        renderQueryList();
+      });
+    });
+
+    qResEl.querySelectorAll("[data-toggle-price-fav]").forEach((btn) => {
+      btn.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        await toggleFavoriteKey(btn.dataset.togglePriceFav);
+        renderQueryList();
+      });
+    });
 
     qResEl.querySelectorAll("[data-pick-hist-prod]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -1968,14 +2238,12 @@ function wirePricesTab({ archivedProductMap, archivedProductsList, sf, host }) {
       sf.queryProductId = chosen.key;
       sf.queryProductSearch = "";
       sf.selectedPricePointIdx = -1;
-      qInp.value = "";
-      const clearBtn = qInp.parentElement?.querySelector(".search-clear");
-      if (clearBtn) clearBtn.hidden = true;
+      qInp.value = formatSelectedSearchLabel(chosen);
+      syncSearchClearBtn();
       qInp.blur();
       releaseModalKeyboard();
       renderQueryList();
       renderSelectedProductHistory();
-      syncResetListBtn();
       scrollToPriceTitle(host, { afterKeyboard: true });
       return true;
     }
@@ -1983,21 +2251,6 @@ function wirePricesTab({ archivedProductMap, archivedProductsList, sf, host }) {
     releaseModalKeyboard();
     scrollToStatsTarget(() => qResEl.querySelector(".ph-suggest-row") || qResEl, { afterKeyboard: true });
     return true;
-  };
-
-  const resetPricesList = () => {
-    sf.queryProductSearch = "";
-    sf.queryProductId = "";
-    sf.selectedPricePointIdx = -1;
-    qInp.value = "";
-    const clearBtn = qInp.parentElement?.querySelector(".search-clear");
-    if (clearBtn) clearBtn.hidden = true;
-    statsAc.hide();
-    qInp.blur();
-    releaseModalKeyboard();
-    renderQueryList();
-    renderSelectedProductHistory();
-    syncResetListBtn();
   };
 
   const getStatsSearchCandidates = () => {
@@ -2023,9 +2276,16 @@ function wirePricesTab({ archivedProductMap, archivedProductsList, sf, host }) {
     statsAc.hide();
     renderQueryList();
     renderSelectedProductHistory();
-    syncResetListBtn();
+  }, { focusOnClear: false });
+  qInp.addEventListener("focus", () => {
+    if (sf.queryProductId && qInp.value) {
+      requestAnimationFrame(() => {
+        try { qInp.select(); } catch (_) {}
+      });
+    }
   });
   qInp.addEventListener("input", () => {
+    if (qInp.value.length > 25) qInp.value = qInp.value.slice(0, 25);
     sf.queryProductSearch = qInp.value;
     if (sf.queryProductId) {
       sf.queryProductId = "";
@@ -2033,7 +2293,6 @@ function wirePricesTab({ archivedProductMap, archivedProductsList, sf, host }) {
     }
     renderQueryList();
     renderSelectedProductHistory();
-    syncResetListBtn();
   });
   qInp.addEventListener("keydown", (e) => {
     if (e.key === "Enter" || e.keyCode === 13) {
@@ -2047,24 +2306,24 @@ function wirePricesTab({ archivedProductMap, archivedProductsList, sf, host }) {
     if ((qInp.value || "").trim()) confirmSearchSelection();
   });
   statsAc = attachSearchAutocomplete(qInp, {
+    maxLength: 25,
     getCandidates: getStatsSearchCandidates,
     onApply: (val) => {
-      sf.queryProductSearch = val;
+      const clipped = String(val || "").slice(0, 25);
+      qInp.value = clipped;
+      sf.queryProductSearch = clipped;
       if (sf.queryProductId) {
         sf.queryProductId = "";
         sf.selectedPricePointIdx = -1;
       }
+      syncSearchClearBtn();
       renderQueryList();
       renderSelectedProductHistory();
-      syncResetListBtn();
     }
   });
 
-  resetListBtn?.addEventListener("click", resetPricesList);
-
   renderQueryList();
   renderSelectedProductHistory();
-  syncResetListBtn();
 }
 
 function openStatsFiltersSheet({ resolvedReceipts, storeEntries, catEntries, receiptNameEntries, sf, df, evaluateReceipt, onApply }) {
@@ -2075,23 +2334,26 @@ function openStatsFiltersSheet({ resolvedReceipts, storeEntries, catEntries, rec
   const filterConfigs = [
     {
       id: "statsAdvStores",
+      key: "stores",
       title: "Negozi",
+      icon: ICONS.store,
       allLabel: "Tutti i negozi",
-      allCountLabel: "Tutti",
       gender: "m",
       draftSet: draftStores,
       options: storeEntries.map((st) => ({
         key: st.key,
         label: st.name,
         isNone: !!st.isNone,
-        dotColor: (!st.isNone && storeHasColors(st)) ? st.bgColor : ""
+        dotColor: (!st.isNone && storeHasColors(st)) ? st.bgColor : "",
+        chipHtml: (!st.isNone && storeHasColors(st)) ? storeChipHtml(st, { defaultBold: true }) : ""
       }))
     },
     {
       id: "statsAdvCats",
+      key: "cats",
       title: "Reparti",
+      icon: ICONS.tag,
       allLabel: "Tutti i reparti",
-      allCountLabel: "Tutti",
       gender: "m",
       searchMaxLength: 25,
       searchUppercase: true,
@@ -2100,14 +2362,17 @@ function openStatsFiltersSheet({ resolvedReceipts, storeEntries, catEntries, rec
         key: ct.key,
         label: ct.name,
         isNone: !!ct.isNone,
-        dotColor: ""
+        dotColor: "",
+        chipHtml: ""
       }))
     },
     {
       id: "statsAdvNames",
-      title: "Nome spesa",
+      key: "names",
+      title: "Spese",
+      fullTitle: "Nome spesa",
+      icon: ICONS.receipt,
       allLabel: "Tutte le spese",
-      allCountLabel: "Tutte",
       gender: "f",
       draftSet: draftNames,
       options: receiptNameEntries.map((nm) => ({
@@ -2115,13 +2380,21 @@ function openStatsFiltersSheet({ resolvedReceipts, storeEntries, catEntries, rec
         label: nm.label,
         isNone: !!nm.isNone,
         dotColor: "",
-        count: nm.count
+        chipHtml: ""
       }))
     }
   ];
 
-  const countMatching = () => {
+  // Tab iniziale intelligente: se solo un filtro ha selezioni attive, aprilo subito
+  let activeTabKey = "stores";
+  if (draftStores.size === 0 && draftCats.size > 0 && draftNames.size === 0) activeTabKey = "cats";
+  else if (draftStores.size === 0 && draftCats.size === 0 && draftNames.size > 0) activeTabKey = "names";
+
+  const searchQueries = { stores: "", cats: "", names: "" };
+
+  const computeLiveSummary = () => {
     let cnt = 0;
+    let spentMinor = 0;
     for (const rec of resolvedReceipts) {
       const ev = evaluateReceipt(rec, {
         storeSet: draftStores,
@@ -2130,74 +2403,127 @@ function openStatsFiltersSheet({ resolvedReceipts, storeEntries, catEntries, rec
         checkDate: true,
         dateObj: df
       });
-      if (ev) cnt++;
+      if (ev) {
+        cnt++;
+        spentMinor += ev.spentMinor;
+      }
     }
-    return cnt;
+    return { cnt, spentMinor };
   };
 
-  const buildDropdownGroupHtml = (cfg) => {
+  // Conteggi incrociati dinamici: valuta ogni opzione rispetto agli altri filtri attivi + periodo
+  const computeCrossCounts = (dimKey) => {
+    const map = new Map();
+    const useStores = dimKey === "stores" ? null : draftStores;
+    const useCats = dimKey === "cats" ? null : draftCats;
+    const useNames = dimKey === "names" ? null : draftNames;
+
+    for (const rec of resolvedReceipts) {
+      const ev = evaluateReceipt(rec, {
+        storeSet: useStores,
+        catSet: useCats,
+        nameSet: useNames,
+        checkDate: true,
+        dateObj: df
+      });
+      if (!ev) continue;
+      if (dimKey === "stores") {
+        map.set(rec.storeKey, (map.get(rec.storeKey) || 0) + 1);
+      } else if (dimKey === "names") {
+        map.set(rec.nameKey, (map.get(rec.nameKey) || 0) + 1);
+      } else if (dimKey === "cats") {
+        const seenCats = new Set();
+        for (const it of rec.items) {
+          if (!seenCats.has(it.catKey)) {
+            seenCats.add(it.catKey);
+            map.set(it.catKey, (map.get(it.catKey) || 0) + 1);
+          }
+        }
+      }
+    }
+    return map;
+  };
+
+  const periodLabel = getDateFilterLabel(df);
+
+  const buildPanelHtml = (cfg) => {
     const showSearch = cfg.options.length > 5;
     const searchMaxAttr = Number.isInteger(cfg.searchMaxLength) && cfg.searchMaxLength > 0 ? ` maxlength="${cfg.searchMaxLength}"` : "";
     const searchUpperAttr = cfg.searchUppercase ? ' autocapitalize="characters"' : "";
-    const searchCls = cfg.searchUppercase ? "dd-search force-upper" : "dd-search";
+    const searchCls = cfg.searchUppercase ? "stats-adv-search-inp force-upper" : "stats-adv-search-inp";
     return `
-      <div class="stats-adv-group" data-dd-group="${cfg.id}">
-        <div class="stats-adv-group-head">
-          <span class="stats-adv-label">${esc(cfg.title)}</span>
-          <span class="muted small tnum" id="${cfg.id}Count"></span>
+      <div class="stats-adv-panel${cfg.key === activeTabKey ? " is-active" : ""}" data-adv-panel="${cfg.key}" ${cfg.key === activeTabKey ? "" : "hidden"}>
+        <div class="stats-adv-panel-bar">
+          <span class="stats-adv-panel-status tnum" id="${cfg.id}Status"></span>
+          <button type="button" class="stats-adv-panel-clear" data-adv-clear-dim="${cfg.key}" disabled>Tutti</button>
         </div>
-        <div class="store-filter-wrap stats-adv-dd-wrap" data-stats-dd="${cfg.id}">
-          <button type="button" class="store-filter-trigger stats-adv-dd-trigger" id="${cfg.id}Trigger" aria-haspopup="listbox" aria-expanded="false">
-            <span class="filter-summary-txt" id="${cfg.id}Summary"></span>
-            <span class="dd-chevron">${ICONS.chevronDown}</span>
-          </button>
-          <div class="store-filter-menu stats-adv-dd-menu" id="${cfg.id}Menu" role="listbox" aria-multiselectable="true" hidden>
-            ${showSearch ? `
-              <div class="dd-search-wrap">
-                <input type="text" class="${searchCls}" placeholder="Cerca\u2026" autocomplete="off"${searchMaxAttr}${searchUpperAttr}>
-                <button type="button" class="dd-clear" hidden aria-label="Cancella testo">\u00D7</button>
-              </div>
-            ` : ""}
-            <div class="stats-adv-dd-list">
-              <label class="stats-adv-dd-opt is-all">
-                <input type="checkbox" class="cb-3d" data-dd-all="${cfg.id}">
-                <span class="stats-adv-dd-opt-label">${esc(cfg.allLabel)}</span>
-              </label>
-              ${cfg.options.map((opt) => `
-                <label class="stats-adv-dd-opt" data-dd-label="${esc(opt.label)}">
-                  <input type="checkbox" class="cb-3d" data-dd-opt="${cfg.id}" value="${esc(opt.key)}">
-                  <span class="stats-adv-dd-opt-label${opt.isNone ? " it" : ""}">
-                    ${opt.dotColor ? `<span class="stats-chip-dot" style="background:${esc(opt.dotColor)}"></span>` : ""}
-                    <span class="stats-adv-dd-opt-txt">${esc(opt.label)}</span>
-                  </span>
-                  ${Number.isFinite(opt.count) ? `<span class="stats-adv-dd-cnt tnum">${opt.count}</span>` : ""}
-                </label>
-              `).join("")}
-              <div class="filter-empty-msg muted small" hidden>Nessun risultato.</div>
-            </div>
-            <div class="stats-adv-dd-foot">
-              <button type="button" class="stats-adv-dd-clear-btn" data-dd-clear-sel="${cfg.id}">Deseleziona</button>
-              <button type="button" class="stats-adv-dd-close-btn" data-dd-close="${cfg.id}">Chiudi</button>
-            </div>
+        ${showSearch ? `
+          <div class="stats-adv-search-wrap">
+            <span class="stats-adv-search-ico" aria-hidden="true">${ICONS.search}</span>
+            <input type="text" class="${searchCls}" data-adv-search="${cfg.key}" data-no-global-undo="1" placeholder="Filtra ${(cfg.fullTitle || cfg.title).toLowerCase()}\u2026" autocomplete="off"${searchMaxAttr}${searchUpperAttr}>
+            <button type="button" class="stats-adv-search-clr" data-adv-search-clr="${cfg.key}" hidden aria-label="Cancella testo">\u00D7</button>
           </div>
+        ` : ""}
+        <div class="stats-adv-opt-list" id="${cfg.id}List" role="listbox" aria-multiselectable="true" aria-label="${esc(cfg.fullTitle || cfg.title)}">
+          ${cfg.options.map((opt) => `
+            <label class="stats-adv-opt-row" data-adv-opt-row="${cfg.key}" data-adv-opt-key="${esc(opt.key)}" data-adv-opt-label="${esc(opt.label)}">
+              <input type="checkbox" class="cb-3d" data-adv-cb="${cfg.key}" value="${esc(opt.key)}">
+              <span class="stats-adv-opt-main${opt.isNone ? " it" : ""}">
+                ${opt.chipHtml ? `<span class="stats-adv-store-chip">${opt.chipHtml}</span>` : `<span class="stats-adv-opt-txt">${esc(opt.label)}</span>`}
+              </span>
+              <span class="stats-adv-opt-cnt tnum" data-adv-cnt="${cfg.key}:${esc(opt.key)}">0</span>
+            </label>
+          `).join("")}
+          <div class="filter-empty-msg muted small" data-adv-empty="${cfg.key}" hidden>Nessuna voce corrisponde alla ricerca.</div>
         </div>
       </div>
     `;
   };
 
-  const body = `<div class="stats-adv-sheet" id="statsAdvSheet">${filterConfigs.map(buildDropdownGroupHtml).join("")}</div>`;
+  const body = `
+    <div class="stats-adv-sheet" id="statsAdvSheet">
+      <div class="stats-adv-hero" id="statsAdvHero">
+        <div class="stats-adv-hero-top">
+          <div class="stats-adv-hero-meta">
+            <span class="stats-adv-hero-period">${ICONS.calendar}<span>${esc(periodLabel)}</span></span>
+            <span class="stats-adv-hero-count tnum" id="statsAdvHeroCount"></span>
+          </div>
+          <div class="stats-adv-hero-total">
+            <span class="stats-adv-hero-total-lbl">Totale stimato</span>
+            <strong class="stats-adv-hero-total-val tnum" id="statsAdvHeroTotal"></strong>
+          </div>
+        </div>
+        <div class="stats-adv-sel-row" id="statsAdvSelRow" hidden></div>
+      </div>
 
-  let syncAllDropdowns = () => {};
+      <div class="stats-adv-tabs" role="tablist" aria-label="Categorie filtri statistiche">
+        ${filterConfigs.map((cfg) => `
+          <button type="button" role="tab" class="stats-adv-tab${cfg.key === activeTabKey ? " active" : ""}" aria-selected="${cfg.key === activeTabKey ? "true" : "false"}" data-adv-tab="${cfg.key}">
+            <span class="stats-adv-tab-ico" aria-hidden="true">${cfg.icon}</span>
+            <span class="stats-adv-tab-lbl">${esc(cfg.title)}</span>
+            <span class="stats-adv-tab-cnt tnum" id="${cfg.id}TabCnt" hidden></span>
+          </button>
+        `).join("")}
+      </div>
+
+      <div class="stats-adv-panels">
+        ${filterConfigs.map(buildPanelHtml).join("")}
+      </div>
+    </div>
+  `;
+
+  let syncAllUI = () => {};
 
   modal("Filtri Statistiche", body, [
     {
+      id: "statsAdvResetBtn",
       label: "Azzera",
       class: "btn-plain",
       action: () => {
         draftStores.clear();
         draftCats.clear();
         draftNames.clear();
-        syncAllDropdowns();
+        syncAllUI();
       }
     },
     {
@@ -2216,110 +2542,162 @@ function openStatsFiltersSheet({ resolvedReceipts, storeEntries, catEntries, rec
 
   const sheetEl = $("#statsAdvSheet");
   const applyBtn = $("#statsAdvApplyBtn");
+  const resetBtn = $("#statsAdvResetBtn");
+  const heroEl = $("#statsAdvHero");
+  const heroCountEl = $("#statsAdvHeroCount");
+  const heroTotalEl = $("#statsAdvHeroTotal");
+  const selRowEl = $("#statsAdvSelRow");
   if (!sheetEl) return;
 
-  const syncApplyBadge = () => {
-    if (!applyBtn) return;
-    const cnt = countMatching();
-    applyBtn.innerHTML = `<span class="df-apply-inner"><span>Applica</span><span class="df-apply-badge tnum">${cnt}</span></span>`;
+  const applyPanelSearch = (cfg) => {
+    const panel = sheetEl.querySelector(`[data-adv-panel="${cfg.key}"]`);
+    if (!panel) return;
+    const q = searchNorm(searchQueries[cfg.key] || "");
+    const clrBtn = panel.querySelector(`[data-adv-search-clr="${cfg.key}"]`);
+    if (clrBtn) clrBtn.hidden = !(searchQueries[cfg.key] || "");
+    const rows = panel.querySelectorAll(`[data-adv-opt-row="${cfg.key}"]`);
+    let visible = 0;
+    rows.forEach((row) => {
+      const match = !q || searchNorm(row.dataset.advOptLabel || "").includes(q);
+      row.hidden = !match;
+      if (match) visible++;
+    });
+    const emptyEl = panel.querySelector(`[data-adv-empty="${cfg.key}"]`);
+    if (emptyEl) emptyEl.hidden = !q || visible > 0;
   };
 
-  const closeMenu = (cfg) => {
-    const trigger = $(`#${cfg.id}Trigger`);
-    const menu = $(`#${cfg.id}Menu`);
-    if (menu) menu.hidden = true;
-    if (trigger) trigger.setAttribute("aria-expanded", "false");
-  };
-
-  const syncDropdownUI = (cfg) => {
-    const n = cfg.draftSet.size;
-    const countEl = $(`#${cfg.id}Count`);
-    const trigger = $(`#${cfg.id}Trigger`);
-    const summaryEl = $(`#${cfg.id}Summary`);
-    const menu = $(`#${cfg.id}Menu`);
-    if (!trigger || !menu) return;
-
-    if (countEl) {
-      if (n === 0) {
-        countEl.textContent = cfg.allCountLabel;
-      } else if (n === 1) {
-        countEl.textContent = cfg.gender === "f" ? "1 selezionata" : "1 selezionato";
-      } else {
-        countEl.textContent = cfg.gender === "f" ? `${n} selezionate` : `${n} selezionati`;
+  const renderActiveChips = () => {
+    if (!selRowEl) return;
+    const chips = [];
+    for (const cfg of filterConfigs) {
+      for (const opt of cfg.options) {
+        if (!cfg.draftSet.has(opt.key)) continue;
+        const dot = opt.dotColor ? `<span class="stats-chip-dot" style="background:${esc(opt.dotColor)}"></span>` : "";
+        chips.push(`
+          <button type="button" class="stats-adv-sel-chip" data-adv-rm-dim="${cfg.key}" data-adv-rm-key="${esc(opt.key)}" aria-label="Rimuovi filtro ${esc(opt.label)}">
+            ${dot}<span class="stats-adv-sel-chip-txt${opt.isNone ? " it" : ""}">${esc(opt.label)}</span>
+            <span class="stats-adv-sel-chip-x" aria-hidden="true">\u00D7</span>
+          </button>
+        `);
       }
     }
+    selRowEl.hidden = chips.length === 0;
+    selRowEl.innerHTML = chips.join("");
+    selRowEl.querySelectorAll("[data-adv-rm-dim]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const cfg = filterConfigs.find((c) => c.key === btn.dataset.advRmDim);
+        if (!cfg) return;
+        cfg.draftSet.delete(btn.dataset.advRmKey);
+        syncAllUI();
+      });
+    });
+  };
 
-    trigger.classList.toggle("has-filter", n > 0);
-    if (summaryEl) {
-      if (n === 0) {
-        summaryEl.innerHTML = esc(cfg.allLabel);
-      } else {
-        const selectedOpts = cfg.options.filter((o) => cfg.draftSet.has(o.key));
-        if (selectedOpts.length === 1) {
-          const o = selectedOpts[0];
-          const dot = o.dotColor ? `<span class="stats-chip-dot" style="background:${esc(o.dotColor)}"></span>` : "";
-          summaryEl.innerHTML = `${dot}<span class="stats-adv-dd-summary-txt${o.isNone ? " it" : ""}">${esc(o.label)}</span>`;
+  syncAllUI = () => {
+    const totalSelected = draftStores.size + draftCats.size + draftNames.size;
+    const { cnt, spentMinor } = computeLiveSummary();
+
+    if (heroEl) heroEl.classList.toggle("is-empty", cnt === 0);
+    if (heroCountEl) {
+      heroCountEl.textContent = cnt === 0
+        ? "Nessuno scontrino corrispondente"
+        : (cnt === 1 ? "1 scontrino trovato" : `${cnt} scontrini trovati`);
+    }
+    if (heroTotalEl) {
+      heroTotalEl.textContent = moneyGrouped(spentMinor);
+    }
+
+    if (resetBtn) {
+      resetBtn.disabled = totalSelected === 0;
+    }
+    if (applyBtn) {
+      applyBtn.innerHTML = `<span class="df-apply-inner"><span>Applica</span><span class="df-apply-badge tnum">${cnt}</span></span>`;
+    }
+
+    renderActiveChips();
+
+    for (const cfg of filterConfigs) {
+      const n = cfg.draftSet.size;
+      const tabCntEl = $(`#${cfg.id}TabCnt`);
+      if (tabCntEl) {
+        tabCntEl.hidden = n === 0;
+        tabCntEl.textContent = String(n);
+      }
+
+      const statusEl = $(`#${cfg.id}Status`);
+      if (statusEl) {
+        if (n === 0) {
+          statusEl.textContent = `${cfg.allLabel} (${cfg.options.length})`;
+        } else if (n === 1) {
+          statusEl.textContent = "1 voce selezionata";
         } else {
-          summaryEl.innerHTML = `<span class="stats-adv-dd-summary-txt">${esc(selectedOpts.map((o) => o.label).join(", "))}</span>`;
+          statusEl.textContent = `${n} voci selezionate`;
         }
       }
-    }
 
-    const allCb = menu.querySelector(`[data-dd-all="${cfg.id}"]`);
-    if (allCb) {
-      allCb.checked = n === 0;
-      allCb.closest(".stats-adv-dd-opt")?.classList.toggle("is-checked", n === 0);
-    }
+      const clearDimBtn = sheetEl.querySelector(`[data-adv-clear-dim="${cfg.key}"]`);
+      if (clearDimBtn) {
+        clearDimBtn.disabled = n === 0;
+        clearDimBtn.textContent = n > 0 ? "Deseleziona" : "Tutti attivi";
+      }
 
-    menu.querySelectorAll(`[data-dd-opt="${cfg.id}"]`).forEach((cb) => {
-      const isSel = cfg.draftSet.has(cb.value);
-      cb.checked = isSel;
-      cb.closest(".stats-adv-dd-opt")?.classList.toggle("is-checked", isSel);
+      const countsMap = computeCrossCounts(cfg.key);
+      const listEl = $(`#${cfg.id}List`);
+      if (listEl) {
+        listEl.querySelectorAll(`[data-adv-opt-row="${cfg.key}"]`).forEach((row) => {
+          const optKey = row.dataset.advOptKey;
+          const isSel = cfg.draftSet.has(optKey);
+          const optCnt = countsMap.get(optKey) || 0;
+          const cb = row.querySelector(`[data-adv-cb="${cfg.key}"]`);
+          if (cb) cb.checked = isSel;
+          row.classList.toggle("is-checked", isSel);
+          row.classList.toggle("is-zero-match", !isSel && optCnt === 0);
+          const cntEl = row.querySelector(".stats-adv-opt-cnt");
+          if (cntEl) {
+            cntEl.textContent = String(optCnt);
+            cntEl.classList.toggle("is-zero", optCnt === 0);
+          }
+        });
+      }
+    }
+  };
+
+  // Cambio tab categoria filtro
+  sheetEl.querySelectorAll("[data-adv-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const nextKey = btn.dataset.advTab;
+      if (!nextKey || nextKey === activeTabKey) return;
+      activeTabKey = nextKey;
+      sheetEl.querySelectorAll("[data-adv-tab]").forEach((b) => {
+        const isAct = b.dataset.advTab === activeTabKey;
+        b.classList.toggle("active", isAct);
+        b.setAttribute("aria-selected", isAct ? "true" : "false");
+      });
+      sheetEl.querySelectorAll("[data-adv-panel]").forEach((panel) => {
+        const isAct = panel.dataset.advPanel === activeTabKey;
+        panel.classList.toggle("is-active", isAct);
+        panel.hidden = !isAct;
+      });
     });
+  });
 
-    const clearSelBtn = menu.querySelector(`[data-dd-clear-sel="${cfg.id}"]`);
-    if (clearSelBtn) clearSelBtn.disabled = n === 0;
-  };
-
-  syncAllDropdowns = () => {
-    for (const cfg of filterConfigs) syncDropdownUI(cfg);
-    syncApplyBadge();
-  };
-
+  // Eventi ricerca, deselezione e checkbox per ciascuna dimensione
   for (const cfg of filterConfigs) {
-    const trigger = $(`#${cfg.id}Trigger`);
-    const menu = $(`#${cfg.id}Menu`);
-    if (!trigger || !menu) continue;
-
-    const searchInp = menu.querySelector(".dd-search");
-    const searchClr = menu.querySelector(".dd-clear");
-    const allRow = menu.querySelector(".stats-adv-dd-opt.is-all");
-    const optRows = [...menu.querySelectorAll(".stats-adv-dd-opt[data-dd-label]")];
-    const emptyMsg = menu.querySelector(".filter-empty-msg");
-
-    const maxLen = Number.isInteger(cfg.searchMaxLength) && cfg.searchMaxLength > 0 ? cfg.searchMaxLength : 0;
-    if (searchInp && maxLen) searchInp.maxLength = maxLen;
-    if (searchInp && cfg.searchUppercase) forceUppercaseInput(searchInp);
-
-    const applySearch = () => {
-      if (!searchInp) return;
-      if (maxLen && searchInp.value.length > maxLen) {
-        searchInp.value = searchInp.value.slice(0, maxLen);
-      }
-      const q = searchNorm(searchInp.value || "");
-      if (searchClr) searchClr.hidden = !searchInp.value;
-      if (allRow) allRow.hidden = !!q;
-      let visible = 0;
-      for (const row of optRows) {
-        const match = !q || searchNorm(row.dataset.ddLabel || "").includes(q);
-        row.hidden = !match;
-        if (match) visible++;
-      }
-      if (emptyMsg) emptyMsg.hidden = !q || visible > 0;
-    };
+    const searchInp = sheetEl.querySelector(`[data-adv-search="${cfg.key}"]`);
+    const searchClr = sheetEl.querySelector(`[data-adv-search-clr="${cfg.key}"]`);
+    const clearDimBtn = sheetEl.querySelector(`[data-adv-clear-dim="${cfg.key}"]`);
 
     if (searchInp) {
-      searchInp.addEventListener("input", applySearch);
+      const maxLen = Number.isInteger(cfg.searchMaxLength) && cfg.searchMaxLength > 0 ? cfg.searchMaxLength : 0;
+      if (maxLen) searchInp.maxLength = maxLen;
+      if (cfg.searchUppercase) forceUppercaseInput(searchInp);
+      searchInp.addEventListener("input", () => {
+        if (maxLen && searchInp.value.length > maxLen) {
+          searchInp.value = searchInp.value.slice(0, maxLen);
+        }
+        searchQueries[cfg.key] = searchInp.value;
+        applyPanelSearch(cfg);
+      });
       searchInp.addEventListener("keydown", (e) => {
         if (e.key === "Enter" || e.keyCode === 13) {
           e.preventDefault();
@@ -2328,69 +2706,31 @@ function openStatsFiltersSheet({ resolvedReceipts, storeEntries, catEntries, rec
         }
       });
     }
+
     if (searchClr && searchInp) {
       searchClr.addEventListener("click", (e) => {
         e.preventDefault();
-        e.stopPropagation();
         searchInp.value = "";
-        applySearch();
+        searchQueries[cfg.key] = "";
+        applyPanelSearch(cfg);
         searchInp.focus();
       });
     }
 
-    trigger.addEventListener("click", (e) => {
-      e.stopPropagation();
-      const willOpen = menu.hidden;
-      for (const other of filterConfigs) {
-        if (other.id !== cfg.id) closeMenu(other);
-      }
-      if (willOpen) {
-        if (searchInp && searchInp.value) {
-          searchInp.value = "";
-          applySearch();
-        }
-        menu.hidden = false;
-        trigger.setAttribute("aria-expanded", "true");
-      } else {
-        closeMenu(cfg);
-      }
+    clearDimBtn?.addEventListener("click", () => {
+      if (cfg.draftSet.size === 0) return;
+      cfg.draftSet.clear();
+      syncAllUI();
     });
 
-    const allCb = menu.querySelector(`[data-dd-all="${cfg.id}"]`);
-    allCb?.addEventListener("change", () => {
-      if (allCb.checked) {
-        cfg.draftSet.clear();
-      } else if (cfg.draftSet.size === 0) {
-        allCb.checked = true;
-      }
-      syncDropdownUI(cfg);
-      syncApplyBadge();
-    });
-
-    menu.querySelectorAll(`[data-dd-opt="${cfg.id}"]`).forEach((cb) => {
+    sheetEl.querySelectorAll(`[data-adv-cb="${cfg.key}"]`).forEach((cb) => {
       cb.addEventListener("change", () => {
         if (cb.checked) cfg.draftSet.add(cb.value);
         else cfg.draftSet.delete(cb.value);
-        syncDropdownUI(cfg);
-        syncApplyBadge();
+        syncAllUI();
       });
-    });
-
-    menu.querySelector(`[data-dd-clear-sel="${cfg.id}"]`)?.addEventListener("click", (e) => {
-      e.stopPropagation();
-      cfg.draftSet.clear();
-      syncDropdownUI(cfg);
-      syncApplyBadge();
-    });
-
-    menu.querySelector(`[data-dd-close="${cfg.id}"]`)?.addEventListener("click", (e) => {
-      e.stopPropagation();
-      if (document.activeElement instanceof HTMLElement && menu.contains(document.activeElement)) {
-        document.activeElement.blur();
-      }
-      closeMenu(cfg);
     });
   }
 
-  syncAllDropdowns();
+  syncAllUI();
 }

@@ -981,20 +981,16 @@ async function openUnifiedItemSheet({ mode, product, sourceProductId = null, cat
     })
   );
 
-  const activeToolMode = pendingReplaceProduct
-    ? "replace"
-    : (pendingProductSave?.saveAsNew ? "new" : "edit");
-
   const quickToolsHtml = isAdd ? `
-    <div class="aisle-quick-tools" role="radiogroup" aria-label="Azione articolo">
-      <button type="button" role="radio" aria-checked="${activeToolMode === "edit"}" class="btn btn-secondary btn-small aisle-tool-opt${activeToolMode === "edit" ? " is-selected" : ""}" id="aisleEditProductBtn" data-aisle-tool="edit"><span class="aisle-tool-top"><span class="prod-mode-radio" aria-hidden="true"></span>${ICONS.pencil}</span><span>Modifica</span></button>
-      <button type="button" role="radio" aria-checked="${activeToolMode === "new"}" class="btn btn-secondary btn-save-new-tool btn-small aisle-tool-opt aisle-tool-opt-new${activeToolMode === "new" ? " is-selected" : ""}" id="aisleSaveAsNewProductBtn" data-aisle-tool="new"><span class="aisle-tool-top"><span class="prod-mode-radio" aria-hidden="true"></span>${ICONS.plusCircle}</span><span>Salva nuovo</span></button>
+    <div class="aisle-quick-tools">
+      <button type="button" class="btn btn-secondary btn-edit-tool btn-small" id="aisleEditProductBtn">${ICONS.pencil}<span>Modifica</span></button>
+      <button type="button" class="btn btn-secondary btn-save-new-tool btn-small" id="aisleSaveAsNewProductBtn">${ICONS.plusCircle}<span>Salva nuovo</span></button>
     </div>
   ` : `
-    <div class="aisle-quick-tools is-three" role="radiogroup" aria-label="Azione articolo">
-      <button type="button" role="radio" aria-checked="${activeToolMode === "edit"}" class="btn btn-secondary btn-small aisle-tool-opt${activeToolMode === "edit" ? " is-selected" : ""}" id="aisleEditProductBtn" data-aisle-tool="edit"><span class="aisle-tool-top"><span class="prod-mode-radio" aria-hidden="true"></span>${ICONS.pencil}</span><span>Modifica</span></button>
-      <button type="button" role="radio" aria-checked="${activeToolMode === "new"}" class="btn btn-secondary btn-save-new-tool btn-small aisle-tool-opt aisle-tool-opt-new${activeToolMode === "new" ? " is-selected" : ""}" id="aisleSaveAsNewProductBtn" data-aisle-tool="new"><span class="aisle-tool-top"><span class="prod-mode-radio" aria-hidden="true"></span>${ICONS.plusCircle}</span><span>Salva nuovo</span></button>
-      <button type="button" role="radio" aria-checked="${activeToolMode === "replace"}" class="btn btn-secondary btn-small aisle-tool-opt${activeToolMode === "replace" ? " is-selected" : ""}" id="aisleReplaceBtn" data-aisle-tool="replace"><span class="aisle-tool-top"><span class="prod-mode-radio" aria-hidden="true"></span>${ICONS.replace}</span><span>Sostituisci</span></button>
+    <div class="aisle-quick-tools is-three">
+      <button type="button" class="btn btn-secondary btn-edit-tool btn-small" id="aisleEditProductBtn">${ICONS.pencil}<span>Modifica</span></button>
+      <button type="button" class="btn btn-secondary btn-save-new-tool btn-small" id="aisleSaveAsNewProductBtn">${ICONS.plusCircle}<span>Salva nuovo</span></button>
+      <button type="button" class="btn btn-secondary btn-replace-tool btn-small" id="aisleReplaceBtn">${ICONS.replace}<span>Sostituisci</span></button>
     </div>
   `;
 
@@ -1405,25 +1401,10 @@ async function openUnifiedItemSheet({ mode, product, sourceProductId = null, cat
     closeModal(false, { immediate: true, skipScrollRestore: true });
   };
 
-  const setSelectedAisleTool = (mode) => {
-    document.querySelectorAll(".aisle-quick-tools [data-aisle-tool]").forEach((btn) => {
-      const act = btn.dataset.aisleTool === mode;
-      btn.classList.toggle("is-selected", act);
-      btn.setAttribute("aria-checked", String(act));
-    });
-  };
-
-  $("#aisleEditProductBtn")?.addEventListener("click", () => {
-    setSelectedAisleTool("edit");
-    openDeferredProductEditor(false);
-  });
-  $("#aisleSaveAsNewProductBtn")?.addEventListener("click", () => {
-    setSelectedAisleTool("new");
-    openDeferredProductEditor(true);
-  });
+  $("#aisleEditProductBtn")?.addEventListener("click", () => openDeferredProductEditor(false));
+  $("#aisleSaveAsNewProductBtn")?.addEventListener("click", () => openDeferredProductEditor(true));
 
   $("#aisleReplaceBtn")?.addEventListener("click", () => {
-    setSelectedAisleTool("replace");
     const draftSnapshot = buildDraftSnapshot();
     openReplaceItemPicker(item.id, {
       returnToEditor: true,

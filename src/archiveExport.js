@@ -283,7 +283,11 @@ function buildExportRows({ mode, receipts, matchedItems, pMap, cMap, sMap, route
       .sort((a, b) => compareReceiptsAsc(a.entry.receipt, b.entry.receipt) || (a.idx - b.idx))
       .map((x) => x.entry);
     for (const entry of sortedEntries) {
-      rows.push(buildItemRow(entry.receipt, entry.rs, entry.item));
+      if (entry.kind === "adjustment" && entry.adjustment) {
+        rows.push(buildAdjustmentRow(entry.receipt, entry.rs, entry.adjustment));
+      } else {
+        rows.push(buildItemRow(entry.receipt, entry.rs, entry.item));
+      }
     }
     return rows;
   }

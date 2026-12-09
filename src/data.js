@@ -1,9 +1,9 @@
-// Costanti statiche, unità di misura, palette colori, icone SVG stile Office 365 / Fluent UI e guida v. 2.11
+// Costanti statiche, unità di misura, palette colori, icone SVG stile Office 365 / Fluent UI e guida v. 2.13
 import { OFFICE_ICONS } from "./components/OfficeIcons.tsx";
 
 export const CART_CELEBRATION_DATA_URI = "./CarrelloSpesa.webp";
 export const APP_NAME = "SpesaSuMisura";
-export const APP_VERSION = "2.11";
+export const APP_VERSION = "2.13";
 export const DB_NAME = "spesaSuMisuraDB";
 export const DB_VERSION = 3;
 

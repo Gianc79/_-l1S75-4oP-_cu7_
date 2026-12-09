@@ -849,6 +849,9 @@ export async function renderArchive() {
 
   const SCOPE_LABELS = { receipt: "Spesa", item: "Articolo", brand: "Marca", category: "Reparto" };
   if (!SCOPE_LABELS[af.searchField]) af.searchField = "receipt";
+  const scopePlaceholder = (field) => field === "item"
+    ? "Cerca per articolo o voci agg./detr. \u2026"
+    : `Cerca per ${SCOPE_LABELS[field].toLowerCase()}\u2026`;
   const isUpperScope = () => af.searchField === "brand" || af.searchField === "category";
   if (isUpperScope() && af.searchQuery) af.searchQuery = af.searchQuery.toLocaleUpperCase("it");
 
@@ -861,17 +864,22 @@ export async function renderArchive() {
       </div>
     </div>
     ${receipts.length ? `
-      <div class="filters-box-stacked archive-filters-box">
-        <div class="archive-filters-top">
-          <div class="filters-stack-col">
-            ${singleFilterHtml({ id: "archStoreFilter", allLabel: "Tutti i negozi", options: storeFilterOptions, selectedValue: af.storeFilter, searchUppercase: true })}
-            <button type="button" class="store-filter-trigger${isDateActive() ? " has-filter" : ""}" id="archDateBtn">
-              <span class="filter-summary-txt">${ICONS.calendar} <span>${esc(getDateLabel())}</span></span>
-              <span class="dd-chevron">${ICONS.chevronDown}</span>
-            </button>
+      <div class="archive-sticky-filters">
+        <div class="filters-box-stacked archive-filters-top-box">
+          <div class="archive-filters-top">
+            <div class="filters-stack-col">
+              <button type="button" class="store-filter-trigger${isDateActive() ? " has-filter" : ""}" id="archDateBtn">
+                <span class="filter-summary-txt">${ICONS.calendar} <span>${esc(getDateLabel())}</span></span>
+                <span class="dd-chevron">${ICONS.chevronDown}</span>
+              </button>
+              ${singleFilterHtml({ id: "archStoreFilter", allLabel: "Tutti i negozi", options: storeFilterOptions, selectedValue: af.storeFilter, searchUppercase: true })}
+            </div>
+            <button type="button" class="icon-btn-subtle filters-reset-btn" id="archResetFiltersBtn" aria-label="Azzera filtri" title="Azzera filtri">${SVG_FILTER_CLEAR}</button>
           </div>
-          <button type="button" class="icon-btn-subtle filters-reset-btn" id="archResetFiltersBtn" aria-label="Azzera filtri" title="Azzera filtri">${SVG_FILTER_CLEAR}</button>
         </div>
+      </div>
+
+      <div class="filters-box-stacked archive-search-box">
         <div class="arch-search-tabs-box">
           <div class="arch-search-tabs" role="tablist" aria-label="Campo di ricerca archivio">
             ${Object.entries(SCOPE_LABELS).map(([k, lbl]) => `
@@ -879,7 +887,7 @@ export async function renderArchive() {
             `).join("")}
           </div>
           <div class="search-wrap arch-search-input-wrap">
-            <input type="search" id="archSearchInput" class="search-input${isUpperScope() ? " force-upper" : ""}" maxlength="25" placeholder="Cerca per ${esc(SCOPE_LABELS[af.searchField].toLowerCase())}\u2026" autocomplete="off" autocapitalize="${isUpperScope() ? "characters" : "sentences"}" value="${esc(af.searchQuery || "")}">
+            <input type="search" id="archSearchInput" class="search-input${isUpperScope() ? " force-upper" : ""}" maxlength="25" placeholder="${esc(scopePlaceholder(af.searchField))}" autocomplete="off" autocapitalize="${isUpperScope() ? "characters" : "sentences"}" value="${esc(af.searchQuery || "")}">
           </div>
         </div>
       </div>
@@ -932,7 +940,14 @@ export async function renderArchive() {
         if (af.searchField === "item") hit = searchNorm(res.resolvedTitle).includes(q);
         else if (af.searchField === "brand") hit = searchNorm(res.resolvedBrand).includes(q);
         else if (af.searchField === "category") hit = searchNorm(res.resolvedCategoryName).includes(q);
-        if (hit) matched.push({ receipt: r, rs, item: res });
+        if (hit) matched.push({ kind: "item", receipt: r, rs, item: res });
+      }
+      if (af.searchField === "item" && Array.isArray(r.adjustments) && r.adjustments.length) {
+        for (const adj of r.adjustments) {
+          if (searchNorm(adj?.label || "").includes(q)) {
+            matched.push({ kind: "adjustment", receipt: r, rs, adjustment: adj });
+          }
+        }
       }
     }
     return matched;
@@ -976,15 +991,21 @@ export async function renderArchive() {
         delAllBtn.classList.toggle("dim", !hasMatchedReceipts);
       }
       let totalMinor = 0;
-      let totalSavings = 0;
-      for (const { item: it } of matchedItems) {
-        const lineTotal = Number.isFinite(it.lineTotalMinor) ? it.lineTotalMinor : 0;
-        totalMinor += lineTotal;
-        if (!it.priceMissing && it.listUnitPriceMinor !== null && it.listUnitPriceMinor !== undefined && it.effectiveUnitPriceMinor !== null && it.effectiveUnitPriceMinor !== undefined) {
-          const listLine = Number.isFinite(it.listLineTotalMinor) ? it.listLineTotalMinor : Math.round(it.listUnitPriceMinor * (Number(it.quantity) || 0));
-          if (listLine > lineTotal) totalSavings += (listLine - lineTotal);
+      for (const entry of matchedItems) {
+        if (entry.kind === "adjustment") {
+          const amt = Math.max(0, Number(entry.adjustment?.amountMinor) || 0);
+          if (entry.adjustment?.type === "deduct") totalMinor -= amt;
+          else totalMinor += amt;
+        } else {
+          const it = entry.item;
+          const lineTotal = Number.isFinite(it.lineTotalMinor) ? it.lineTotalMinor : 0;
+          totalMinor += lineTotal;
         }
       }
+
+      const subtotalHtml = totalMinor < 0
+        ? `<strong class="archive-box-subtotal savings-green">\u2212${moneyGrouped(Math.abs(totalMinor))}</strong>`
+        : `<strong class="archive-box-subtotal">${moneyGrouped(totalMinor)}</strong>`;
 
       summaryEl.innerHTML = `
         <div class="archive-box-head-left">
@@ -992,8 +1013,7 @@ export async function renderArchive() {
           <span class="count-pill-circle tnum">${matchedItems.length}</span>
         </div>
         <div class="archive-box-totals tnum">
-          <strong class="archive-box-subtotal">${moneyGrouped(totalMinor)}</strong>
-          ${totalSavings > 0 ? `<span class="archive-box-savings savings-green">-${moneyGrouped(totalSavings)}</span>` : ""}
+          ${subtotalHtml}
         </div>
       `;
 
@@ -1002,7 +1022,40 @@ export async function renderArchive() {
         return;
       }
 
-      listEl.innerHTML = matchedItems.map(({ receipt: r, rs, item: it }) => {
+      listEl.innerHTML = matchedItems.map((entry) => {
+        const { receipt: r, rs } = entry;
+        const recName = (r.note || r.sourceListName || "Spesa").trim();
+        const recDate = fmtIsoDate(receiptIsoDate(r), r.archivedAt);
+        const storeTag = rs.isNone ? '<span class="it">Senza negozio</span>' : storeChipHtml(rs, { defaultBold: true });
+
+        if (entry.kind === "adjustment") {
+          const adj = entry.adjustment || {};
+          const isDeduct = adj.type === "deduct";
+          const amt = Math.max(0, Number(adj.amountMinor) || 0);
+          return `
+            <div class="list-row prod-card-row rec-prod-card-row arch-item-card-row arch-adj-card-row">
+              <button type="button" class="row-button prod-card-btn" data-receipt-open="${r.id}" data-open-adj="${isDeduct ? "deduct" : "add"}">
+                <div class="prod-card-body-row prod-card-head-row">
+                  <div class="row-main-line prod-row-title-1line">${esc(adj.label || "")}</div>
+                  <div class="shop-row-total arch-adj-card-amt tnum ${isDeduct ? "savings-green" : "adj-amt-add"}">${isDeduct ? "\u2212" : "+"}${money(amt)}</div>
+                </div>
+                <div class="prod-card-body-row">
+                  <div class="arch-adj-card-type ${isDeduct ? "is-deduct" : "is-add"}">${isDeduct ? "Detrazione di cassa" : "Aggiunta di cassa"}</div>
+                </div>
+                <div class="arch-item-ref-row">
+                  <span class="arch-item-ref-left">
+                    <span class="arch-item-ref-name">${esc(recName)}</span>
+                    <span class="meta-sep">\u00B7</span>
+                    <span class="arch-item-ref-store">${storeTag}</span>
+                  </span>
+                  <span class="arch-item-ref-date tnum">${recDate}</span>
+                </div>
+              </button>
+            </div>
+          `;
+        }
+
+        const it = entry.item;
         const du = receiptItemDisplayUnit(it);
         const qtyStr = `${fmtQtyUnit(it.quantity, it.unitSnapshot || "pz")} ${du}`;
         const hasEff = !it.priceMissing && it.effectiveUnitPriceMinor !== null && it.effectiveUnitPriceMinor !== undefined;
@@ -1019,9 +1072,6 @@ export async function renderArchive() {
         const totalHtml = !hasEff
           ? '<span class="is-nd-txt">N/D</span>'
           : `<span class="tnum${it.isPromo ? " is-promo-txt" : ""}">${money(it.lineTotalMinor)}</span>`;
-        const recName = (r.note || r.sourceListName || "Spesa").trim();
-        const recDate = fmtIsoDate(receiptIsoDate(r), r.archivedAt);
-        const storeTag = rs.isNone ? '<span class="it">Senza negozio</span>' : storeChipHtml(rs, { defaultBold: true });
 
         return `
           <div class="list-row prod-card-row rec-prod-card-row arch-item-card-row">
@@ -1052,7 +1102,14 @@ export async function renderArchive() {
       }).join("");
 
       listEl.querySelectorAll("[data-receipt-open]").forEach((btn) => {
-        btn.addEventListener("click", () => openReceiptDetailWindow(btn.dataset.receiptOpen));
+        btn.addEventListener("click", () => {
+          const adjTab = btn.dataset.openAdj;
+          if (adjTab === "add" || adjTab === "deduct") {
+            openReceiptDetailWindow(btn.dataset.receiptOpen, null, { adjOpen: true, adjType: adjTab });
+          } else {
+            openReceiptDetailWindow(btn.dataset.receiptOpen);
+          }
+        });
       });
       fitSingleLineTitles(listEl);
       return;
@@ -1068,17 +1125,10 @@ export async function renderArchive() {
       delAllBtn.classList.toggle("dim", !filtered.length);
     }
     let totalMinor = 0;
-    let totalSavings = 0;
-    let totalListBaseline = 0;
     for (const r of filtered) {
       const t = computeReceiptTotals(r);
       totalMinor += t.finalTotalMinor;
-      if (t.totalSavingsMinor > 0) totalSavings += t.totalSavingsMinor;
-      totalListBaseline += t.listTotalMinor;
     }
-    const savingsPct = totalListBaseline > 0 && totalSavings > 0
-      ? Math.floor((totalSavings * 200 + totalListBaseline) / (totalListBaseline * 2))
-      : 0;
 
     summaryEl.innerHTML = `
       <div class="archive-box-head-left">
@@ -1087,7 +1137,6 @@ export async function renderArchive() {
       </div>
       <div class="archive-box-totals tnum">
         <strong class="archive-box-subtotal">${moneyGrouped(totalMinor)}</strong>
-        ${totalSavings > 0 ? `<span class="archive-box-savings savings-green">${totalListBaseline > 0 ? `<span class="archive-box-savings-pct">(${savingsPct}%)</span> ` : ""}-${moneyGrouped(totalSavings)}</span>` : ""}
       </div>
     `;
 
@@ -1114,7 +1163,6 @@ export async function renderArchive() {
             </div>
             <div class="receipt-card-mid">
               <div class="receipt-card-title">${esc(titleText)}</div>
-              ${tot.totalSavingsMinor > 0 ? `<span class="receipt-card-savings savings-green tnum">-${money(tot.totalSavingsMinor)}</span>` : ""}
             </div>
             <div class="receipt-card-bot row-meta-line">
               <span class="receipt-card-meta-left">${leftMetaParts.join(' <span class="meta-sep">\u00B7</span> ')}</span>
@@ -1182,7 +1230,7 @@ export async function renderArchive() {
         b.classList.toggle("active", isAct);
         b.setAttribute("aria-selected", isAct ? "true" : "false");
       });
-      searchInp.placeholder = `Cerca per ${SCOPE_LABELS[af.searchField].toLowerCase()}\u2026`;
+      searchInp.placeholder = scopePlaceholder(af.searchField);
       syncSearchInputCase();
       paint();
     });
@@ -2759,11 +2807,16 @@ export async function renderReceiptDetail(receiptId, opts = {}) {
   const adjustments = Array.isArray(receipt.adjustments) ? receipt.adjustments : [];
   let adjType = state.detailReceiptState?.adjType === "deduct" ? "deduct" : "add";
   let adjOpen = Boolean(state.detailReceiptState?.adjOpen);
-  const savingsMinor = Math.max(0, tot.totalSavingsMinor);
+  const savingsMinor = Math.max(0, tot.promoSavingsMinor);
   const savingsPct = tot.listTotalMinor > 0 && savingsMinor > 0
     ? Math.round((savingsMinor / tot.listTotalMinor) * 100)
     : 0;
   const savingsPctStr = savingsPct.toLocaleString("it-IT", { maximumFractionDigits: 0 });
+  const netAdjMinor = tot.additionsMinor - tot.deductionsMinor;
+  const adjSubtotalStr = netAdjMinor > 0
+    ? `+${money(netAdjMinor)}`
+    : (netAdjMinor < 0 ? `\u2212${money(Math.abs(netAdjMinor))}` : money(0));
+  const savingsSourceLabel = savingsMinor > 0 ? "Da Promo sul Listino" : "Nessuno sconto";
   const selCount = ds.selectedUids.size;
   const allSelected = resolvedItems.length > 0 && selCount === resolvedItems.length;
 
@@ -2774,73 +2827,78 @@ export async function renderReceiptDetail(receiptId, opts = {}) {
           <div>${rs.isNone ? '<span class="it">Senza negozio</span>' : storeChipHtml(rs, { defaultBold: true })}</div>
           <span class="receipt-date-pill tnum">${dateStr}</span>
         </div>
-        <div class="field" style="margin:10px 0 12px">
+        <div class="field" style="margin:10px 0 10px">
           <label for="recNoteInput">Nome spesa <span class="label-hint">(max 20)</span></label>
           <input id="recNoteInput" type="text" maxlength="20" enterkeyhint="done" placeholder="Es. Spesa settimanale" value="${esc(receipt.note || "")}" autocomplete="off">
         </div>
-        <div class="home-month-kpis">
-          <div class="kpi-mini kpi-mini-total">
-            <span class="kpi-mini-lbl">Totale cassa</span>
-            <strong class="kpi-mini-val tnum kpi-val-fit">${money(tot.finalTotalMinor)}</strong>
-          </div>
-          <div class="kpi-mini">
-            <span class="kpi-mini-lbl">Articoli (${tot.itemsCount})</span>
-            <strong class="kpi-mini-val tnum kpi-val-fit">${money(tot.itemsSubtotalMinor)}</strong>
-          </div>
-          <div class="kpi-mini">
-            <span class="kpi-mini-lbl kpi-lbl-fit">Risparmio (${savingsPctStr}%)</span>
-            <strong class="kpi-mini-val savings-green tnum kpi-val-fit">${money(savingsMinor)}</strong>
-          </div>
-        </div>
-        ${(tot.additionsMinor > 0 || tot.deductionsMinor > 0) ? `
-          <div class="receipt-adj-summary muted small tnum">
-            ${tot.additionsMinor > 0 ? `<span class="adj-amt-add">Aggiunte: +${money(tot.additionsMinor)}</span>` : ""}
-            ${tot.additionsMinor > 0 && tot.deductionsMinor > 0 ? '<span class="meta-sep">\u00B7</span>' : ""}
-            ${tot.deductionsMinor > 0 ? `<span class="savings-green">Detrazioni: \u2212${money(tot.deductionsMinor)}</span>` : ""}
-          </div>
-        ` : ""}
-      </section>
 
-      <section class="card form-card blue-card receipt-section-card${adjOpen ? "" : " is-collapsed"}" id="recAdjSection">
-        <div class="receipt-band-head receipt-adj-band-head" id="recAdjHead" role="button" tabindex="0" aria-expanded="${adjOpen ? "true" : "false"}">
-          <div class="receipt-band-left">
-            <h2 class="section-title">Aggiunte e detrazioni</h2>
-            <span class="count-pill-circle tnum">${adjustments.length}</span>
-          </div>
-          <div class="receipt-band-right">
-            <button type="button" class="receipt-collapse-btn${adjOpen ? " is-open" : ""}" id="recAdjToggle" aria-expanded="${adjOpen ? "true" : "false"}" aria-label="${adjOpen ? "Comprimi" : "Espandi"} aggiunte e detrazioni" title="${adjOpen ? "Comprimi" : "Espandi"}">${ICONS.chevronDown}</button>
-          </div>
-        </div>
-
-        <div id="recAdjBody" class="receipt-band-body${adjOpen ? "" : " hidden"}">
-          <div class="seg-control compact-seg adj-type-seg" id="adjTypeSeg" style="margin-bottom:10px">
-            <button type="button" class="seg-btn${adjType === "add" ? " active" : ""}" data-adj-type="add">+ Aggiunta</button>
-            <button type="button" class="seg-btn${adjType === "deduct" ? " active" : ""}" data-adj-type="deduct">\u2212 Detrazione</button>
-          </div>
-
-          <div id="adjSelectWrap" class="adj-select-wrap"></div>
-
-          <div class="adj-amount-action-row">
-            <div class="input-clear-wrap adj-amt-wrap">
-              <span class="adj-amt-sign ${adjType === "add" ? "is-add" : "is-deduct"} is-disabled" id="adjAmtSign" aria-hidden="true">${adjType === "add" ? "+" : "\u2212"}</span>
-              <input id="adjAmtInput" type="text" inputmode="decimal" enterkeyhint="done" class="tnum has-fixed-clear adj-amt-input" data-no-global-undo="1" placeholder="0,00" autocomplete="off" disabled>
-              <button type="button" class="input-clear-btn is-always-visible" id="adjClearAmtBtn" aria-label="Cancella importo" title="Cancella importo" disabled>\u00D7</button>
-            </div>
-            <button type="button" class="btn ${adjType === "add" ? "btn-adj-add" : "btn-adj-deduct"}" id="adjAddBtn">${adjType === "add" ? "Aggiungi" : "Detrai"}</button>
-          </div>
-
-          ${adjustments.length ? '<div class="adj-list-divider"></div>' : ""}
-
-          <div class="list-stack adj-summary-list" id="adjList">
-            ${adjustments.length ? adjustments.map((a) => swipeWrap(`
-              <div class="adj-summary-row tnum${a.type === "deduct" ? " is-deduct" : " is-add"}" data-adj-del="${a.id}">
-                <span class="adj-summary-lbl">${esc(a.label)}</span>
-                <span class="adj-summary-right">
-                  <button type="button" class="adj-edit-pencil-btn" data-adj-edit="${a.id}" aria-label="Modifica importo ${esc(a.label)}" title="Modifica importo">${PENCIL_SVG}</button>
-                  <span class="adj-summary-amt">${a.type === "add" ? "+" : "\u2212"}${money(a.amountMinor)}</span>
-                </span>
+        <div class="receipt-adj-embedded${adjOpen ? "" : " is-collapsed"}" id="recAdjSection">
+          <div class="receipt-band-head receipt-adj-band-head" id="recAdjHead" role="button" tabindex="0" aria-expanded="${adjOpen ? "true" : "false"}">
+            <div class="receipt-adj-head-row">
+              <div class="receipt-band-left">
+                <h2 class="section-title">Aggiunte e detrazioni</h2>
+                <span class="count-pill-circle tnum">${adjustments.length}</span>
               </div>
-            `, "swipe-compact")).join("") : `<div class="muted small" style="padding:6px 0 0">Nessuna aggiunta o detrazione registrata.</div>`}
+              <div class="receipt-band-right">
+                <span class="receipt-band-total-pill receipt-adj-total-pill tnum${netAdjMinor > 0 ? " is-add" : (netAdjMinor < 0 ? " is-deduct" : "")}">${adjSubtotalStr}</span>
+                <button type="button" class="receipt-collapse-btn${adjOpen ? " is-open" : ""}" id="recAdjToggle" aria-expanded="${adjOpen ? "true" : "false"}" aria-label="${adjOpen ? "Comprimi" : "Espandi"} aggiunte e detrazioni" title="${adjOpen ? "Comprimi" : "Espandi"}">${ICONS.chevronDown}</button>
+              </div>
+            </div>
+            ${(tot.additionsMinor > 0 || tot.deductionsMinor > 0) ? `
+              <div class="receipt-adj-summary muted small tnum">
+                ${tot.additionsMinor > 0 ? `<span class="adj-amt-add">Aggiunte: +${money(tot.additionsMinor)}</span>` : ""}
+                ${tot.additionsMinor > 0 && tot.deductionsMinor > 0 ? '<span class="meta-sep">\u00B7</span>' : ""}
+                ${tot.deductionsMinor > 0 ? `<span class="savings-green">Detrazioni: \u2212${money(tot.deductionsMinor)}</span>` : ""}
+              </div>
+            ` : ""}
+          </div>
+
+          <div id="recAdjBody" class="receipt-band-body${adjOpen ? "" : " hidden"}">
+            <div class="seg-control compact-seg adj-type-seg" id="adjTypeSeg" style="margin-bottom:10px">
+              <button type="button" class="seg-btn${adjType === "add" ? " active" : ""}" data-adj-type="add">${ICONS.adjAddCircle}<span>Aggiunte</span></button>
+              <button type="button" class="seg-btn${adjType === "deduct" ? " active" : ""}" data-adj-type="deduct">${ICONS.adjDeductCircle}<span>Detrazioni</span></button>
+            </div>
+
+            <div id="adjSelectWrap" class="adj-select-wrap"></div>
+
+            <div class="adj-amount-action-row">
+              <div class="input-clear-wrap adj-amt-wrap">
+                <span class="adj-amt-sign ${adjType === "add" ? "is-add" : "is-deduct"} is-disabled" id="adjAmtSign" aria-hidden="true">${adjType === "add" ? "+" : "\u2212"}</span>
+                <input id="adjAmtInput" type="text" inputmode="decimal" enterkeyhint="done" class="tnum has-fixed-clear adj-amt-input" data-no-global-undo="1" placeholder="0,00" autocomplete="off" disabled>
+                <button type="button" class="input-clear-btn is-always-visible" id="adjClearAmtBtn" aria-label="Cancella importo" title="Cancella importo" disabled>\u00D7</button>
+              </div>
+              <button type="button" class="btn ${adjType === "add" ? "btn-adj-add" : "btn-adj-deduct"}" id="adjAddBtn">${adjType === "add" ? "Aggiungi" : "Detrai"}</button>
+            </div>
+
+            <div class="adj-list-divider hidden" id="adjListDivider"></div>
+
+            <div class="list-stack adj-summary-list" id="adjList"></div>
+          </div>
+        </div>
+
+        <div class="home-month-kpis rec-kpi-grid">
+          <div class="kpi-mini kpi-mini-total rec-kpi-hero">
+            <div class="rec-kpi-hero-main">
+              <span class="rec-kpi-hero-ico" aria-hidden="true">${ICONS.receipt}</span>
+              <div class="rec-kpi-hero-copy">
+                <span class="kpi-mini-lbl">Totale cassa</span>
+                <strong class="kpi-mini-val tnum kpi-val-fit">${money(tot.finalTotalMinor)}</strong>
+              </div>
+            </div>
+            <div class="rec-kpi-sub rec-kpi-hero-sub tnum">Solo articoli: ${money(tot.itemsSubtotalMinor)}</div>
+          </div>
+
+          <div class="kpi-mini rec-kpi-subcard rec-kpi-savings${savingsMinor > 0 ? " has-savings" : ""}">
+            <div class="rec-kpi-card-top">
+              <div class="rec-kpi-card-copy">
+                <span class="kpi-mini-lbl">Risparmio</span>
+                <strong class="kpi-mini-val ${savingsMinor > 0 ? "savings-green" : "rec-kpi-val-zero"} tnum kpi-val-fit">${money(savingsMinor)}</strong>
+              </div>
+              <div class="rec-kpi-dial rec-kpi-dial-pct${savingsMinor > 0 ? " has-savings" : ""}" aria-label="Risparmio ${savingsPctStr}%">
+                <span class="rec-kpi-pct-txt tnum${savingsPct >= 100 ? " is-wide" : ""}">${savingsPctStr}%</span>
+              </div>
+            </div>
+            <div class="rec-kpi-sub">${savingsSourceLabel}</div>
           </div>
         </div>
       </section>
@@ -2866,7 +2924,7 @@ export async function renderReceiptDetail(receiptId, opts = {}) {
             <div class="receipt-band-left">
               <h2 class="section-title">Articoli acquistati</h2>
               <span class="count-pill-circle tnum">${resolvedItems.length}</span>
-              <button type="button" class="receipt-add-item-btn" id="recAddItemBtn" aria-label="Aggiungi articolo alla spesa" title="Aggiungi articolo">${ICONS.plus}</button>
+              <button type="button" class="receipt-add-item-btn" id="recAddItemBtn" aria-label="Aggiungi articolo alla spesa" title="Aggiungi articolo"><svg viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><path d="M8 3.2V12.8M3.2 8H12.8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button>
             </div>
             <div class="receipt-band-right">
               <span class="receipt-band-total-pill tnum">${money(tot.itemsSubtotalMinor)}</span>
@@ -2874,7 +2932,7 @@ export async function renderReceiptDetail(receiptId, opts = {}) {
           `}
         </div>
         <div class="receipt-band-body receipt-items-list" id="recItemsList">
-          ${!ds.selectMode && resolvedItems.length ? `<div class="rec-items-hint muted small">Tocca un articolo per modificarlo o tieni premuto per copiarlo, spostarlo o rimuoverlo</div>` : ""}
+          ${!ds.selectMode && resolvedItems.length ? `<div class="rec-items-hint muted small">Tocca un articolo per modificarlo o tieni premuto per copiarlo, spostarlo o rimuoverlo. Per aggiungere nuovi articoli alla spesa, premi "+" qui sopra.</div>` : ""}
           ${resolvedItems.map((it) => {
             const du = receiptItemDisplayUnit(it);
             const qtyStr = `${fmtQtyUnit(it.quantity, it.unitSnapshot || "pz")} ${du}`;
@@ -2939,9 +2997,9 @@ export async function renderReceiptDetail(receiptId, opts = {}) {
   `;
 
   fitSingleLineTitles($("#appMain"));
-  const heroKpiVals = [...document.querySelectorAll(".receipt-hero-card .kpi-mini:not(.kpi-mini-total) .kpi-mini-val")];
+  const heroKpiVals = [...document.querySelectorAll(".receipt-hero-card .rec-kpi-grid .kpi-mini-val")];
   if (heroKpiVals.length > 1) {
-    const minFs = Math.min(...heroKpiVals.map((el) => parseFloat(getComputedStyle(el).fontSize) || 15.5));
+    const minFs = Math.min(...heroKpiVals.map((el) => parseFloat(getComputedStyle(el).fontSize) || 16));
     heroKpiVals.forEach((el) => { el.style.fontSize = `${minFs}px`; });
   }
 
@@ -3085,12 +3143,149 @@ export async function renderReceiptDetail(receiptId, opts = {}) {
   };
   renderAdjDropdown();
 
+  let activeAdjEditOverlay = null;
+  const closeAdjEditOverlay = () => {
+    if (activeAdjEditOverlay) {
+      activeAdjEditOverlay.remove();
+      activeAdjEditOverlay = null;
+    }
+  };
+
+  const adjListEl = $("#adjList");
+  const adjListDividerEl = $("#adjListDivider");
+  const renderAdjList = () => {
+    if (!adjListEl) return;
+    const filteredAdj = adjustments.filter((a) => (a.type === "deduct" ? "deduct" : "add") === adjType);
+    adjListDividerEl?.classList.toggle("hidden", !filteredAdj.length);
+    adjListEl.innerHTML = filteredAdj.length
+      ? filteredAdj.map((a) => swipeWrap(`
+          <div class="adj-summary-row tnum${a.type === "deduct" ? " is-deduct" : " is-add"}" data-adj-del="${a.id}">
+            <span class="adj-summary-lbl">${esc(a.label)}</span>
+            <span class="adj-summary-right">
+              <button type="button" class="adj-edit-pencil-btn" data-adj-edit="${a.id}" aria-label="Modifica importo ${esc(a.label)}" title="Modifica importo">${PENCIL_SVG}</button>
+              <span class="adj-summary-amt">${a.type === "add" ? "+" : "\u2212"}${money(a.amountMinor)}</span>
+            </span>
+          </div>
+        `, "swipe-compact")).join("")
+      : `<div class="muted small" style="padding:6px 0 0">${adjType === "deduct" ? "Nessuna detrazione registrata." : "Nessuna aggiunta registrata."}</div>`;
+
+    bindSwipeDelete(adjListEl, "[data-adj-del]", async (row) => {
+      const id = row.dataset.adjDel;
+      const prev = adjustments.map((a) => ({ ...a }));
+      receipt.adjustments = adjustments.filter((x) => x.id !== id);
+      state.detailReceiptState = { ...state.detailReceiptState, adjOpen: true };
+      await renderReceiptDetail(receiptId, { preserveScroll: true });
+      showUndoToast("Voce rimossa", async () => {
+        if (state.detailReceiptDraft?.receiptId === receiptId) {
+          state.detailReceiptDraft.draft.adjustments = prev;
+          if (state.page === "receiptDetail" && state.detailReceiptId === receiptId) {
+            await renderReceiptDetail(receiptId, { preserveScroll: true });
+          }
+        }
+      });
+    });
+
+    adjListEl.querySelectorAll("[data-adj-edit]").forEach((btn) => {
+      btn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        const target = adjustments.find((x) => x.id === btn.dataset.adjEdit);
+        if (!target) return;
+        closeAdjEditOverlay();
+
+        const overlay = document.createElement("div");
+        overlay.className = "saved-rename-overlay is-fixed-overlay";
+        overlay.innerHTML = `
+          <div class="saved-rename-box" role="dialog" aria-label="Modifica importo ${esc(target.label)}">
+            <input type="text" inputmode="decimal" enterkeyhint="done" class="saved-rename-input tnum" data-no-global-undo="1" value="${fmtEurVal(target.amountMinor)}" placeholder="0,00" autocomplete="off" aria-label="Importo ${esc(target.label)}">
+            <div class="saved-rename-icons">
+              <button type="button" class="saved-rename-ico-btn is-cancel" data-adj-edit-cancel aria-label="Annulla" title="Annulla">\u00D7</button>
+              <button type="button" class="saved-rename-ico-btn is-confirm" data-adj-edit-save disabled aria-label="Conferma" title="Conferma">${ICONS.check}</button>
+            </div>
+          </div>
+        `;
+        document.body.appendChild(overlay);
+        activeAdjEditOverlay = overlay;
+
+        const editInp = overlay.querySelector(".saved-rename-input");
+        const cancelBtn = overlay.querySelector("[data-adj-edit-cancel]");
+        const saveEditBtn = overlay.querySelector("[data-adj-edit-save]");
+        selectAllOnFocus(editInp);
+        bindNumericValidation(editInp, { type: "decimal", max: 9999.99, maxDecimals: 2 });
+
+        const syncEditSaveState = () => {
+          if (!saveEditBtn) return;
+          const raw = (editInp?.value || "").trim();
+          const parsed = eurosFromInput(raw);
+          saveEditBtn.disabled = !raw || (!Number.isNaN(parsed) && parsed === target.amountMinor);
+        };
+        editInp?.addEventListener("input", syncEditSaveState);
+        syncEditSaveState();
+
+        const commitEdit = async () => {
+          const amt = eurosFromInput(editInp?.value || "");
+          if (amt === null || Number.isNaN(amt) || amt <= 0) {
+            showToast("Importo non valido (0\u20139999,99).");
+            editInp?.focus();
+            return;
+          }
+          closeAdjEditOverlay();
+          releaseModalKeyboard();
+          receipt.adjustments = adjustments.map((x) => (x.id === target.id ? { ...x, amountMinor: amt } : x));
+          state.detailReceiptState = { ...state.detailReceiptState, adjOpen: true };
+          await renderReceiptDetail(receiptId, { preserveScroll: true });
+        };
+
+        overlay.addEventListener("pointerdown", (e) => {
+          if (e.target === overlay) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
+        });
+        overlay.addEventListener("click", (e) => {
+          if (e.target === overlay) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
+        });
+        cancelBtn?.addEventListener("click", (e) => {
+          e.stopPropagation();
+          closeAdjEditOverlay();
+          releaseModalKeyboard();
+        });
+        saveEditBtn?.addEventListener("click", (e) => {
+          e.stopPropagation();
+          commitEdit();
+        });
+        editInp?.addEventListener("click", (e) => e.stopPropagation());
+        editInp?.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.keyCode === 13) {
+            e.preventDefault();
+            e.stopPropagation();
+            commitEdit();
+          } else if (e.key === "Escape") {
+            e.preventDefault();
+            e.stopPropagation();
+            closeAdjEditOverlay();
+            releaseModalKeyboard();
+          }
+        });
+        setTimeout(() => {
+          editInp?.focus();
+          try { editInp?.select(); } catch (_) {}
+        }, 30);
+      });
+    });
+  };
+  renderAdjList();
+
   document.querySelectorAll("[data-adj-type]").forEach((btn) => {
     btn.addEventListener("click", () => {
       adjType = btn.dataset.adjType;
       state.detailReceiptState = { ...state.detailReceiptState, adjType };
       document.querySelectorAll("[data-adj-type]").forEach((b) => b.classList.toggle("active", b === btn));
+      closeAdjEditOverlay();
       renderAdjDropdown();
+      renderAdjList();
     });
   });
 
@@ -3113,121 +3308,6 @@ export async function renderReceiptDetail(receiptId, opts = {}) {
     receipt.adjustments = [...adjustments, nextAdj];
     state.detailReceiptState = { ...state.detailReceiptState, adjOpen: true };
     await renderReceiptDetail(receiptId, { preserveScroll: true });
-  });
-
-  bindSwipeDelete($("#adjList"), "[data-adj-del]", async (row) => {
-    const id = row.dataset.adjDel;
-    const prev = adjustments.map((a) => ({ ...a }));
-    receipt.adjustments = adjustments.filter((x) => x.id !== id);
-    state.detailReceiptState = { ...state.detailReceiptState, adjOpen: true };
-    await renderReceiptDetail(receiptId, { preserveScroll: true });
-    showUndoToast("Voce rimossa", async () => {
-      if (state.detailReceiptDraft?.receiptId === receiptId) {
-        state.detailReceiptDraft.draft.adjustments = prev;
-        if (state.page === "receiptDetail" && state.detailReceiptId === receiptId) {
-          await renderReceiptDetail(receiptId, { preserveScroll: true });
-        }
-      }
-    });
-  });
-
-  let activeAdjEditOverlay = null;
-  const closeAdjEditOverlay = () => {
-    if (activeAdjEditOverlay) {
-      activeAdjEditOverlay.remove();
-      activeAdjEditOverlay = null;
-    }
-  };
-
-  document.querySelectorAll("[data-adj-edit]").forEach((btn) => {
-    btn.addEventListener("click", (ev) => {
-      ev.stopPropagation();
-      const target = adjustments.find((x) => x.id === btn.dataset.adjEdit);
-      if (!target) return;
-      closeAdjEditOverlay();
-
-      const overlay = document.createElement("div");
-      overlay.className = "saved-rename-overlay is-fixed-overlay";
-      overlay.innerHTML = `
-        <div class="saved-rename-box" role="dialog" aria-label="Modifica importo ${esc(target.label)}">
-          <input type="text" inputmode="decimal" enterkeyhint="done" class="saved-rename-input tnum" data-no-global-undo="1" value="${fmtEurVal(target.amountMinor)}" placeholder="0,00" autocomplete="off" aria-label="Importo ${esc(target.label)}">
-          <div class="saved-rename-icons">
-            <button type="button" class="saved-rename-ico-btn is-cancel" data-adj-edit-cancel aria-label="Annulla" title="Annulla">\u00D7</button>
-            <button type="button" class="saved-rename-ico-btn is-confirm" data-adj-edit-save disabled aria-label="Conferma" title="Conferma">${ICONS.check}</button>
-          </div>
-        </div>
-      `;
-      document.body.appendChild(overlay);
-      activeAdjEditOverlay = overlay;
-
-      const editInp = overlay.querySelector(".saved-rename-input");
-      const cancelBtn = overlay.querySelector("[data-adj-edit-cancel]");
-      const saveEditBtn = overlay.querySelector("[data-adj-edit-save]");
-      selectAllOnFocus(editInp);
-      bindNumericValidation(editInp, { type: "decimal", max: 9999.99, maxDecimals: 2 });
-
-      const syncEditSaveState = () => {
-        if (!saveEditBtn) return;
-        const raw = (editInp?.value || "").trim();
-        const parsed = eurosFromInput(raw);
-        saveEditBtn.disabled = !raw || (!Number.isNaN(parsed) && parsed === target.amountMinor);
-      };
-      editInp?.addEventListener("input", syncEditSaveState);
-      syncEditSaveState();
-
-      const commitEdit = async () => {
-        const amt = eurosFromInput(editInp?.value || "");
-        if (amt === null || Number.isNaN(amt) || amt <= 0) {
-          showToast("Importo non valido (0\u20139999,99).");
-          editInp?.focus();
-          return;
-        }
-        closeAdjEditOverlay();
-        releaseModalKeyboard();
-        receipt.adjustments = adjustments.map((x) => (x.id === target.id ? { ...x, amountMinor: amt } : x));
-        state.detailReceiptState = { ...state.detailReceiptState, adjOpen: true };
-        await renderReceiptDetail(receiptId, { preserveScroll: true });
-      };
-
-      overlay.addEventListener("pointerdown", (e) => {
-        if (e.target === overlay) {
-          e.preventDefault();
-          e.stopPropagation();
-        }
-      });
-      overlay.addEventListener("click", (e) => {
-        if (e.target === overlay) {
-          e.preventDefault();
-          e.stopPropagation();
-        }
-      });
-      cancelBtn?.addEventListener("click", (e) => {
-        e.stopPropagation();
-        closeAdjEditOverlay();
-        releaseModalKeyboard();
-      });
-      saveEditBtn?.addEventListener("click", (e) => {
-        e.stopPropagation();
-        commitEdit();
-      });
-      editInp?.addEventListener("click", (e) => e.stopPropagation());
-      editInp?.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" || e.keyCode === 13) {
-          e.preventDefault();
-          e.stopPropagation();
-          commitEdit();
-        } else if (e.key === "Escape") {
-          e.preventDefault();
-          e.stopPropagation();
-          closeAdjEditOverlay();
-          releaseModalKeyboard();
-        }
-      });
-      setTimeout(() => {
-        editInp?.focus();
-        try { editInp?.select(); } catch (_) {}
-      }, 30);
-    });
   });
 
   // ---- Pulsante "+" aggiungi articolo allo scontrino ----
