@@ -465,6 +465,7 @@ export async function renderProductForm() {
   const p = initialOverride?.product ? { ...dbP, ...initialOverride.product } : dbP;
   const isSaveAsNewMode = !!forceSaveAsNew || !!initialOverride?.saveAsNew;
   const isEditing = !!productId && !isSaveAsNewMode;
+  const showEditModeSwitch = isEditing && !isDeferred;
 
   const formTitle = isSaveAsNewMode
     ? "Salva nuovo articolo"
@@ -524,6 +525,26 @@ export async function renderProductForm() {
   $("#appMain").innerHTML = `
     <div class="subpage-layout product-editor" id="productForm">
       <div class="desc-preview-bar" id="prodDescPreview"></div>
+
+      ${showEditModeSwitch ? `
+        <div class="prod-mode-switch-box" id="prodModeSwitchBox">
+          <div class="prod-mode-radio-group" id="prodModeSeg" role="radiogroup" aria-label="Modalit\xE0 di salvataggio">
+            <label class="prod-mode-opt is-selected" data-prod-mode="edit">
+              <input type="radio" name="prodSaveMode" value="edit" checked>
+              <span class="prod-mode-radio" aria-hidden="true"></span>
+              <span class="prod-mode-opt-ico" aria-hidden="true">${ICONS.pencil}</span>
+              <span class="prod-mode-opt-label">Modifica</span>
+            </label>
+            <label class="prod-mode-opt prod-mode-opt-new" data-prod-mode="new">
+              <input type="radio" name="prodSaveMode" value="new">
+              <span class="prod-mode-radio" aria-hidden="true"></span>
+              <span class="prod-mode-opt-ico" aria-hidden="true">${ICONS.plusCircle}</span>
+              <span class="prod-mode-opt-label">Salva nuovo</span>
+            </label>
+          </div>
+          <div class="prod-mode-hint hidden" id="prodModeNewHint">Verr\xE0 creato un nuovo articolo lasciando invariato quello originale.</div>
+        </div>
+      ` : ""}
 
       <section class="card form-card blue-card">
         <h2 class="section-title">Anagrafica articolo</h2>
@@ -671,7 +692,7 @@ export async function renderProductForm() {
 
       <div class="sticky-form-footer">
         <button type="button" class="btn btn-plain" id="prodCancelBtn">Annulla</button>
-        <button type="button" class="btn ${isSaveAsNewMode ? "btn-create-new" : "btn-primary"}" id="prodSaveBtn" disabled>${isSaveAsNewMode ? "Salva nuovo" : "Salva"}</button>
+        <button type="button" class="btn ${isSaveAsNewMode ? "btn-create-new" : "btn-primary"}" id="prodSaveBtn" disabled>${isSaveAsNewMode ? "Salva nuovo" : (showEditModeSwitch ? "Salva modifiche" : "Salva")}</button>
       </div>
     </div>
   `;
@@ -694,6 +715,7 @@ export async function renderProductForm() {
   const storesDescEl = $("#prodStoresDesc");
   const saveBtn = $("#prodSaveBtn");
   const addSubtotalValEl = $("#addNewProdSubtotalVal");
+  let saveMode = "edit";
 
   let lastConfUnit = initialPackaging === "confezione" ? initialPackUnit : "g";
   let lastConfQty = initialPackaging === "confezione" && !initialIsConfPz ? initFields.packQtyStr : "";
@@ -1223,8 +1245,39 @@ export async function renderProductForm() {
     goBack(returnPage === "list" ? "list" : "catalog");
   };
 
+  if (showEditModeSwitch) {
+    const modeBox = $("#prodModeSwitchBox");
+    const modeHint = $("#prodModeNewHint");
+    const applySaveMode = (nextMode) => {
+      saveMode = nextMode === "new" ? "new" : "edit";
+      const isNewMode = saveMode === "new";
+      $("#prodModeSeg")?.querySelectorAll("[data-prod-mode]").forEach((opt) => {
+        const act = opt.dataset.prodMode === saveMode;
+        opt.classList.toggle("is-selected", act);
+        const r = opt.querySelector('input[type="radio"]');
+        if (r) r.checked = act;
+      });
+      modeBox?.classList.toggle("is-new-mode", isNewMode);
+      modeHint?.classList.toggle("hidden", !isNewMode);
+      updateHeader(
+        isNewMode ? "Salva nuovo articolo" : "Modifica articolo",
+        isNewMode ? "da articolo esistente" : "Anagrafica e prezzi"
+      );
+      if (saveBtn) {
+        saveBtn.classList.toggle("btn-create-new", isNewMode);
+        saveBtn.classList.toggle("btn-primary", !isNewMode);
+        saveBtn.innerHTML = isNewMode ? `${ICONS.plusCircle}<span>Salva nuovo</span>` : "Salva modifiche";
+      }
+    };
+    $("#prodModeSeg")?.querySelectorAll('input[name="prodSaveMode"]').forEach((radio) => {
+      radio.addEventListener("change", () => {
+        if (radio.checked) applySaveMode(radio.value);
+      });
+    });
+  }
+
   $("#prodCancelBtn")?.addEventListener("click", cancelAction);
-  $("#prodSaveBtn")?.addEventListener("click", () => saveProductForm({ productId, returnPage, returnCategoryId, returnFn, pendingCatList, initialOverride, deferCommit: isDeferred, saveAsNew: !!forceSaveAsNew }));
+  $("#prodSaveBtn")?.addEventListener("click", () => saveProductForm({ productId, returnPage, returnCategoryId, returnFn, pendingCatList, initialOverride, deferCommit: isDeferred, saveAsNew: !!forceSaveAsNew || saveMode === "new" }));
 
   syncPreview();
   fitStoreChipLabels($("#productStoreFields"));

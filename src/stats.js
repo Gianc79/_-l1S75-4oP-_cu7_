@@ -1217,9 +1217,12 @@ export async function renderStatsSection(host, opts = {}) {
       </section>
 
       <div class="stats-pace-grid">
-        <div class="card stats-pace-card">
+        <div class="card stats-pace-card ${hasDelta ? `is-tone-${deltaTone.replace("is-", "")}` : "is-tone-neutral"}">
           <div class="stats-pace-head">
-            <span class="stats-eyebrow">Media mensile</span>
+            <span class="stats-pace-title-wrap">
+              <span class="stats-pace-dot" aria-hidden="true"></span>
+              <span class="stats-eyebrow stats-pace-title">Media mensile</span>
+            </span>
             ${span.days < 30 ? `<span class="stats-pace-note tnum">&lt;30 gg</span>` : ""}
           </div>
           <strong class="stats-pace-val tnum kpi-val-fit">${moneyGrouped(avgMonthlyMinor)}</strong>
@@ -1236,9 +1239,12 @@ export async function renderStatsSection(host, opts = {}) {
           </div>
         </div>
 
-        <div class="card stats-pace-card">
+        <div class="card stats-pace-card ${hasWeekDelta ? `is-tone-${weekDeltaTone.replace("is-", "")}` : "is-tone-neutral"}">
           <div class="stats-pace-head">
-            <span class="stats-eyebrow">Media settimanale</span>
+            <span class="stats-pace-title-wrap">
+              <span class="stats-pace-dot" aria-hidden="true"></span>
+              <span class="stats-eyebrow stats-pace-title">Media settimanale</span>
+            </span>
             ${span.days < 7 ? `<span class="stats-pace-note tnum">&lt;7 gg</span>` : ""}
           </div>
           <strong class="stats-pace-val tnum kpi-val-fit">${moneyGrouped(avgWeeklyMinor)}</strong>
