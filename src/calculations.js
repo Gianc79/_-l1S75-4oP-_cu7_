@@ -635,3 +635,47 @@ export function formatCompactTabCount(count) {
   const dec = tenths % 10;
   return { text: `${whole},${dec}k`, isCompact: n > 9999 };
 }
+
+// Ultimo prezzo unitario scontato (> 0) nello storico archiviato per singolo supermercato
+export function buildArchivedPromoByStore(productId, archivedReceipts) {
+  const map = new Map();
+  if (!productId || !Array.isArray(archivedReceipts) || !archivedReceipts.length) return map;
+  const sortedReceipts = [...archivedReceipts].sort((a, b) => {
+    const da = String(a.purchaseDate || (a.archivedAt || "").slice(0, 10));
+    const db = String(b.purchaseDate || (b.archivedAt || "").slice(0, 10));
+    if (da !== db) return db.localeCompare(da);
+    return String(b.archivedAt || "").localeCompare(String(a.archivedAt || ""));
+  });
+  for (const r of sortedReceipts) {
+    if (!r.storeId || map.has(r.storeId)) continue;
+    for (const it of (r.items || [])) {
+      if (it.productId !== productId) continue;
+      const eff = Number(it.effectiveUnitPriceMinor);
+      if (
+        it.isPromo &&
+        !it.priceMissing &&
+        it.effectiveUnitPriceMinor !== null &&
+        it.effectiveUnitPriceMinor !== undefined &&
+        Number.isFinite(eff) &&
+        eff > 0
+      ) {
+        map.set(r.storeId, eff);
+        break;
+      }
+    }
+  }
+  return map;
+}
+
+export function resolveArchivedPromoMinor(archivedPromoByStore, storeId, listMinor = null) {
+  if (!storeId || !archivedPromoByStore) return null;
+  const promoMinor = archivedPromoByStore.get(storeId);
+  if (promoMinor === undefined || promoMinor === null || !Number.isFinite(promoMinor) || promoMinor <= 0) {
+    return null;
+  }
+  if (listMinor !== null && listMinor !== undefined && !Number.isNaN(listMinor) && promoMinor >= listMinor) {
+    return null;
+  }
+  return promoMinor;
+}
+

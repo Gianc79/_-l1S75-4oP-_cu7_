@@ -3097,7 +3097,7 @@ export async function renderReceiptDetail(receiptId, opts = {}) {
           <div class="receipt-band-head receipt-adj-band-head" id="recAdjHead" role="button" tabindex="0" aria-expanded="${adjOpen ? "true" : "false"}">
             <div class="receipt-adj-head-row">
               <div class="receipt-band-left">
-                <h2 class="section-title">Aggiunte e detrazioni</h2>
+                <h2 class="section-title kpi-lbl-fit">Aggiunte e detrazioni</h2>
                 <span class="count-pill-circle tnum">${adjustments.length}</span>
               </div>
               <div class="receipt-band-right">

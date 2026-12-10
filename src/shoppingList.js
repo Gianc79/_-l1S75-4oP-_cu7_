@@ -1,7 +1,7 @@
 // Lista della spesa attiva: esperienza in corsia ad una mano, filtri negozio/reparto, editor In corsia, sostituzione e celebrazione cassa (v. 1.96)
 import { state } from "./state.js";
 import { ICONS, SVG_FILTER_CLEAR, SWIPE_REPLACE_SVG } from "./data.js";
-import { $, bindNumericValidation, buildPriceLookup, computeListItemPricing, displayUnit, esc, eurosFromInput, fitSingleLineTitles, fitStoreChipLabels, fmtQtyUnit, isConfezionePackaging, money, moneyPerUnit, moneyPlain, now, parseQty, productDisplayParts, qtyValid, quantityStepValue, storeChipHtml, storeHasColors, uuid } from "./calculations.js";
+import { $, bindNumericValidation, buildArchivedPromoByStore, buildPriceLookup, computeListItemPricing, displayUnit, esc, eurosFromInput, fitSingleLineTitles, fitStoreChipLabels, fmtQtyUnit, isConfezionePackaging, money, moneyPerUnit, moneyPlain, now, parseQty, productDisplayParts, qtyValid, quantityStepValue, resolveArchivedPromoMinor, storeChipHtml, storeHasColors, uuid } from "./calculations.js";
 import { activeItems, activeList, allCategoriesSorted, allStoresSorted, delOne, getAll, getOne, putOne, replaceItems, settings, snapshotItems, txDone } from "./storage.js";
 import { alertDiscountPriceInvalid, bindSwipeDelete, closeModal, confirmDialog, customDropdown, modal, releaseModalKeyboard, resetGlobalInputUndoBaseline, selectAllOnFocus, setAppScrollTop, setPage, showToast, showUndoToast, singleFilterHtml, swipeWrap, syncLockedScrollY, updateHeader, updateSingleFilterUI, wireCustomDropdown, wireSingleFilter } from "./ui.js";
 import { currentSavedListId, isSavedListModified, openSavedListsWindow, saveListAs, setCurrentSavedList } from "./history.js";
@@ -699,13 +699,26 @@ async function openReplaceItemPicker(itemId, returnOpts = {}) {
       const baseQty = Number(returnOpts.draftItem?.quantity ?? item.quantity) || 1;
       const isNextInt = isConfezionePackaging(nextProd.packaging, nextProd.unit) || nextProd.unit === "pz";
       const nextQty = isNextInt ? Math.max(1, Math.min(9999, Math.round(baseQty))) : baseQty;
+      const targetStoreId = (returnOpts.draftItem && "storeId" in returnOpts.draftItem
+        ? returnOpts.draftItem.storeId
+        : item.storeId) || null;
+      const [prices, archivedReceipts] = await Promise.all([
+        getAll("productPrices"),
+        getAll("archivedReceipts")
+      ]);
+      const nextPriceLookup = buildPriceLookup(prices);
+      const nextListMinor = targetStoreId ? (nextPriceLookup.get(`${nextProd.id}|${targetStoreId}`)?.amountMinor ?? null) : null;
+      const nextArchivedPromoByStore = buildArchivedPromoByStore(nextProd.id, archivedReceipts);
+      const nextPromoMinor = resolveArchivedPromoMinor(nextArchivedPromoByStore, targetStoreId, nextListMinor);
+      const nextManualAmountMinor = nextPromoMinor !== null ? Math.round(nextPromoMinor * nextQty) : null;
+
       if (returnOpts.returnToEditor) {
         // Sostituzione differita: si salva solo premendo Salva o Nel carrello in "In corsia"
         const nextDraft = {
           ...(returnOpts.draftItem || {}),
           quantity: nextQty,
-          manualAmountMinor: null,
-          manualUnitPriceMinor: null
+          manualAmountMinor: nextManualAmountMinor,
+          manualUnitPriceMinor: nextPromoMinor
         };
         await openItemEditor(item.id, {
           draftItem: nextDraft,
@@ -718,8 +731,8 @@ async function openReplaceItemPicker(itemId, returnOpts = {}) {
         ...item,
         productId: nextProd.id,
         quantity: nextQty,
-        manualAmountMinor: null,
-        manualUnitPriceMinor: null,
+        manualAmountMinor: nextManualAmountMinor,
+        manualUnitPriceMinor: nextPromoMinor,
         updatedAt: now()
       });
       await renderList();
@@ -807,31 +820,7 @@ export async function openNewListItemEditor(productId, opts = {}) {
     || (prod.categoryId ? (cats.find((c) => c.id === prod.categoryId)?.name || "") : "");
 
   // Ultimo prezzo unitario scontato (> 0) nello storico archiviato per singolo supermercato (Opzione B)
-  const sortedReceipts = [...archivedReceipts].sort((a, b) => {
-    const da = String(a.purchaseDate || (a.archivedAt || "").slice(0, 10));
-    const db = String(b.purchaseDate || (b.archivedAt || "").slice(0, 10));
-    if (da !== db) return db.localeCompare(da);
-    return String(b.archivedAt || "").localeCompare(String(a.archivedAt || ""));
-  });
-  const archivedPromoByStore = new Map();
-  for (const r of sortedReceipts) {
-    if (!r.storeId || archivedPromoByStore.has(r.storeId)) continue;
-    for (const it of (r.items || [])) {
-      if (it.productId !== prod.id) continue;
-      const eff = Number(it.effectiveUnitPriceMinor);
-      if (
-        it.isPromo &&
-        !it.priceMissing &&
-        it.effectiveUnitPriceMinor !== null &&
-        it.effectiveUnitPriceMinor !== undefined &&
-        Number.isFinite(eff) &&
-        eff > 0
-      ) {
-        archivedPromoByStore.set(r.storeId, eff);
-        break;
-      }
-    }
-  }
+  const archivedPromoByStore = buildArchivedPromoByStore(prod.id, archivedReceipts);
 
   let defaultStore = opts.preselectedStoreId || "";
   if (!defaultStore && state.selectedStore !== "all" && state.selectedStore !== "__none__") {
@@ -844,12 +833,7 @@ export async function openNewListItemEditor(productId, opts = {}) {
 
   const initStoreId = defaultStore || null;
   const initListMinor = initStoreId ? (priceLookup.get(`${prod.id}|${initStoreId}`)?.amountMinor ?? null) : null;
-  const rawInitPromo = initStoreId ? (archivedPromoByStore.get(initStoreId) ?? null) : null;
-  const initArchivedPromoMinor = (
-    rawInitPromo !== null &&
-    rawInitPromo > 0 &&
-    (initListMinor === null || rawInitPromo < initListMinor)
-  ) ? rawInitPromo : null;
+  const initArchivedPromoMinor = resolveArchivedPromoMinor(archivedPromoByStore, initStoreId, initListMinor);
 
   const baseItem = {
     id: null,
@@ -883,11 +867,12 @@ export async function openNewListItemEditor(productId, opts = {}) {
 
 // Editor "In corsia" per modificare quantità, negozio, listino, sconto, anagrafica o sostituzione di un articolo in lista
 async function openItemEditor(itemId, extra = {}) {
-  const [item, storesList, prices, cats] = await Promise.all([
+  const [item, storesList, prices, cats, archivedReceipts] = await Promise.all([
     getOne("shoppingListItems", itemId),
     allStoresSorted(),
     getAll("productPrices"),
-    allCategoriesSorted()
+    allCategoriesSorted(),
+    extra.pendingReplaceProduct ? getAll("archivedReceipts") : Promise.resolve([])
   ]);
   if (!item) return;
 
@@ -903,6 +888,10 @@ async function openItemEditor(itemId, extra = {}) {
       priceLookup.set(`${prod.id}|${pr.storeId}`, { productId: prod.id, storeId: pr.storeId, amountMinor: pr.amountMinor });
     }
   }
+
+  const archivedPromoByStore = extra.pendingReplaceProduct
+    ? buildArchivedPromoByStore(prod.id, archivedReceipts)
+    : null;
 
   const catName = extra.pendingProductSave?.pendingCategory?.name
     || (prod.categoryId ? (cats.find((c) => c.id === prod.categoryId)?.name || "") : "");
@@ -921,6 +910,7 @@ async function openItemEditor(itemId, extra = {}) {
     savedItem: item,
     storesList,
     priceLookup,
+    archivedPromoByStore,
     pendingProductSave: extra.pendingProductSave || null,
     pendingReplaceProduct: extra.pendingReplaceProduct || null,
     instant: !!extra.instant
@@ -939,17 +929,7 @@ async function openUnifiedItemSheet({ mode, product, sourceProductId = null, cat
     const pr = priceLookup.get(`${product.id}|${sid}`);
     return pr ? pr.amountMinor : null;
   };
-  const getArchivedPromoFor = (sid, listMinor) => {
-    if (!sid || !archivedPromoByStore) return null;
-    const promoMinor = archivedPromoByStore.get(sid);
-    if (promoMinor === undefined || promoMinor === null || !Number.isFinite(promoMinor) || promoMinor <= 0) {
-      return null;
-    }
-    if (listMinor !== null && listMinor !== undefined && !Number.isNaN(listMinor) && promoMinor >= listMinor) {
-      return null;
-    }
-    return promoMinor;
-  };
+  const getArchivedPromoFor = (sid, listMinor) => resolveArchivedPromoMinor(archivedPromoByStore, sid, listMinor);
 
   let curStoreId = initStoreId;
   const initListMinor = getCatalogPriceFor(curStoreId);
@@ -1264,11 +1244,12 @@ async function openUnifiedItemSheet({ mode, product, sourceProductId = null, cat
 
   storeInp.addEventListener("change", () => {
     curStoreId = storeInp.value || "";
+    const autoPrefillPromo = (isAdd || !!pendingReplaceProduct) && !freeCb.checked;
     if (!curStoreId) {
       listPrInp.value = "";
       listPrInp.disabled = true;
       resetGlobalInputUndoBaseline(listPrInp, "");
-      if (isAdd && !freeCb.checked) {
+      if (autoPrefillPromo) {
         promoPrInp.value = "";
         promoPrInp.classList.remove("invalid");
       }
@@ -1278,7 +1259,7 @@ async function openUnifiedItemSheet({ mode, product, sourceProductId = null, cat
       const fmtVal = fmtEurInput(catPr);
       listPrInp.value = fmtVal;
       resetGlobalInputUndoBaseline(listPrInp, fmtVal);
-      if (isAdd && !freeCb.checked) {
+      if (autoPrefillPromo) {
         const nextPromo = getArchivedPromoFor(curStoreId, catPr);
         promoPrInp.value = fmtEurInput(nextPromo);
         promoPrInp.classList.remove("invalid");

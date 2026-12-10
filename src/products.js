@@ -1,7 +1,7 @@
 // Gestione articoli (catalogo) e scheda anagrafica completa a piena pagina (v. 1.95)
 import { state } from "./state.js";
 import { ICONS, PROD_BRAND_MAX, PROD_CONFEZIONE_UNITS, PROD_NAME_MAX, PROD_SFUSO_UNITS, SVG_FILTER_CLEAR, TRASH_OFFICE } from "./data.js";
-import { $, bindNumericValidation, buildPriceLookup, composeProductDescription, computeListItemPricing, displayUnit, esc, eurosFromInput, extractProductFields, filterBySearch, fitSingleLineTitles, fitStoreChipLabels, fmtQtyUnit, formatCompactTabCount, formatPackQtyValue, formatProductNetParts, formatTitleWithNetHtml, isConfezionePackaging, isLengthPackUnit, isPiecePackUnit, isVolumePackUnit, money, moneyPerUnit, norm, now, packQtyPlaceholderFor, packQtyValid, parsePackPieces, parseQty, productAutocompleteCandidates, productDisplayParts, productInStore, productSearchText, qtyValid, quantityStepValue, salesUnitForPackaging, storeChipHtml, storeHasColors, storesDescFor, uuid } from "./calculations.js";
+import { $, bindNumericValidation, buildArchivedPromoByStore, buildPriceLookup, composeProductDescription, computeListItemPricing, displayUnit, esc, eurosFromInput, extractProductFields, filterBySearch, fitSingleLineTitles, fitStoreChipLabels, fmtQtyUnit, formatCompactTabCount, formatPackQtyValue, formatProductNetParts, formatTitleWithNetHtml, isConfezionePackaging, isLengthPackUnit, isPiecePackUnit, isVolumePackUnit, money, moneyPerUnit, norm, now, packQtyPlaceholderFor, packQtyValid, parsePackPieces, parseQty, productAutocompleteCandidates, productDisplayParts, productInStore, productSearchText, qtyValid, quantityStepValue, resolveArchivedPromoMinor, salesUnitForPackaging, storeChipHtml, storeHasColors, storesDescFor, uuid } from "./calculations.js";
 import { activeItems, allCategoriesSorted, allProductsSorted, allStoresSorted, getAll, getOne, putOne, settings, txDone } from "./storage.js";
 import { alertDiscountPriceInvalid, attachSearchAutocomplete, attachSearchClear, bindSwipeDelete, closeModal, confirmDialog, customDropdown, forceUppercaseInput, goBack, modal, releaseModalKeyboard, resetGlobalInputUndoBaseline, selectAllOnFocus, setDropdownValue, setPage, showToast, showUndoToast, singleFilterHtml, swipeWrap, updateHeader, updateSingleFilterUI, wireCustomDropdown, wireSingleFilter } from "./ui.js";
 import { createCategoryRecord } from "./categories.js";
@@ -107,7 +107,8 @@ export async function renderProductsSection(host, preloaded = null, isStillActiv
   listEl.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-prod-open]");
     if (!btn) return;
-    openProductForm(btn.dataset.prodOpen, "catalog");
+    const presetStore = state.productsView.store !== "all" && state.productsView.store !== "__none__" ? state.productsView.store : null;
+    openProductForm(btn.dataset.prodOpen, "catalog", null, null, null, [], null, { presetStore });
   });
 
   const handleSwipeDeleteProd = async (row) => {
@@ -473,13 +474,15 @@ export async function renderProductForm() {
   const formSubtitle = isSaveAsNewMode ? "da articolo esistente" : "Anagrafica e prezzi";
   updateHeader(formTitle, formSubtitle);
 
-  const [dbCats, storesList, allProducts, allAssocs, allPrices, stg] = await Promise.all([
+  const showAddToListCard = returnPage !== "replaceItem" && returnPage !== "editor";
+  const [dbCats, storesList, allProducts, allAssocs, allPrices, stg, archivedReceipts] = await Promise.all([
     allCategoriesSorted(),
     allStoresSorted(),
     getAll("products"),
     getAll("productStores"),
     getAll("productPrices"),
-    settings()
+    settings(),
+    showAddToListCard && productId ? getAll("archivedReceipts") : Promise.resolve([])
   ]);
 
   const pendingCatList = [...pendingCategories];
@@ -509,14 +512,27 @@ export async function renderProductForm() {
   const initialPackPiecesDisplay = initialIsConfPz ? (initFields.packQtyStr || initFields.packPiecesStr || "") : (initFields.packPiecesStr || "");
   const initialSalesUnit = salesUnitForPackaging(initialPackaging, initialPackUnit);
   const selectedCategory = presetCategoryId || p?.categoryId || "";
-  const showAddToListCard = returnPage !== "replaceItem" && returnPage !== "editor";
 
   const catOptions = [{ id: "__new__", name: "+ Crea nuovo reparto", menuHtml: '<strong class="text-primary">+ Crea nuovo reparto</strong>' }]
     .concat(cats.map((c) => ({ id: c.id, name: c.name })));
 
   const addStoreOptions = [{ id: "", name: "Senza negozio" }]
     .concat(storesList.map((s) => ({ id: s.id, name: s.name, labelHtml: storeHasColors(s) ? storeChipHtml(s) : "" })));
-  const defaultAddStoreId = presetStore || (stg.defaultStoreId && storesList.some((s) => s.id === stg.defaultStoreId) ? stg.defaultStoreId : "");
+  const singleProductStoreId = productId && initSelectedStores.size === 1 ? [...initSelectedStores][0] : "";
+  const defaultAddStoreId = (presetStore && storesList.some((s) => s.id === presetStore))
+    ? presetStore
+    : (singleProductStoreId && storesList.some((s) => s.id === singleProductStoreId)
+      ? singleProductStoreId
+      : (stg.defaultStoreId && storesList.some((s) => s.id === stg.defaultStoreId) ? stg.defaultStoreId : ""));
+  const archivedPromoByStore = showAddToListCard && productId
+    ? buildArchivedPromoByStore(productId, archivedReceipts)
+    : new Map();
+  const initAddListMinor = defaultAddStoreId && initSelectedStores.has(defaultAddStoreId)
+    ? (initPricesMap.get(defaultAddStoreId) ?? null)
+    : null;
+  const initAddPromoMinor = defaultAddToList
+    ? resolveArchivedPromoMinor(archivedPromoByStore, defaultAddStoreId, initAddListMinor)
+    : null;
 
   const fmtPrice = (minor) => (minor !== undefined && minor !== null)
     ? (minor / 100).toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false })
@@ -669,7 +685,7 @@ export async function renderProductForm() {
               <div class="inline-field-row prod-add-disc-row">
                 <label for="addNewProdDiscount" class="inline-field-lbl">Prezzo Unit.<br>SCONTATO (\u20AC/<span class="new-prod-qty-unit${initialPackaging === "sfuso" ? " sfuso-unit-orange" : ""}">${esc(displayUnit(initialSalesUnit, initialPackaging))}</span>)</label>
                 <div class="input-clear-wrap prod-add-disc-wrap">
-                  <input type="text" inputmode="decimal" enterkeyhint="done" class="tnum inline-discount-input prod-add-disc-input input-discount-green has-fixed-clear" id="addNewProdDiscount" data-no-global-undo="1" placeholder="0,00" autocomplete="off">
+                  <input type="text" inputmode="decimal" enterkeyhint="done" class="tnum inline-discount-input prod-add-disc-input input-discount-green has-fixed-clear" id="addNewProdDiscount" data-no-global-undo="1" placeholder="0,00" value="${esc(fmtPrice(initAddPromoMinor))}" autocomplete="off">
                   <button type="button" class="input-clear-btn is-always-visible" id="addNewProdClearDiscBtn" aria-label="Annulla prezzo scontato" title="Annulla prezzo scontato">\u00D7</button>
                 </div>
               </div>
@@ -1165,12 +1181,34 @@ export async function renderProductForm() {
 
     selectAllOnFocus(addQtyInp);
     selectAllOnFocus(addDiscInp);
+    let addDiscUserTouched = false;
+    const applyArchivedPromoToAddField = () => {
+      if (!addDiscInp || addFreeCb?.checked) return;
+      const sid = addStoreInp?.value || "";
+      if (!sid) {
+        addDiscInp.value = "";
+        addDiscInp.classList.remove("invalid");
+        return;
+      }
+      const nextPromo = resolveArchivedPromoMinor(archivedPromoByStore, sid, getSelectedAddStoreListMinor());
+      addDiscInp.value = fmtPrice(nextPromo);
+      addDiscInp.classList.remove("invalid");
+    };
     addCb.addEventListener("change", () => {
       addDet.classList.toggle("hidden", !addCb.checked);
+      if (addCb.checked && !addDiscUserTouched && !addFreeCb?.checked) {
+        applyArchivedPromoToAddField();
+      }
       syncPreview();
     });
     addCheckedCb?.addEventListener("change", syncPreview);
-    addStoreInp?.addEventListener("change", syncPreview);
+    addStoreInp?.addEventListener("change", () => {
+      addDiscUserTouched = false;
+      if (addCb.checked && !addFreeCb?.checked) {
+        applyArchivedPromoToAddField();
+      }
+      syncPreview();
+    });
     $("#addNewProdQtyMinus").addEventListener("click", () => {
       const su = salesUnitForPackaging(packInp.value, packUnitInp.value);
       const stepU = packInp.value === "confezione" || su === "pz" ? "pz" : su;
@@ -1201,7 +1239,10 @@ export async function renderProductForm() {
       if (c !== null && !Number.isNaN(c)) addDiscInp.value = fmtPrice(c);
       syncPreview();
     };
-    addDiscInp.addEventListener("input", syncPreview);
+    addDiscInp.addEventListener("input", () => {
+      addDiscUserTouched = true;
+      syncPreview();
+    });
     addDiscInp.addEventListener("blur", commitDiscountInput);
     addDiscInp.addEventListener("keydown", (e) => {
       if (e.key === "Enter" || e.keyCode === 13) {
@@ -1220,6 +1261,7 @@ export async function renderProductForm() {
         const t = Date.now();
         if (t - lastClrDisc < 220) return;
         lastClrDisc = t;
+        addDiscUserTouched = true;
         addDiscInp.value = "";
         syncPreview();
       };
