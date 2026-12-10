@@ -1404,14 +1404,15 @@ export async function renderStatsSection(host, opts = {}) {
       <section class="card stats-hero-card">
         <div class="stats-hero-top">
           <div class="stats-hero-top-row">
-            <span class="stats-hero-eyebrow">Totale speso</span>
-            <span class="stats-hero-count-pill tnum">
+            <div class="stats-hero-main">
+              <span class="stats-hero-eyebrow">Totale speso</span>
+              <strong class="stats-hero-amount tnum kpi-val-fit">${fmtSignedMoney(totalSpentMinor)}</strong>
+            </div>
+            <div class="stats-hero-count-pill tnum">
               <span>${filteredEval.length} ${filteredEval.length === 1 ? "spesa" : "spese"}</span>
-              <span class="stats-hero-pill-sep" aria-hidden="true">\u00B7</span>
               <span>${totalItemsCount} ${totalItemsCount === 1 ? "articolo" : "articoli"}</span>
-            </span>
+            </div>
           </div>
-          <strong class="stats-hero-amount tnum kpi-val-fit">${fmtSignedMoney(totalSpentMinor)}</strong>
         </div>
 
         <div class="stats-hero-breakdown">
