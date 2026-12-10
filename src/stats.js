@@ -1538,8 +1538,8 @@ export async function renderStatsSection(host, opts = {}) {
           </div>
 
           <div class="stats-full-seg stats-full-seg-2" role="tablist" aria-label="Periodo consuntivo">
-            <button type="button" role="tab" class="stats-full-seg-btn${!isWeekly ? " active" : ""}" aria-selected="${!isWeekly}" data-summary-period="monthly">Mensile</button>
-            <button type="button" role="tab" class="stats-full-seg-btn${isWeekly ? " active" : ""}" aria-selected="${isWeekly}" data-summary-period="weekly">Settimanale</button>
+            <button type="button" role="tab" class="stats-full-seg-btn${!isWeekly ? " active" : ""}" aria-selected="${!isWeekly}" data-summary-period="monthly"><span class="stats-subtab-ico is-cal" aria-hidden="true">${ICONS.calendar31}</span><span>Mensile</span></button>
+            <button type="button" role="tab" class="stats-full-seg-btn${isWeekly ? " active" : ""}" aria-selected="${isWeekly}" data-summary-period="weekly"><span class="stats-subtab-ico is-cal" aria-hidden="true">${ICONS.calendar7}</span><span>Settimanale</span></button>
           </div>
         </div>
 

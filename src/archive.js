@@ -1190,10 +1190,10 @@ export async function renderArchive() {
           <button type="button" class="icon-btn-subtle filters-reset-btn${anyFilterActive ? "" : " dim"}" id="archResetFiltersBtn" ${anyFilterActive ? "" : "disabled"} aria-label="Azzera filtri" title="Azzera filtri">${SVG_FILTER_CLEAR}</button>
         </div>
         ${activeFilterChips.length ? `<div class="stats-active-chips archive-active-chips">${activeFilterChips.join("")}</div>` : ""}
+        <div class="archive-box-header" id="archSummaryStrip"></div>
       </div>
 
       <section class="archive-receipts-box">
-        <div class="archive-box-header" id="archSummaryStrip"></div>
         <div class="list-stack archive-receipts-list" id="archReceiptsList"></div>
       </section>
     ` : `
@@ -3093,6 +3093,32 @@ export async function renderReceiptDetail(receiptId, opts = {}) {
           <input id="recNoteInput" type="text" maxlength="20" enterkeyhint="done" placeholder="Es. Spesa settimanale" value="${esc(receipt.note || "")}" autocomplete="off">
         </div>
 
+        <div class="home-month-kpis rec-kpi-grid">
+          <div class="kpi-mini kpi-mini-total rec-kpi-hero">
+            <div class="rec-kpi-hero-main">
+              <span class="rec-kpi-hero-ico" aria-hidden="true">${ICONS.receipt}</span>
+              <div class="rec-kpi-hero-copy">
+                <span class="kpi-mini-lbl">Totale cassa</span>
+                <strong class="kpi-mini-val tnum kpi-val-fit">${money(tot.finalTotalMinor)}</strong>
+              </div>
+            </div>
+            <div class="rec-kpi-sub rec-kpi-hero-sub tnum">Solo articoli: ${money(tot.itemsSubtotalMinor)}</div>
+          </div>
+
+          <div class="kpi-mini rec-kpi-subcard rec-kpi-savings${savingsMinor > 0 ? " has-savings" : ""}">
+            <div class="rec-kpi-card-top">
+              <div class="rec-kpi-card-copy">
+                <span class="kpi-mini-lbl">Risparmio</span>
+                <strong class="kpi-mini-val ${savingsMinor > 0 ? "savings-green" : "rec-kpi-val-zero"} tnum kpi-val-fit">${money(savingsMinor)}</strong>
+              </div>
+              <div class="rec-kpi-dial rec-kpi-dial-pct${savingsMinor > 0 ? " has-savings" : ""}" aria-label="Risparmio ${savingsPctStr}%">
+                <span class="rec-kpi-pct-txt tnum${savingsPct >= 100 ? " is-wide" : ""}">${savingsPctStr}%</span>
+              </div>
+            </div>
+            <div class="rec-kpi-sub">${savingsSourceLabel}</div>
+          </div>
+        </div>
+
         <div class="receipt-adj-embedded${adjOpen ? "" : " is-collapsed"}" id="recAdjSection">
           <div class="receipt-band-head receipt-adj-band-head" id="recAdjHead" role="button" tabindex="0" aria-expanded="${adjOpen ? "true" : "false"}">
             <div class="receipt-adj-head-row">
@@ -3134,32 +3160,6 @@ export async function renderReceiptDetail(receiptId, opts = {}) {
             <div class="adj-list-divider hidden" id="adjListDivider"></div>
 
             <div class="list-stack adj-summary-list" id="adjList"></div>
-          </div>
-        </div>
-
-        <div class="home-month-kpis rec-kpi-grid">
-          <div class="kpi-mini kpi-mini-total rec-kpi-hero">
-            <div class="rec-kpi-hero-main">
-              <span class="rec-kpi-hero-ico" aria-hidden="true">${ICONS.receipt}</span>
-              <div class="rec-kpi-hero-copy">
-                <span class="kpi-mini-lbl">Totale cassa</span>
-                <strong class="kpi-mini-val tnum kpi-val-fit">${money(tot.finalTotalMinor)}</strong>
-              </div>
-            </div>
-            <div class="rec-kpi-sub rec-kpi-hero-sub tnum">Solo articoli: ${money(tot.itemsSubtotalMinor)}</div>
-          </div>
-
-          <div class="kpi-mini rec-kpi-subcard rec-kpi-savings${savingsMinor > 0 ? " has-savings" : ""}">
-            <div class="rec-kpi-card-top">
-              <div class="rec-kpi-card-copy">
-                <span class="kpi-mini-lbl">Risparmio</span>
-                <strong class="kpi-mini-val ${savingsMinor > 0 ? "savings-green" : "rec-kpi-val-zero"} tnum kpi-val-fit">${money(savingsMinor)}</strong>
-              </div>
-              <div class="rec-kpi-dial rec-kpi-dial-pct${savingsMinor > 0 ? " has-savings" : ""}" aria-label="Risparmio ${savingsPctStr}%">
-                <span class="rec-kpi-pct-txt tnum${savingsPct >= 100 ? " is-wide" : ""}">${savingsPctStr}%</span>
-              </div>
-            </div>
-            <div class="rec-kpi-sub">${savingsSourceLabel}</div>
           </div>
         </div>
       </section>

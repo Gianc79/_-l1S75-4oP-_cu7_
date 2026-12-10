@@ -32,6 +32,8 @@ export type OfficeIconName =
   | "chevronRight"
   | "chevronDown"
   | "calendar"
+  | "calendar31"
+  | "calendar7"
   | "receipt"
   | "chart"
   | "store"
@@ -375,6 +377,33 @@ export const OFFICE_ICONS: Record<OfficeIconName, string> = {
     <rect x="5.4" y="16" width="3.2" height="2.9" rx="0.8" fill="url(#oi-sky)"/>
     <rect x="10.4" y="16" width="3.2" height="2.9" rx="0.8" fill="url(#oi-blue)"/>
     <rect x="15.4" y="16" width="3.2" height="2.9" rx="0.8" fill="url(#oi-gold)"/>
+  `),
+
+  /** Calendario giornaliero a strappo — 31 (Mensile) */
+  calendar31: svgIcon(`
+    <path d="M16.8 21.6H19C20.4 21.6 21.5 20.5 21.5 19.1V17L16.8 21.6Z" fill="#CBD5E1"/>
+    <path d="M5 3.8H19C20.4 3.8 21.5 4.9 21.5 6.3V17L16.9 21.6H5C3.6 21.6 2.5 20.5 2.5 19.1V6.3C2.5 4.9 3.6 3.8 5 3.8Z" fill="url(#oi-paper)" stroke="#64748B" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M2.5 6.3C2.5 4.9 3.6 3.8 5 3.8H19C20.4 3.8 21.5 4.9 21.5 6.3V9.1H2.5V6.3Z" fill="url(#oi-coral)"/>
+    <path d="M3.1 6.1C3.1 5.1 3.9 4.4 4.9 4.4H19.1C20.1 4.4 20.9 5.1 20.9 6.1V7H3.1V6.1Z" fill="url(#oi-gloss)"/>
+    <line x1="3.4" y1="9.1" x2="20.6" y2="9.1" stroke="#991B1B" stroke-width="0.65" stroke-dasharray="1.4 1.3" stroke-opacity="0.55"/>
+    <rect x="6.5" y="1.7" width="2.2" height="4.1" rx="1.1" fill="url(#oi-silver)" stroke="#475569" stroke-width="0.55"/>
+    <rect x="15.3" y="1.7" width="2.2" height="4.1" rx="1.1" fill="url(#oi-silver)" stroke="#475569" stroke-width="0.55"/>
+    <path d="M6.4 12.1H10.2C11 12.1 11.4 12.6 11.4 13.4C11.4 14.3 10.7 15 9.6 15.1H8M9.6 15.1C10.9 15.2 11.6 16 11.6 17C11.6 18.2 10.7 18.9 9.2 18.9H6.3" stroke="#0F2E4F" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M13.7 13.5L15.4 12.1V18.9" stroke="#0F2E4F" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M16.9 21.6V18.3C16.9 17.6 17.5 17 18.2 17H21.5L16.9 21.6Z" fill="url(#oi-silver)" stroke="#64748B" stroke-width="0.7" stroke-linejoin="round"/>
+  `),
+
+  /** Calendario giornaliero a strappo — 7 (Settimanale) */
+  calendar7: svgIcon(`
+    <path d="M16.8 21.6H19C20.4 21.6 21.5 20.5 21.5 19.1V17L16.8 21.6Z" fill="#CBD5E1"/>
+    <path d="M5 3.8H19C20.4 3.8 21.5 4.9 21.5 6.3V17L16.9 21.6H5C3.6 21.6 2.5 20.5 2.5 19.1V6.3C2.5 4.9 3.6 3.8 5 3.8Z" fill="url(#oi-paper)" stroke="#64748B" stroke-width="0.85" stroke-linejoin="round"/>
+    <path d="M2.5 6.3C2.5 4.9 3.6 3.8 5 3.8H19C20.4 3.8 21.5 4.9 21.5 6.3V9.1H2.5V6.3Z" fill="url(#oi-coral)"/>
+    <path d="M3.1 6.1C3.1 5.1 3.9 4.4 4.9 4.4H19.1C20.1 4.4 20.9 5.1 20.9 6.1V7H3.1V6.1Z" fill="url(#oi-gloss)"/>
+    <line x1="3.4" y1="9.1" x2="20.6" y2="9.1" stroke="#991B1B" stroke-width="0.65" stroke-dasharray="1.4 1.3" stroke-opacity="0.55"/>
+    <rect x="6.5" y="1.7" width="2.2" height="4.1" rx="1.1" fill="url(#oi-silver)" stroke="#475569" stroke-width="0.55"/>
+    <rect x="15.3" y="1.7" width="2.2" height="4.1" rx="1.1" fill="url(#oi-silver)" stroke="#475569" stroke-width="0.55"/>
+    <path d="M8.2 12.1H15.4L11.1 18.9" stroke="#0F2E4F" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M16.9 21.6V18.3C16.9 17.6 17.5 17 18.2 17H21.5L16.9 21.6Z" fill="url(#oi-silver)" stroke="#64748B" stroke-width="0.7" stroke-linejoin="round"/>
   `),
 
   /** Scontrino / Archivio spese (oro caldo dietro + scontrino avorio con intestazione oro e righe blu/verde) */
