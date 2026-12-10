@@ -446,17 +446,18 @@ function buildPeriodBarChartSvg(series, avgMinor, selectedKey, periodMode = "mon
     `))
     .join("") + buildAvgAxisBadgeSvg(avgY, avgLbl, padL);
 
-  const gridLinesHtml = yTicks.map((t) => `
-    <line x1="-2000" y1="${t.y.toFixed(1)}" x2="${plotSvgW + 2000}" y2="${t.y.toFixed(1)}" class="stats-svg-grid"/>
+  const gridLinesHtml = yTicks.map((t, idx) => `
+    <line x1="-2000" y1="${t.y.toFixed(1)}" x2="${plotSvgW + 2000}" y2="${t.y.toFixed(1)}" class="stats-svg-grid${idx === 0 ? " is-base" : ""}"/>
   `).join("");
 
   const avgLineHtml = avgY !== null ? `
     <line x1="-2000" y1="${avgY.toFixed(1)}" x2="${plotSvgW + 2000}" y2="${avgY.toFixed(1)}" class="stats-svg-avg-line"/>
-    <rect x="${plotSvgW - padR - 42}" y="${(avgY - 15).toFixed(1)}" width="42" height="14" rx="4" class="stats-svg-avg-pill"/>
+    <rect x="${plotSvgW - padR - 42}" y="${(avgY - 15).toFixed(1)}" width="42" height="14" rx="5" class="stats-svg-avg-pill"/>
     <text x="${plotSvgW - padR - 21}" y="${(avgY - 5).toFixed(1)}" text-anchor="middle" class="stats-svg-avg-lbl">Media</text>
   ` : "";
 
   const barW = Math.min(28, Math.max(18, Math.round(slotW * 0.54)));
+  const slotPad = Math.min(4, Math.max(2, slotW * 0.08));
   const barsHtml = series.map((m, idx) => {
     const cx = plotPadL + idx * slotW + slotW / 2;
     const x = cx - barW / 2;
@@ -478,6 +479,7 @@ function buildPeriodBarChartSvg(series, avgMinor, selectedKey, periodMode = "mon
     return `
       <g class="stats-bar-group${isSel ? " is-selected" : ""}${isZero ? " is-zero" : ""}" data-select-period="${esc(m.key)}" role="button" tabindex="0" aria-label="${esc(ariaLbl)}: ${esc(money(m.spentMinor))}">
         <rect x="${(cx - slotW / 2).toFixed(1)}" y="${padT}" width="${slotW.toFixed(1)}" height="${plotH + padB}" fill="transparent"/>
+        <rect x="${(cx - slotW / 2 + slotPad).toFixed(1)}" y="${padT}" width="${Math.max(4, slotW - slotPad * 2).toFixed(1)}" height="${plotH}" rx="7" class="stats-bar-slot-bg"/>
         <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW}" height="${h.toFixed(1)}" rx="5" class="stats-svg-bar"/>
         ${valLbl ? `<text x="${cx.toFixed(1)}" y="${Math.max(12, y - 5).toFixed(1)}" text-anchor="middle" class="stats-svg-bar-val tnum">${esc(valLbl)}</text>` : ""}
         <text x="${cx.toFixed(1)}" y="${(padT + plotH + 15).toFixed(1)}" text-anchor="middle" class="stats-svg-xlabel${isWeekly ? " tnum" : ""}">${esc(shortLbl)}</text>
@@ -493,6 +495,16 @@ function buildPeriodBarChartSvg(series, avgMinor, selectedKey, periodMode = "mon
       </svg>
       <div class="stats-chart-scroll" id="statsMonthlyChartScroll">
         <svg class="stats-chart-plot-svg${isFit ? " is-fit" : ""}" width="${plotSvgW}" height="${svgH}" viewBox="0 0 ${plotSvgW} ${svgH}" style="width:max(100%, ${plotSvgW}px);height:${svgH}px" role="img" aria-label="${isWeekly ? "Grafico consuntivo settimanale" : "Grafico consuntivo mensile"}">
+          <defs>
+            <linearGradient id="statsBarGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#4e8ed0"/>
+              <stop offset="100%" stop-color="#8bb8e6"/>
+            </linearGradient>
+            <linearGradient id="statsBarGradActive" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#113f6e"/>
+              <stop offset="100%" stop-color="#2c72b8"/>
+            </linearGradient>
+          </defs>
           ${gridLinesHtml}
           ${barsHtml}
           ${avgLineHtml}
@@ -545,8 +557,8 @@ function buildPriceLineChartSvg(pricedAsc, avgMinor, unit, selectedIdx) {
     `))
     .join("") + buildAvgAxisBadgeSvg(avgY, avgLbl, padL);
 
-  const gridLinesHtml = yTicks.map((t) => `
-    <line x1="-2000" y1="${t.y.toFixed(1)}" x2="${plotSvgW + 2000}" y2="${t.y.toFixed(1)}" class="stats-svg-grid"/>
+  const gridLinesHtml = yTicks.map((t, idx) => `
+    <line x1="-2000" y1="${t.y.toFixed(1)}" x2="${plotSvgW + 2000}" y2="${t.y.toFixed(1)}" class="stats-svg-grid${idx === 0 ? " is-base" : ""}"/>
   `).join("");
 
   const pts = pricedAsc.map((e, i) => ({
@@ -577,8 +589,9 @@ function buildPriceLineChartSvg(pricedAsc, avgMinor, unit, selectedIdx) {
       <g class="stats-pt-group${isSel ? " is-selected" : ""}" data-select-price-pt="${p.i}" role="button" tabindex="0" aria-label="${esc(fmtIsoDate(p.e.date))} ${esc(p.e.store.name)} ${esc(moneyPerUnit(p.e.effectiveUnitPriceMinor, unit))}">
         <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="16" fill="transparent"/>
         ${isSel ? `<line x1="${p.x.toFixed(1)}" y1="${padT}" x2="${p.x.toFixed(1)}" y2="${(padT + plotH).toFixed(1)}" class="stats-svg-guide"/>` : ""}
+        ${isSel ? `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="11" fill="${esc(fill)}" fill-opacity="0.16"/>` : ""}
         ${p.e.isPromo ? `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${isSel ? 9.5 : 7.5}" fill="none" stroke="#157357" stroke-width="2"/>` : ""}
-        <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${isSel ? 6 : 4.5}" fill="${esc(fill)}" stroke="#ffffff" stroke-width="2"/>
+        <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${isSel ? 6 : 4.5}" fill="${esc(fill)}" stroke="#ffffff" stroke-width="2" class="stats-svg-pt-dot"/>
         ${showX ? `<text x="${p.x.toFixed(1)}" y="${(padT + plotH + 17).toFixed(1)}" text-anchor="middle" class="stats-svg-xlabel tnum">${esc(dtShort)}</text>` : ""}
       </g>
     `;
@@ -593,14 +606,19 @@ function buildPriceLineChartSvg(pricedAsc, avgMinor, unit, selectedIdx) {
         <svg class="stats-chart-plot-svg" width="${plotSvgW}" height="${svgH}" viewBox="0 0 ${plotSvgW} ${svgH}" style="width:max(100%, ${plotSvgW}px);height:${svgH}px" role="img" aria-label="Grafico andamento prezzi articolo">
           <defs>
             <linearGradient id="statsPriceAreaGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stop-color="#174f86" stop-opacity="0.16"/>
-              <stop offset="100%" stop-color="#174f86" stop-opacity="0.01"/>
+              <stop offset="0%" stop-color="#1d65ad" stop-opacity="0.24"/>
+              <stop offset="68%" stop-color="#3b82c4" stop-opacity="0.08"/>
+              <stop offset="100%" stop-color="#3b82c4" stop-opacity="0"/>
+            </linearGradient>
+            <linearGradient id="statsPriceLineGrad" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stop-color="#174f86"/>
+              <stop offset="100%" stop-color="#2b78c2"/>
             </linearGradient>
           </defs>
           ${gridLinesHtml}
           ${avgHtml}
           ${areaPath ? `<path d="${areaPath}" fill="url(#statsPriceAreaGrad)"/>` : ""}
-          ${linePath ? `<path d="${linePath}" fill="none" stroke="#174f86" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>` : ""}
+          ${linePath ? `<path d="${linePath}" fill="none" stroke="url(#statsPriceLineGrad)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" class="stats-svg-price-line"/>` : ""}
           ${dotsHtml}
         </svg>
       </div>
@@ -1419,7 +1437,7 @@ export async function renderStatsSection(host, opts = {}) {
           <div class="stats-hero-row">
             <span class="stats-hero-row-lbl">
               <span class="stats-hero-dot is-promo" aria-hidden="true"></span>
-              <span>Promo sul listino</span>
+              <span>Promo sul Listino</span>
             </span>
             <span class="stats-hero-row-vals tnum">
               ${totalListMinor > 0 ? `<span class="stats-hero-pct ${promoTone}">${esc(promoPctTxt)}</span>` : ""}
@@ -1512,8 +1530,8 @@ export async function renderStatsSection(host, opts = {}) {
             <div class="stats-consuntivo-title-row">
               <h2 class="section-title">Consuntivo</h2>
               <div class="stats-mini-seg" role="tablist" aria-label="Vista consuntivo">
-                <button type="button" class="stats-mini-seg-btn${sf.monthlyView === "chart" ? " active" : ""}" data-monthly-view="chart">Grafico</button>
-                <button type="button" class="stats-mini-seg-btn${sf.monthlyView === "list" ? " active" : ""}" data-monthly-view="list">Elenco</button>
+                <button type="button" role="tab" class="stats-mini-seg-btn${sf.monthlyView === "chart" ? " active" : ""}" aria-selected="${sf.monthlyView === "chart"}" aria-label="Grafico" title="Grafico" data-monthly-view="chart">${ICONS.chart}</button>
+                <button type="button" role="tab" class="stats-mini-seg-btn${sf.monthlyView === "list" ? " active" : ""}" aria-selected="${sf.monthlyView === "list"}" aria-label="Elenco" title="Elenco" data-monthly-view="list">${ICONS.list}</button>
               </div>
             </div>
             <span class="muted small tnum">${activeSeries.length} ${isWeekly ? (activeSeries.length === 1 ? "settimana" : "settimane") : (activeSeries.length === 1 ? "mese" : "mesi")} nel periodo</span>
@@ -1542,21 +1560,15 @@ export async function renderStatsSection(host, opts = {}) {
       return `<div class="empty">Nessuna spesa corrisponde ai filtri applicati.<br>Prova ad ampliare il periodo o rimuovere un filtro.</div>`;
     }
 
-    const buildMetricRadioGroup = (name, currentVal, ariaLabel) => `
-      <div class="stats-metric-radio-group" role="radiogroup" aria-label="${esc(ariaLabel)}">
+    const buildMetricTabs = (groupAttr, currentVal, ariaLabel) => `
+      <div class="stats-tabbed-tabs" role="tablist" aria-label="${esc(ariaLabel)}">
         ${[
           { val: "spent", label: "Importo" },
           { val: "count", label: "Nr. Spese" },
           { val: "items", label: "Nr. Articoli" }
         ].map((opt) => {
           const sel = currentVal === opt.val;
-          return `
-            <label class="stats-scope-opt stats-metric-opt${sel ? " is-selected" : ""}">
-              <input type="radio" name="${esc(name)}" value="${opt.val}"${sel ? " checked" : ""}>
-              <span class="prod-mode-radio" aria-hidden="true"></span>
-              <span class="stats-scope-opt-label">${esc(opt.label)}</span>
-            </label>
-          `;
+          return `<button type="button" role="tab" class="stats-tabbed-tab${sel ? " is-active" : ""}" aria-selected="${sel}" ${groupAttr}="${opt.val}">${esc(opt.label)}</button>`;
         }).join("")}
       </div>
     `;
@@ -1656,45 +1668,48 @@ export async function renderStatsSection(host, opts = {}) {
           ${hasStoreFilter ? `<span class="muted small">Quote su tutti i negozi</span>` : ""}
         </div>
 
-        ${buildMetricRadioGroup("statsStoreMetric", sf.storeSortMetric, "Metrica negozi")}
-
-        <div class="stats-store-list">
-          ${storeRows.map((row) => {
-            const metricVal = storeMetricValOf(row);
-            const wPct = metricVal !== 0 ? Math.max(4, Math.round((Math.abs(metricVal) / maxStoreMetric) * 100)) : 0;
-            const barColor = row.store.bgColor || "#174f86";
-            const pctVal = sf.storeSortMetric === "count"
-              ? row.pctCount
-              : (sf.storeSortMetric === "items" ? row.pctItems : row.pctSpent);
-            const qtyText = sf.storeSortMetric === "count"
-              ? String(row.count)
-              : (sf.storeSortMetric === "items"
-                ? String(row.itemsCount)
-                : fmtSignedMoney(row.spentMinor));
-            return `
-              <div class="stats-store-item">
-                <div class="stats-store-item-head">
-                  <div class="stats-store-item-name">
-                    ${row.store.isNone ? '<span class="it">Senza negozio</span>' : storeChipHtml(row.store, { defaultBold: true })}
+        <div class="stats-tabbed-panel">
+          ${buildMetricTabs("data-store-metric", sf.storeSortMetric, "Metrica negozi")}
+          <div class="stats-tabbed-body" role="tabpanel">
+            <div class="stats-store-list">
+              ${storeRows.map((row) => {
+                const metricVal = storeMetricValOf(row);
+                const wPct = metricVal !== 0 ? Math.max(4, Math.round((Math.abs(metricVal) / maxStoreMetric) * 100)) : 0;
+                const barColor = row.store.bgColor || "#174f86";
+                const pctVal = sf.storeSortMetric === "count"
+                  ? row.pctCount
+                  : (sf.storeSortMetric === "items" ? row.pctItems : row.pctSpent);
+                const qtyText = sf.storeSortMetric === "count"
+                  ? String(row.count)
+                  : (sf.storeSortMetric === "items"
+                    ? String(row.itemsCount)
+                    : fmtSignedMoney(row.spentMinor));
+                return `
+                  <div class="stats-store-item">
+                    <div class="stats-store-item-head">
+                      <div class="stats-store-item-name">
+                        ${row.store.isNone ? '<span class="it">Senza negozio</span>' : storeChipHtml(row.store, { defaultBold: true })}
+                      </div>
+                      <span class="stats-store-metric-val tnum">${esc(qtyText)}</span>
+                      <strong class="stats-store-pct tnum">${esc(fmtPctFixed(pctVal, 1))}</strong>
+                    </div>
+                    <div class="bar-track stats-thin-track"><div class="bar-fill" style="width:${wPct}%;background-color:${esc(barColor)}"></div></div>
                   </div>
-                  <span class="stats-store-metric-val tnum">${esc(qtyText)}</span>
-                  <strong class="stats-store-pct tnum">${esc(fmtPctFixed(pctVal, 1))}</strong>
+                `;
+              }).join("")}
+              ${storeRows.length ? `
+                <div class="stats-store-item stats-total-row">
+                  <div class="stats-store-item-head">
+                    <div class="stats-store-item-name">
+                      <strong class="stats-total-label">Totale</strong>
+                    </div>
+                    <strong class="stats-store-metric-val stats-total-val tnum">${esc(totalStoreQtyText)}</strong>
+                    <strong class="stats-store-pct tnum">${esc(fmtPctFixed(totalStorePct, 1))}</strong>
+                  </div>
                 </div>
-                <div class="bar-track stats-thin-track"><div class="bar-fill" style="width:${wPct}%;background-color:${esc(barColor)}"></div></div>
-              </div>
-            `;
-          }).join("")}
-          ${storeRows.length ? `
-            <div class="stats-store-item stats-total-row">
-              <div class="stats-store-item-head">
-                <div class="stats-store-item-name">
-                  <strong class="stats-total-label">Totale</strong>
-                </div>
-                <strong class="stats-store-metric-val stats-total-val tnum">${esc(totalStoreQtyText)}</strong>
-                <strong class="stats-store-pct tnum">${esc(fmtPctFixed(totalStorePct, 1))}</strong>
-              </div>
+              ` : ""}
             </div>
-          ` : ""}
+          </div>
         </div>
       </section>
 
@@ -1706,53 +1721,56 @@ export async function renderStatsSection(host, opts = {}) {
           </div>
         </div>
 
-        ${buildMetricRadioGroup("statsDeptMetric", sf.deptSortMetric, "Metrica reparti")}
+        <div class="stats-tabbed-panel">
+          ${buildMetricTabs("data-dept-metric", sf.deptSortMetric, "Metrica reparti")}
+          <div class="stats-tabbed-body" role="tabpanel">
+            ${stackDenom > 0 ? `<div class="stats-stacked-bar" aria-hidden="true">${stackedSegments.join("")}</div>` : ""}
 
-        ${stackDenom > 0 ? `<div class="stats-stacked-bar" aria-hidden="true">${stackedSegments.join("")}</div>` : ""}
-
-        <div class="stats-dept-list" id="statsDeptList">
-          ${visibleCats.map((row, idx) => {
-            const metricVal = deptMetricValOf(row);
-            const share = pctDenom > 0 ? (metricVal / pctDenom) * 100 : 0;
-            const wPct = metricVal > 0 ? Math.max(3, Math.round((metricVal / maxCatMetric) * 100)) : 0;
-            const color = idx < stackedMax ? DEPT_PALETTE[idx % DEPT_PALETTE.length] : "#94a3b8";
-            const valText = sf.deptSortMetric === "spent"
-              ? moneyGrouped(row.spentMinor)
-              : String(metricVal);
-            return `
-              <div class="stats-dept-row">
-                <div class="stats-dept-head">
-                  <span class="stats-dept-name-wrap">
-                    <span class="stats-dept-swatch" style="background:${color}" aria-hidden="true"></span>
-                    <span class="stats-dept-name${row.isNone ? " it" : ""}">${esc(row.name)}</span>
-                  </span>
-                  <span class="stats-dept-metric-val tnum">${esc(valText)}</span>
-                  <strong class="stats-dept-pct tnum">${esc(fmtPctFixed(share, 1))}</strong>
+            <div class="stats-dept-list" id="statsDeptList">
+              ${visibleCats.map((row, idx) => {
+                const metricVal = deptMetricValOf(row);
+                const share = pctDenom > 0 ? (metricVal / pctDenom) * 100 : 0;
+                const wPct = metricVal > 0 ? Math.max(3, Math.round((metricVal / maxCatMetric) * 100)) : 0;
+                const color = idx < stackedMax ? DEPT_PALETTE[idx % DEPT_PALETTE.length] : "#94a3b8";
+                const valText = sf.deptSortMetric === "spent"
+                  ? moneyGrouped(row.spentMinor)
+                  : String(metricVal);
+                return `
+                  <div class="stats-dept-row">
+                    <div class="stats-dept-head">
+                      <span class="stats-dept-name-wrap">
+                        <span class="stats-dept-swatch" style="background:${color}" aria-hidden="true"></span>
+                        <span class="stats-dept-name${row.isNone ? " it" : ""}">${esc(row.name)}</span>
+                      </span>
+                      <span class="stats-dept-metric-val tnum">${esc(valText)}</span>
+                      <strong class="stats-dept-pct tnum">${esc(fmtPctFixed(share, 1))}</strong>
+                    </div>
+                    <div class="bar-track stats-thin-track"><div class="bar-fill" style="width:${wPct}%;background:${color}"></div></div>
+                  </div>
+                `;
+              }).join("")}
+              ${otherDeptRowHtml}
+              ${catRows.length ? `
+                <div class="stats-dept-row stats-total-row">
+                  <div class="stats-dept-head">
+                    <span class="stats-dept-name-wrap">
+                      <strong class="stats-total-label">Totale</strong>
+                    </span>
+                    <strong class="stats-dept-metric-val stats-total-val tnum">${esc(totalDeptValText)}</strong>
+                    <strong class="stats-dept-pct tnum">${esc(fmtPctFixed(totalDeptPct, 1))}</strong>
+                  </div>
                 </div>
-                <div class="bar-track stats-thin-track"><div class="bar-fill" style="width:${wPct}%;background:${color}"></div></div>
-              </div>
-            `;
-          }).join("")}
-          ${otherDeptRowHtml}
-          ${catRows.length ? `
-            <div class="stats-dept-row stats-total-row">
-              <div class="stats-dept-head">
-                <span class="stats-dept-name-wrap">
-                  <strong class="stats-total-label">Totale</strong>
-                </span>
-                <strong class="stats-dept-metric-val stats-total-val tnum">${esc(totalDeptValText)}</strong>
-                <strong class="stats-dept-pct tnum">${esc(fmtPctFixed(totalDeptPct, 1))}</strong>
-              </div>
+              ` : ""}
             </div>
-          ` : ""}
-        </div>
 
-        ${catRows.length > 10 ? `
-          <button type="button" class="stats-expand-btn" id="statsToggleAllCatsBtn">
-            ${sf.showAllCats ? "Mostra solo i primi 10 reparti" : `Mostra tutti i ${catRows.length} reparti`}
-          </button>
-        ` : ""}
-        ${anyAdjustments && !hasItemFilter && sf.deptSortMetric === "spent" ? `<div class="stats-footnote">Percentuali calcolate sul subtotale articoli (escluse aggiunte/detrazioni di cassa).</div>` : ""}
+            ${catRows.length > 10 ? `
+              <button type="button" class="stats-expand-btn" id="statsToggleAllCatsBtn">
+                ${sf.showAllCats ? "Mostra solo i primi 10 reparti" : `Mostra tutti i ${catRows.length} reparti`}
+              </button>
+            ` : ""}
+            ${anyAdjustments && !hasItemFilter && sf.deptSortMetric === "spent" ? `<div class="stats-footnote">Percentuali calcolate sul subtotale articoli (escluse aggiunte/detrazioni di cassa).</div>` : ""}
+          </div>
+        </div>
       </section>
     `;
   };
@@ -1773,15 +1791,15 @@ export async function renderStatsSection(host, opts = {}) {
         </div>
         <div class="stats-price-head-actions has-scope">
           <div class="stats-scope-radio-group" id="statsPriceScopeBtn" role="radiogroup" aria-label="Ambito storico prezzi">
-            <label class="stats-scope-opt${!sf.priceRespectFilters ? " is-selected" : ""}">
-              <input type="radio" name="statsPriceScope" value="all"${!sf.priceRespectFilters ? " checked" : ""}>
-              <span class="prod-mode-radio" aria-hidden="true"></span>
-              <span class="stats-scope-opt-label">Tutto lo storico</span>
-            </label>
             <label class="stats-scope-opt${sf.priceRespectFilters ? " is-selected" : ""}${!anyFilterActive ? " is-disabled" : ""}">
               <input type="radio" name="statsPriceScope" value="filtered"${sf.priceRespectFilters ? " checked" : ""}${!anyFilterActive ? " disabled" : ""}>
               <span class="prod-mode-radio" aria-hidden="true"></span>
               <span class="stats-scope-opt-label">Solo filtri</span>
+            </label>
+            <label class="stats-scope-opt${!sf.priceRespectFilters ? " is-selected" : ""}">
+              <input type="radio" name="statsPriceScope" value="all"${!sf.priceRespectFilters ? " checked" : ""}>
+              <span class="prod-mode-radio" aria-hidden="true"></span>
+              <span class="stats-scope-opt-label">Tutto lo storico</span>
             </label>
           </div>
         </div>
@@ -2016,20 +2034,18 @@ export async function renderStatsSection(host, opts = {}) {
     });
   });
   // Eventi Tab Ripartizione
-  host.querySelectorAll('input[name="statsStoreMetric"]').forEach((radio) => {
-    radio.addEventListener("change", () => {
-      if (!radio.checked) return;
-      const next = radio.value;
-      if (sf.storeSortMetric === next) return;
+  host.querySelectorAll("[data-store-metric]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const next = btn.dataset.storeMetric;
+      if (!next || sf.storeSortMetric === next) return;
       sf.storeSortMetric = next;
       renderStatsSection(host);
     });
   });
-  host.querySelectorAll('input[name="statsDeptMetric"]').forEach((radio) => {
-    radio.addEventListener("change", () => {
-      if (!radio.checked) return;
-      const next = radio.value;
-      if (sf.deptSortMetric === next) return;
+  host.querySelectorAll("[data-dept-metric]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const next = btn.dataset.deptMetric;
+      if (!next || sf.deptSortMetric === next) return;
       sf.deptSortMetric = next;
       renderStatsSection(host);
     });
@@ -2147,7 +2163,7 @@ function wirePricesTab({ archivedProductMap, archivedProductsList, sf, host, fav
 
     // Trend ultimo acquisto vs acquisto precedente
     let trendVal = "1 acquisto";
-    let trendSub = "Servono almeno 2 prezzi";
+    let trendSubHtml = esc("Servono almeno 2 prezzi");
     let trendCls = "muted";
     if (pricedAsc.length >= 2) {
       const prevEntry = pricedAsc[pricedAsc.length - 2];
@@ -2157,14 +2173,16 @@ function wirePricesTab({ archivedProductMap, archivedProductsList, sf, host, fav
       const diffMinor = lastP - prevP;
       if (diffMinor === 0) {
         trendVal = "Stabile";
-        trendSub = "0% dall'ultimo acquisto";
+        trendSubHtml = esc("0% dall'ultimo acquisto");
         trendCls = "muted";
       } else {
         const sign = diffMinor > 0 ? "+" : "";
         trendVal = prevP > 0
           ? `${sign}${((diffMinor / prevP) * 100).toLocaleString("it-IT", { maximumFractionDigits: 1 })}%`
           : `${sign}${money(diffMinor)}`;
-        trendSub = `${sign}${money(diffMinor)} (${fmtShortIsoDate(prevEntry.date)}\u2192${fmtShortIsoDate(lastEntry.date)})`;
+        const diffTxt = `${sign}${money(diffMinor)}`;
+        const rangeTxt = `(${fmtShortIsoDate(prevEntry.date)}\u2192${fmtShortIsoDate(lastEntry.date)})`;
+        trendSubHtml = `<span class="ph-sub-chunk">${esc(diffTxt)}</span> <span class="ph-sub-chunk">${esc(rangeTxt)}</span>`;
         trendCls = diffMinor < 0 ? "is-green" : "stats-txt-high";
       }
     }
@@ -2203,29 +2221,31 @@ function wirePricesTab({ archivedProductMap, archivedProductsList, sf, host, fav
           <div class="stats-price-kpis">
             <div class="ph-kpi">
               <span class="ph-lbl">Minimo</span>
-              <strong class="is-green tnum">${moneyPerUnit(minEntry.effectiveUnitPriceMinor, selected.unit)}</strong>
+              <strong class="ph-kpi-val is-green tnum kpi-val-fit">${moneyPerUnit(minEntry.effectiveUnitPriceMinor, selected.unit)}</strong>
               <span class="ph-sub ph-sub-store">${minEntry.store.isNone ? '<span class="it">Senza negozio</span>' : storeChipHtml(minEntry.store, { defaultBold: true, className: "ph-store-chip" })}</span>
             </div>
             <div class="ph-kpi">
               <span class="ph-lbl">Medio</span>
-              <strong class="tnum">${moneyPerUnit(avgMinor, selected.unit)}</strong>
+              <strong class="ph-kpi-val tnum kpi-val-fit">${moneyPerUnit(avgMinor, selected.unit)}</strong>
               <span class="ph-sub tnum">${pricedAsc.length} ${pricedAsc.length === 1 ? "prezzo" : "prezzi"}</span>
             </div>
             <div class="ph-kpi">
               <span class="ph-lbl">Massimo</span>
-              <strong class="tnum">${moneyPerUnit(maxEntry.effectiveUnitPriceMinor, selected.unit)}</strong>
+              <strong class="ph-kpi-val tnum kpi-val-fit">${moneyPerUnit(maxEntry.effectiveUnitPriceMinor, selected.unit)}</strong>
               <span class="ph-sub ph-sub-store">${maxEntry.store.isNone ? '<span class="it">Senza negozio</span>' : storeChipHtml(maxEntry.store, { defaultBold: true, className: "ph-store-chip" })}</span>
             </div>
-            <div class="ph-kpi">
+            <div class="ph-kpi ph-kpi-trend">
               <span class="ph-lbl">Variazione</span>
-              <strong class="tnum ${trendCls}">${esc(trendVal)}</strong>
-              <span class="ph-sub tnum">${esc(trendSub)}</span>
+              <strong class="ph-kpi-val tnum ${trendCls} kpi-val-fit">${esc(trendVal)}</strong>
+              <span class="ph-sub ph-sub-wrap tnum">${trendSubHtml}</span>
             </div>
           </div>
 
           ${selPt ? `
             <div class="stats-chart-inspector stats-price-inspector">
-              <span class="ph-lbl">Dettagli selezione</span>
+              <div class="stats-insp-head">
+                <span class="stats-insp-widget-title">Dettagli selezione</span>
+              </div>
               <div class="stats-insp-main">
                 <span class="stats-insp-date tnum">${fmtIsoDate(selPt.date)}</span>
                 <span class="stats-insp-store">${selPt.store.isNone ? '<span class="it">Senza negozio</span>' : storeChipHtml(selPt.store, { defaultBold: true })}</span>
@@ -2288,6 +2308,8 @@ function wirePricesTab({ archivedProductMap, archivedProductsList, sf, host, fav
       </div>
     `;
 
+    fitSingleLineTitles(qDetEl);
+
     const pScroll = $("#statsPriceChartScroll");
     if (pScroll && pScroll.scrollWidth > pScroll.clientWidth) {
       pScroll.scrollLeft = Number.isFinite(preserveScrollLeft)
@@ -2340,7 +2362,7 @@ function wirePricesTab({ archivedProductMap, archivedProductsList, sf, host, fav
     const tabsHtml = !q ? `
       <div class="stats-full-seg stats-full-seg-2 stats-price-subtabs" role="tablist" aria-label="Elenco articoli">
         <button type="button" role="tab" class="stats-full-seg-btn${sf.priceListTab === "top" ? " active" : ""}" aria-selected="${sf.priceListTab === "top"}" data-price-list-tab="top">Più acquistati</button>
-        <button type="button" role="tab" class="stats-full-seg-btn${sf.priceListTab === "favorites" ? " active" : ""}" aria-selected="${sf.priceListTab === "favorites"}" data-price-list-tab="favorites">Preferiti${favProducts.length ? ` <span class="stats-tab-count tnum">(${favProducts.length})</span>` : ""}</button>
+        <button type="button" role="tab" class="stats-full-seg-btn${sf.priceListTab === "favorites" ? " active" : ""}" aria-selected="${sf.priceListTab === "favorites"}" data-price-list-tab="favorites"><span class="stats-subtab-ico" aria-hidden="true">${ICONS.starFilled}</span><span>Preferiti</span>${favProducts.length ? `<span class="stats-tab-count tnum">(${favProducts.length})</span>` : ""}</button>
       </div>
     ` : "";
 
