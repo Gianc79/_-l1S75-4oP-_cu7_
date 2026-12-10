@@ -1918,6 +1918,10 @@ input[type="checkbox"].cb-3d:disabled {
   gap: 1px;
 }
 
+.store-card-row .row-button {
+  padding-right: 2px;
+}
+
 .cat-card-row .row-main-line,
 .store-card-row .row-main-line {
   min-height: 22px;
@@ -1933,6 +1937,23 @@ input[type="checkbox"].cb-3d:disabled {
 .store-card-row .row-meta-line {
   min-height: 16px;
   line-height: 16px;
+}
+
+.store-card-row .row-meta-line {
+  width: 100%;
+  justify-content: space-between;
+  flex-wrap: nowrap;
+  gap: 8px;
+}
+
+.store-card-row .store-default-label {
+  margin-left: auto;
+  font-size: 10.5px;
+  font-weight: 400;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .store-card-row .store-star-btn {

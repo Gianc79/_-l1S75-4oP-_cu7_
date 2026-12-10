@@ -58,12 +58,15 @@ export async function renderStoresSection(host, preloaded = null) {
     container.innerHTML = filtered.length ? filtered.map((x) => {
       const n = cnt(x.id);
       const isDef = x.id === stg.defaultStoreId;
-      const metaTxt = `${n} ${n === 1 ? "reparto" : "reparti"}${isDef ? " \u00B7 Predefinito" : ""}`;
+      const metaTxt = `${n} ${n === 1 ? "reparto" : "reparti"}`;
       return swipeWrap(`
         <div class="list-row store-card-row${isDef ? " is-default" : ""}" data-delete-store="${x.id}">
           <button type="button" class="row-button" data-open-store="${x.id}">
             <div class="row-main-line">${storeChipHtml(x, { defaultBold: true })}</div>
-            <div class="row-meta-line tnum">${esc(metaTxt)}</div>
+            <div class="row-meta-line tnum">
+              <span>${esc(metaTxt)}</span>
+              ${isDef ? `<span class="store-default-label">PREDEFINITO</span>` : ""}
+            </div>
           </button>
           <button type="button" class="store-star-btn${isDef ? " is-active" : ""}" data-set-default="${x.id}" aria-label="${isDef ? "Negozio predefinito attivo" : `Imposta ${esc(x.name)} come predefinito`}" title="${isDef ? "Predefinito" : "Imposta come predefinito"}">
             ${isDef ? ICONS.starFilled : ICONS.star}
