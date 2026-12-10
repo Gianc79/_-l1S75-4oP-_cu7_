@@ -36,7 +36,9 @@ export type OfficeIconName =
   | "chart"
   | "store"
   | "tag"
+  | "brand"
   | "box"
+  | "cash"
   | "folder"
   | "saveEdit"
   | "download"
@@ -415,12 +417,31 @@ export const OFFICE_ICONS: Record<OfficeIconName, string> = {
     <circle cx="7.6" cy="7.6" r="1.9" fill="#FFFFFF" stroke="#0F766E" stroke-width="0.6"/>
   `),
 
+  /** Marca / Sigillo badge (viola Fluent con stella oro) */
+  brand: svgIcon(`
+    <path d="M8.5 14.2L6.8 21.2L12 18.8L17.2 21.2L15.5 14.2" fill="url(#oi-gold)" stroke="#B45309" stroke-width="0.6" stroke-linejoin="round"/>
+    <circle cx="12" cy="9.5" r="6.4" fill="url(#oi-violet)" stroke="#5B21B6" stroke-width="0.7"/>
+    <path d="M7.2 6.8C8.3 4.8 10.1 3.7 12 3.7C13.9 3.7 15.7 4.8 16.8 6.8H7.2Z" fill="url(#oi-gloss)"/>
+    <path d="M12 6.2L13 8.3L15.3 8.6L13.6 10.2L14 12.4L12 11.3L10 12.4L10.4 10.2L8.7 8.6L11 8.3L12 6.2Z" fill="url(#oi-gold-light)" stroke="#B45309" stroke-width="0.45" stroke-linejoin="round"/>
+  `),
+
   /** Pacco / Articolo 3D isometrico (oro caldo stratificato + nastro azzurro) */
   box: svgIcon(`
     <path d="M12 2.6L20.6 7.4L12 12.2L3.4 7.4L12 2.6Z" fill="url(#oi-gold-light)" stroke="#B45309" stroke-width="0.6" stroke-linejoin="round"/>
     <path d="M3.4 7.4L12 12.2V21.4L3.4 16.6V7.4Z" fill="url(#oi-gold)" stroke="#B45309" stroke-width="0.6" stroke-linejoin="round"/>
     <path d="M20.6 7.4L12 12.2V21.4L20.6 16.6V7.4Z" fill="url(#oi-gold-deep)" stroke="#92400E" stroke-width="0.6" stroke-linejoin="round"/>
     <path d="M7.6 5.1L16.3 9.8V13.4L14 14.7V11.1L5.4 6.3L7.6 5.1Z" fill="url(#oi-sky)" stroke="#0369A1" stroke-width="0.45"/>
+  `),
+
+  /** Voci di cassa / Aggiunte e Detrazioni (banconota smeraldo + moneta oro Fluent) */
+  cash: svgIcon(`
+    <rect x="2.4" y="4.8" width="17.2" height="11.4" rx="2.4" fill="url(#oi-emerald)" stroke="#047857" stroke-width="0.7"/>
+    <path d="M3.2 6.8C3.2 5.9 3.9 5.3 4.8 5.3H17.2C18.1 5.3 18.8 5.9 18.8 6.8V9.4H3.2V6.8Z" fill="url(#oi-gloss)"/>
+    <rect x="4.6" y="7" width="12.8" height="7" rx="1.2" fill="none" stroke="#D1FAE5" stroke-opacity="0.72" stroke-width="0.85"/>
+    <circle cx="11" cy="10.5" r="2.2" fill="#ECFDF5" fill-opacity="0.9"/>
+    <circle cx="17.2" cy="16.2" r="4.6" fill="url(#oi-gold)" stroke="#B45309" stroke-width="0.7"/>
+    <circle cx="17.2" cy="16.2" r="3" fill="url(#oi-gold-light)"/>
+    <path d="M15.8 15.2H18.6M17.2 13.8V16.6M15.8 18H18.6" stroke="#92400E" stroke-width="1.15" stroke-linecap="round"/>
   `),
 
   /** Cartella archivio / liste salvate (oro/giallo caldo stratificato Windows 11) */

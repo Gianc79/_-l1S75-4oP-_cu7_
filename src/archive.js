@@ -3,12 +3,13 @@ import { state } from "./state.js";
 import { ICONS, PENCIL_SVG, SVG_FILTER_CLEAR, TRASH_OFFICE } from "./data.js";
 import { $, assignUnit, bindNumericValidation, buildPriceLookup, computeListItemPricing, esc, eurosFromInput, extractProductFields, filterBySearch, fitSingleLineTitles, fmtQtyUnit, formatProductNetParts, formatTitleWithNetHtml, isConfezionePackaging, isPiecePackUnit, money, moneyGrouped, moneyPerUnit, norm, now, parsePackPieces, parseQty, productDisplayParts, qtyValid, quantityStepValue, searchNorm, storeChipHtml, storeHasColors, uuid } from "./calculations.js";
 import { activeItems, allStoresSorted, delOne, getAll, getOne, putOne, txDone } from "./storage.js";
-import { alertDiscountPriceInvalid, attachSearchClear, bindSwipeDelete, closeModal, confirmDialog, customDropdown, getAppScrollTop, goBack, modal, releaseModalKeyboard, resetGlobalInputUndoBaseline, selectAllOnFocus, setAppScrollTop, setPage, showToast, showUndoToast, singleFilterHtml, swipeWrap, updateHeader, updateSingleFilterUI, wireCustomDropdown, wireSingleFilter } from "./ui.js";
+import { alertDiscountPriceInvalid, attachSearchClear, bindSwipeDelete, closeModal, confirmDialog, customDropdown, getAppScrollTop, goBack, modal, releaseModalKeyboard, resetGlobalInputUndoBaseline, selectAllOnFocus, setAppScrollTop, setPage, showToast, showUndoToast, swipeWrap, updateHeader, wireCustomDropdown } from "./ui.js";
 import { currentSavedListId } from "./history.js";
 import { openProductPickerModal } from "./picker.js";
 import { openProductForm } from "./products.js";
 import { render } from "./router.js";
 import { exportFilteredArchive } from "./archiveExport.js";
+import { openCascadeFiltersSheet } from "./filtersSheet.js";
 
 const ADJUSTMENT_PRESETS = {
   add: [
@@ -779,85 +780,397 @@ export async function renderArchive() {
   const receipts = sortReceiptsDesc(receiptsRaw);
 
   const af = state.archiveFilters;
-  const df = af.dateFilter || { mode: "all", month: "", from: "", to: "", day: "" };
-  af.dateFilter = df;
+  if (!af.dateFilter || typeof af.dateFilter !== "object") {
+    af.dateFilter = { mode: "all", month: "", from: "", to: "", day: "" };
+  }
+  if (!Array.isArray(af.receiptNames)) af.receiptNames = [];
+  if (!Array.isArray(af.storeKeys)) af.storeKeys = [];
+  if (!Array.isArray(af.categoryKeys)) af.categoryKeys = [];
+  if (!Array.isArray(af.brandKeys)) af.brandKeys = [];
+  if (!Array.isArray(af.productKeys)) af.productKeys = [];
+  if (!Array.isArray(af.adjustmentKeys)) af.adjustmentKeys = [];
+  const df = af.dateFilter;
 
-  const receiptStoreKey = (r) => {
-    const rs = resolveReceiptStore(r, sMap);
-    if (rs.isNone) return "__none__";
-    return rs.isLive ? `live:${rs.storeId}` : `snap:${norm(rs.name)}`;
+  const shiftIsoDays = (iso, deltaDays) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ""));
+    if (!m) return todayIsoDate();
+    const dt = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + deltaDays);
+    return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
   };
 
-  const storeFilterMap = new Map();
-  for (const r of receipts) {
-    const rs = resolveReceiptStore(r, sMap);
-    const key = receiptStoreKey(r);
-    if (!storeFilterMap.has(key)) storeFilterMap.set(key, { key, ...rs });
-  }
-  const storeEntries = [...storeFilterMap.values()].sort((a, b) => {
-    if (a.isNone && !b.isNone) return 1;
-    if (!a.isNone && b.isNone) return -1;
-    return a.name.localeCompare(b.name, "it", { sensitivity: "base" });
-  });
-  if (af.storeFilter !== "all" && !storeFilterMap.has(af.storeFilter)) af.storeFilter = "all";
-
-  const storeFilterOptions = storeEntries.map((info) => ({
-    id: info.key,
-    label: info.name,
-    html: info.isNone ? '<span class="it">Senza negozio</span>' : (storeHasColors(info) ? storeChipHtml(info) : "")
-  }));
-
-  const isDateActive = () => {
-    if (df.mode === "month") return /^\d{4}-\d{2}$/.test(df.month);
-    if (df.mode === "day") return /^\d{4}-\d{2}-\d{2}$/.test(df.day);
-    if (df.mode === "range") return /^\d{4}-\d{2}-\d{2}$/.test(df.from) || /^\d{4}-\d{2}-\d{2}$/.test(df.to);
+  const isDateActive = (dateObj = df) => {
+    if (!dateObj) return false;
+    if (dateObj.mode === "month") return /^\d{4}-\d{2}$/.test(dateObj.month);
+    if (dateObj.mode === "day") return /^\d{4}-\d{2}-\d{2}$/.test(dateObj.day);
+    if (dateObj.mode === "range") return /^\d{4}-\d{2}-\d{2}$/.test(dateObj.from) || /^\d{4}-\d{2}-\d{2}$/.test(dateObj.to);
     return false;
   };
 
-  const getDateLabel = () => {
-    if (df.mode === "month" && /^\d{4}-\d{2}$/.test(df.month)) {
-      const [y, m] = df.month.split("-");
+  const getDateLabel = (dateObj = df) => {
+    if (!dateObj || !isDateActive(dateObj)) return "Tutto lo storico";
+    if (dateObj.mode === "month" && /^\d{4}-\d{2}$/.test(dateObj.month)) {
+      const [y, m] = dateObj.month.split("-");
       return `${(IT_MONTHS[Number(m) - 1] || m).slice(0, 3)} ${y}`;
     }
-    if (df.mode === "day" && /^\d{4}-\d{2}-\d{2}$/.test(df.day)) return fmtIsoDate(df.day);
-    if (df.mode === "range") {
-      if (df.from && df.to) return `${fmtShortIsoDate(df.from)}\u2013${fmtShortIsoDate(df.to)}`;
-      if (df.from) return `Dal ${fmtShortIsoDate(df.from)}`;
-      if (df.to) return `Al ${fmtShortIsoDate(df.to)}`;
+    if (dateObj.mode === "day" && /^\d{4}-\d{2}-\d{2}$/.test(dateObj.day)) return fmtIsoDate(dateObj.day);
+    if (dateObj.mode === "range") {
+      const todayIso = todayIsoDate();
+      if (dateObj.from && dateObj.to) {
+        if (dateObj.to === todayIso) {
+          if (dateObj.from === shiftIsoDays(todayIso, -29)) return "Ultimi 30 gg";
+          if (dateObj.from === `${todayIso.slice(0, 4)}-01-01`) return `Anno ${todayIso.slice(0, 4)}`;
+        }
+        return `${fmtShortIsoDate(dateObj.from)}\u2013${fmtShortIsoDate(dateObj.to)}`;
+      }
+      if (dateObj.from) return `Dal ${fmtShortIsoDate(dateObj.from)}`;
+      if (dateObj.to) return `Al ${fmtShortIsoDate(dateObj.to)}`;
     }
-    return "Tutte le date";
+    return "Tutto lo storico";
   };
 
-  const matchesDate = (r) => {
-    if (!isDateActive()) return true;
-    const iso = receiptIsoDate(r);
+  const lastDayOfMonthIso = (ym) => {
+    const m = /^(\d{4})-(\d{2})$/.exec(String(ym || ""));
+    if (!m) return todayIsoDate();
+    const y = Number(m[1]);
+    const mo = Number(m[2]);
+    const lastD = new Date(y, mo, 0).getDate();
+    return `${String(y).padStart(4, "0")}-${String(mo).padStart(2, "0")}-${String(lastD).padStart(2, "0")}`;
+  };
+
+  const computeDateSpan = (scopedRecs, dateObj, todayIso) => {
+    let minIso = "";
+    let maxIso = "";
+    for (const r of scopedRecs) {
+      if (!r.iso) continue;
+      if (!minIso || r.iso < minIso) minIso = r.iso;
+      if (!maxIso || r.iso > maxIso) maxIso = r.iso;
+    }
+    if (!minIso) return { startIso: todayIso, endIso: todayIso };
+    if (!isDateActive(dateObj)) {
+      const endIso = maxIso > todayIso ? maxIso : todayIso;
+      return { startIso: minIso, endIso };
+    }
+    if (dateObj.mode === "day" && /^\d{4}-\d{2}-\d{2}$/.test(dateObj.day)) {
+      return { startIso: dateObj.day, endIso: dateObj.day };
+    }
+    if (dateObj.mode === "month" && /^\d{4}-\d{2}$/.test(dateObj.month)) {
+      const mStart = `${dateObj.month}-01`;
+      const mEnd = lastDayOfMonthIso(dateObj.month);
+      const includesToday = todayIso >= mStart && todayIso <= mEnd;
+      return { startIso: mStart, endIso: includesToday ? todayIso : mEnd };
+    }
+    if (dateObj.mode === "range") {
+      const hasFrom = /^\d{4}-\d{2}-\d{2}$/.test(dateObj.from);
+      const hasTo = /^\d{4}-\d{2}-\d{2}$/.test(dateObj.to);
+      let lo = hasFrom ? dateObj.from : minIso;
+      let hi = hasTo ? dateObj.to : (maxIso > todayIso ? maxIso : todayIso);
+      if (hasFrom && hasTo && lo > hi) [lo, hi] = [hi, lo];
+      const effectiveEnd = (hi > todayIso && lo <= todayIso) ? todayIso : hi;
+      return { startIso: lo, endIso: effectiveEnd };
+    }
+    const endIso = maxIso > todayIso ? maxIso : todayIso;
+    return { startIso: minIso, endIso };
+  };
+
+  const matchesDateIso = (iso, dateObj) => {
+    if (!isDateActive(dateObj)) return true;
     if (!iso) return false;
-    if (df.mode === "month") return iso.startsWith(df.month);
-    if (df.mode === "day") return iso === df.day;
-    if (df.mode === "range") {
-      const hasFrom = /^\d{4}-\d{2}-\d{2}$/.test(df.from);
-      const hasTo = /^\d{4}-\d{2}-\d{2}$/.test(df.to);
+    if (dateObj.mode === "month") return iso.startsWith(dateObj.month);
+    if (dateObj.mode === "day") return iso === dateObj.day;
+    if (dateObj.mode === "range") {
+      const hasFrom = /^\d{4}-\d{2}-\d{2}$/.test(dateObj.from);
+      const hasTo = /^\d{4}-\d{2}-\d{2}$/.test(dateObj.to);
       if (hasFrom && hasTo) {
-        const [lo, hi] = df.from <= df.to ? [df.from, df.to] : [df.to, df.from];
+        const [lo, hi] = dateObj.from <= dateObj.to ? [dateObj.from, dateObj.to] : [dateObj.to, dateObj.from];
         return iso >= lo && iso <= hi;
       }
-      if (hasFrom) return iso >= df.from;
-      if (hasTo) return iso <= df.to;
+      if (hasFrom) return iso >= dateObj.from;
+      if (hasTo) return iso <= dateObj.to;
     }
     return true;
   };
 
-  const SCOPE_LABELS = { receipt: "Spesa", item: "Articolo", brand: "Marca", category: "Reparto" };
-  if (!SCOPE_LABELS[af.searchField]) af.searchField = "receipt";
-  const scopePlaceholder = (field) => field === "item"
-    ? "Cerca per articolo o voci agg./detr. \u2026"
-    : `Cerca per ${SCOPE_LABELS[field].toLowerCase()}\u2026`;
-  const isUpperScope = () => af.searchField === "brand" || af.searchField === "category";
-  if (isUpperScope() && af.searchQuery) af.searchQuery = af.searchQuery.toLocaleUpperCase("it");
+  // Pre-risoluzione scontrini e dizionari per la cascata (Spese > Negozi > Reparti > Marca > Articoli > Cassa)
+  const storeEntriesMap = new Map();
+  const catEntriesMap = new Map();
+  const receiptNameEntriesMap = new Map();
+  const brandEntriesMap = new Map();
+  const productEntriesMap = new Map();
+  const adjustmentEntriesMap = new Map();
+
+  const resolvedReceipts = receipts.map((r) => {
+    const iso = receiptIsoDate(r);
+    const rs = resolveReceiptStore(r, sMap);
+    const storeKey = rs.isNone ? "__none__" : (rs.isLive ? `live:${rs.storeId}` : `snap:${norm(rs.name)}`);
+    if (!storeEntriesMap.has(storeKey)) {
+      storeEntriesMap.set(storeKey, { key: storeKey, ...rs });
+    }
+    const tot = computeReceiptTotals(r);
+    const recName = String(r.note || r.sourceListName || "").trim();
+    const nameKey = recName ? searchNorm(recName) : "__none__";
+    if (!receiptNameEntriesMap.has(nameKey)) {
+      receiptNameEntriesMap.set(nameKey, {
+        key: nameKey,
+        label: recName || "Senza nome",
+        count: 0,
+        isNone: !recName
+      });
+    }
+    receiptNameEntriesMap.get(nameKey).count += 1;
+
+    const items = (r.items || []).map((rawIt) => {
+      const res = resolveReceiptItem(rawIt, pMap, cMap);
+      const catKey = res.resolvedCategoryId || `__snap:${norm(res.resolvedCategoryName)}`;
+      if (!catEntriesMap.has(catKey)) {
+        catEntriesMap.set(catKey, {
+          key: catKey,
+          name: res.resolvedCategoryName,
+          isNone: res.categoryIsNone
+        });
+      }
+      const brandName = String(res.resolvedBrand || "").trim();
+      const brandKey = brandName ? `b:${searchNorm(brandName)}` : "__none__";
+      if (!brandEntriesMap.has(brandKey)) {
+        brandEntriesMap.set(brandKey, {
+          key: brandKey,
+          name: brandName || "Senza marca",
+          isNone: !brandName
+        });
+      }
+      const prodKey = rawIt.productId || `snap:${norm(res.resolvedTitle)}|${norm(res.resolvedBrand)}`;
+      if (!productEntriesMap.has(prodKey)) {
+        productEntriesMap.set(prodKey, {
+          key: prodKey,
+          title: res.resolvedTitle,
+          itemName: res.resolvedItemName || res.resolvedTitle,
+          brand: brandName,
+          categoryName: res.resolvedCategoryName,
+          categoryIsNone: res.categoryIsNone
+        });
+      }
+      return { raw: rawIt, res, catKey, brandKey, prodKey };
+    });
+
+    const adjustments = (Array.isArray(r.adjustments) ? r.adjustments : []).map((rawAdj) => {
+      const type = rawAdj?.type === "deduct" ? "deduct" : "add";
+      const label = String(rawAdj?.label || "").trim() || (type === "deduct" ? "Detrazione di cassa" : "Aggiunta di cassa");
+      const adjKey = `${type}:${searchNorm(label)}`;
+      if (!adjustmentEntriesMap.has(adjKey)) {
+        adjustmentEntriesMap.set(adjKey, { key: adjKey, type, label });
+      }
+      return { raw: rawAdj, type, label, adjKey };
+    });
+
+    return {
+      raw: r,
+      id: r.id,
+      iso,
+      store: rs,
+      storeKey,
+      name: recName,
+      nameKey,
+      tot,
+      items,
+      adjustments
+    };
+  });
+
+  // Pulizia eventuali chiavi filtro obsolete
+  af.receiptNames = af.receiptNames.filter((k) => receiptNameEntriesMap.has(k));
+  af.storeKeys = af.storeKeys.filter((k) => storeEntriesMap.has(k));
+  af.categoryKeys = af.categoryKeys.filter((k) => catEntriesMap.has(k));
+  af.brandKeys = af.brandKeys.filter((k) => brandEntriesMap.has(k));
+  af.productKeys = af.productKeys.filter((k) => productEntriesMap.has(k));
+  af.adjustmentKeys = af.adjustmentKeys.filter((k) => adjustmentEntriesMap.has(k));
+
+  const storeEntries = [...storeEntriesMap.values()].sort((a, b) => {
+    if (a.isNone && !b.isNone) return 1;
+    if (!a.isNone && b.isNone) return -1;
+    return a.name.localeCompare(b.name, "it", { sensitivity: "base" });
+  });
+  const catEntries = [...catEntriesMap.values()].sort((a, b) => {
+    if (a.isNone && !b.isNone) return 1;
+    if (!a.isNone && b.isNone) return -1;
+    return a.name.localeCompare(b.name, "it", { sensitivity: "base" });
+  });
+  const receiptNameEntries = [...receiptNameEntriesMap.values()].sort((a, b) => {
+    if (a.isNone && !b.isNone) return 1;
+    if (!a.isNone && b.isNone) return -1;
+    return a.label.localeCompare(b.label, "it", { sensitivity: "base" });
+  });
+  const brandEntries = [...brandEntriesMap.values()].sort((a, b) => {
+    if (a.isNone && !b.isNone) return 1;
+    if (!a.isNone && b.isNone) return -1;
+    return a.name.localeCompare(b.name, "it", { sensitivity: "base" });
+  });
+  const productEntries = [...productEntriesMap.values()].sort((a, b) =>
+    a.title.localeCompare(b.title, "it", { sensitivity: "base" }) ||
+    a.brand.localeCompare(b.brand, "it", { sensitivity: "base" })
+  );
+  const adjustmentEntries = [...adjustmentEntriesMap.values()].sort((a, b) =>
+    a.label.localeCompare(b.label, "it", { sensitivity: "base" }) ||
+    a.type.localeCompare(b.type)
+  );
+
+  const evaluateReceipt = (rec, { storeSet, catSet, nameSet, brandSet, productSet, adjSet, checkDate, dateObj }) => {
+    if (checkDate && !matchesDateIso(rec.iso, dateObj)) return null;
+    if (nameSet && nameSet.size > 0 && !nameSet.has(rec.nameKey)) return null;
+    if (storeSet && storeSet.size > 0 && !storeSet.has(rec.storeKey)) return null;
+
+    const hasCat = !!(catSet && catSet.size > 0);
+    const hasBrand = !!(brandSet && brandSet.size > 0);
+    const hasProd = !!(productSet && productSet.size > 0);
+    const hasItem = hasCat || hasBrand || hasProd;
+    const hasAdj = !!(adjSet && adjSet.size > 0);
+
+    if (!hasItem && !hasAdj) {
+      return {
+        rec,
+        spentMinor: rec.tot.finalTotalMinor,
+        scopedItems: rec.items,
+        scopedAdjustments: rec.adjustments
+      };
+    }
+
+    const scopedItems = hasItem
+      ? rec.items.filter((it) => {
+          if (hasCat && !catSet.has(it.catKey)) return false;
+          if (hasBrand && !brandSet.has(it.brandKey)) return false;
+          if (hasProd && !productSet.has(it.prodKey)) return false;
+          return true;
+        })
+      : [];
+
+    const scopedAdjustments = hasAdj
+      ? rec.adjustments.filter((adj) => adjSet.has(adj.adjKey))
+      : [];
+
+    if (hasItem && !scopedItems.length) return null;
+    if (hasAdj && !scopedAdjustments.length) return null;
+
+    let spentMinor = 0;
+    for (const it of scopedItems) {
+      spentMinor += Number.isFinite(it.raw.lineTotalMinor) ? it.raw.lineTotalMinor : 0;
+    }
+    for (const adj of scopedAdjustments) {
+      const amt = Math.max(0, Number(adj.raw?.amountMinor) || 0);
+      spentMinor += adj.type === "deduct" ? -amt : amt;
+    }
+
+    return {
+      rec,
+      spentMinor,
+      scopedItems,
+      scopedAdjustments
+    };
+  };
+
+  const activeNameSet = new Set(af.receiptNames);
+  const activeStoreSet = new Set(af.storeKeys);
+  const activeCatSet = new Set(af.categoryKeys);
+  const activeBrandSet = new Set(af.brandKeys);
+  const activeProductSet = new Set(af.productKeys);
+  const activeAdjSet = new Set(af.adjustmentKeys);
+
+  const hasNameFilter = activeNameSet.size > 0;
+  const hasStoreFilter = activeStoreSet.size > 0;
+  const hasCatFilter = activeCatSet.size > 0;
+  const hasBrandFilter = activeBrandSet.size > 0;
+  const hasProductFilter = activeProductSet.size > 0;
+  const hasAdjFilter = activeAdjSet.size > 0;
+  const hasItemFilter = hasCatFilter || hasBrandFilter || hasProductFilter;
+  const showDetailMode = hasItemFilter || hasAdjFilter;
+  const hasDateFilter = isDateActive(df);
+  const advFilterCount =
+    (hasNameFilter ? 1 : 0) +
+    (hasStoreFilter ? 1 : 0) +
+    (hasCatFilter ? 1 : 0) +
+    (hasBrandFilter ? 1 : 0) +
+    (hasProductFilter || hasAdjFilter ? 1 : 0);
+  const anyFilterActive = hasDateFilter || advFilterCount > 0;
+
+  const evalAll = (opts) => {
+    const out = [];
+    for (const rec of resolvedReceipts) {
+      const ev = evaluateReceipt(rec, opts);
+      if (ev) out.push(ev);
+    }
+    return out;
+  };
+
+  const scopedNoDate = evalAll({
+    nameSet: activeNameSet,
+    storeSet: activeStoreSet,
+    catSet: activeCatSet,
+    brandSet: activeBrandSet,
+    productSet: activeProductSet,
+    adjSet: activeAdjSet,
+    checkDate: false
+  });
+
+  const filteredEval = evalAll({
+    nameSet: activeNameSet,
+    storeSet: activeStoreSet,
+    catSet: activeCatSet,
+    brandSet: activeBrandSet,
+    productSet: activeProductSet,
+    adjSet: activeAdjSet,
+    checkDate: true,
+    dateObj: df
+  });
+
+  // Chip dei filtri attivi (ordine a cascata, rimovibili con un tap)
+  const activeFilterChips = [];
+  for (const nk of af.receiptNames) {
+    const nm = receiptNameEntriesMap.get(nk);
+    if (nm) {
+      const chipTxt = nm.isNone ? esc(nm.label) : `\u201C${esc(nm.label)}\u201D`;
+      activeFilterChips.push(`<button type="button" class="stats-active-chip is-name" data-rm-name="${esc(nk)}" title="Rimuovi filtro nome spesa"><span>${chipTxt}</span><span class="stats-chip-x" aria-hidden="true">\u00D7</span></button>`);
+    }
+  }
+  for (const sk of af.storeKeys) {
+    const st = storeEntriesMap.get(sk);
+    if (st) {
+      activeFilterChips.push(`<button type="button" class="stats-active-chip" data-rm-store="${esc(sk)}" title="Rimuovi filtro negozio"><span>${esc(st.name)}</span><span class="stats-chip-x" aria-hidden="true">\u00D7</span></button>`);
+    }
+  }
+  for (const ck of af.categoryKeys) {
+    const ct = catEntriesMap.get(ck);
+    if (ct) {
+      activeFilterChips.push(`<button type="button" class="stats-active-chip is-cat" data-rm-cat="${esc(ck)}" title="Rimuovi filtro reparto"><span>${esc(ct.name)}</span><span class="stats-chip-x" aria-hidden="true">\u00D7</span></button>`);
+    }
+  }
+  for (const bk of af.brandKeys) {
+    const br = brandEntriesMap.get(bk);
+    if (br) {
+      activeFilterChips.push(`<button type="button" class="stats-active-chip is-brand" data-rm-brand="${esc(bk)}" title="Rimuovi filtro marca"><span>${esc(br.name)}</span><span class="stats-chip-x" aria-hidden="true">\u00D7</span></button>`);
+    }
+  }
+  for (const pk of af.productKeys) {
+    const pr = productEntriesMap.get(pk);
+    if (pr) {
+      activeFilterChips.push(`<button type="button" class="stats-active-chip is-prod" data-rm-prod="${esc(pk)}" title="Rimuovi filtro articolo"><span>${esc(pr.title)}</span><span class="stats-chip-x" aria-hidden="true">\u00D7</span></button>`);
+    }
+  }
+  for (const ak of af.adjustmentKeys) {
+    const adj = adjustmentEntriesMap.get(ak);
+    if (adj) {
+      activeFilterChips.push(`<button type="button" class="stats-active-chip is-adj" data-rm-adj="${esc(ak)}" title="Rimuovi filtro voce di cassa"><span>${esc(adj.label)}</span><span class="stats-chip-x" aria-hidden="true">\u00D7</span></button>`);
+    }
+  }
+
+  const totalItemsCount = filteredEval.reduce((acc, ev) => acc + ev.scopedItems.length, 0);
+  const span = computeDateSpan(filteredEval.map((e) => e.rec), df, todayIsoDate());
+  const scopePeriodText = filteredEval.length
+    ? `${fmtShortIsoDate(span.startIso)}\u2013${fmtShortIsoDate(span.endIso)}`
+    : "";
 
   host.innerHTML = `
     <div class="archive-page-head">
-      <h1 class="archive-page-title">Archivio Spese</h1>
+      <div class="stats-page-head-main">
+        <h1 class="archive-page-title">Archivio Spese</h1>
+        ${receipts.length && scopePeriodText ? `<div class="stats-scope-line tnum">${esc(scopePeriodText)}</div>` : ""}
+      </div>
       <div class="archive-page-actions">
         <button type="button" class="icon-btn-subtle${receipts.length ? "" : " dim"}" id="exportReceiptsBtn" ${receipts.length ? "" : "disabled"} aria-label="Esporta archivio filtrato" title="Esporta archivio">${ICONS.exportFile}</button>
         <button type="button" class="icon-btn-subtle${receipts.length ? "" : " dim"}" id="delAllReceiptsBtn" ${receipts.length ? "" : "disabled"} aria-label="Elimina scontrini in elenco" title="Elimina scontrini">${TRASH_OFFICE}</button>
@@ -865,31 +1178,18 @@ export async function renderArchive() {
     </div>
     ${receipts.length ? `
       <div class="archive-sticky-filters">
-        <div class="filters-box-stacked archive-filters-top-box">
-          <div class="archive-filters-top">
-            <div class="filters-stack-col">
-              <button type="button" class="store-filter-trigger${isDateActive() ? " has-filter" : ""}" id="archDateBtn">
-                <span class="filter-summary-txt">${ICONS.calendar} <span>${esc(getDateLabel())}</span></span>
-                <span class="dd-chevron">${ICONS.chevronDown}</span>
-              </button>
-              ${singleFilterHtml({ id: "archStoreFilter", allLabel: "Tutti i negozi", options: storeFilterOptions, selectedValue: af.storeFilter, searchUppercase: true })}
-            </div>
-            <button type="button" class="icon-btn-subtle filters-reset-btn" id="archResetFiltersBtn" aria-label="Azzera filtri" title="Azzera filtri">${SVG_FILTER_CLEAR}</button>
-          </div>
+        <div class="stats-filter-bar archive-filter-bar">
+          <button type="button" class="store-filter-trigger stats-date-trigger${hasDateFilter ? " has-filter" : ""}" id="archDateBtn">
+            <span class="filter-summary-txt">${ICONS.calendar} <span>${esc(getDateLabel(df))}</span></span>
+            <span class="dd-chevron">${ICONS.chevronDown}</span>
+          </button>
+          <button type="button" class="stats-adv-btn${advFilterCount > 0 ? " has-filter" : ""}" id="archAdvFiltersBtn">
+            <span>Filtri</span>
+            ${advFilterCount > 0 ? `<span class="stats-adv-badge tnum">${advFilterCount}</span>` : ""}
+          </button>
+          <button type="button" class="icon-btn-subtle filters-reset-btn${anyFilterActive ? "" : " dim"}" id="archResetFiltersBtn" ${anyFilterActive ? "" : "disabled"} aria-label="Azzera filtri" title="Azzera filtri">${SVG_FILTER_CLEAR}</button>
         </div>
-      </div>
-
-      <div class="filters-box-stacked archive-search-box">
-        <div class="arch-search-tabs-box">
-          <div class="arch-search-tabs" role="tablist" aria-label="Campo di ricerca archivio">
-            ${Object.entries(SCOPE_LABELS).map(([k, lbl]) => `
-              <button type="button" class="arch-search-tab${af.searchField === k ? " active" : ""}" role="tab" aria-selected="${af.searchField === k ? "true" : "false"}" data-arch-scope="${k}">${esc(lbl)}</button>
-            `).join("")}
-          </div>
-          <div class="search-wrap arch-search-input-wrap">
-            <input type="search" id="archSearchInput" class="search-input${isUpperScope() ? " force-upper" : ""}" maxlength="25" placeholder="${esc(scopePlaceholder(af.searchField))}" autocomplete="off" autocapitalize="${isUpperScope() ? "characters" : "sentences"}" value="${esc(af.searchQuery || "")}">
-          </div>
-        </div>
+        ${activeFilterChips.length ? `<div class="stats-active-chips archive-active-chips">${activeFilterChips.join("")}</div>` : ""}
       </div>
 
       <section class="archive-receipts-box">
@@ -908,98 +1208,50 @@ export async function renderArchive() {
 
   const listEl = $("#archReceiptsList");
   const summaryEl = $("#archSummaryStrip");
-  const searchInp = $("#archSearchInput");
-  const resetBtn = $("#archResetFiltersBtn");
   const exportBtn = $("#exportReceiptsBtn");
   const delAllBtn = $("#delAllReceiptsBtn");
 
-  const getBaseReceipts = () => receipts.filter((r) => {
-    if (af.storeFilter !== "all" && receiptStoreKey(r) !== af.storeFilter) return false;
-    if (!matchesDate(r)) return false;
-    return true;
-  });
-
-  const filterReceipts = () => {
-    const q = searchNorm(af.searchQuery || "");
-    return getBaseReceipts().filter((r) => {
-      if (!q) return true;
-      const hay = searchNorm(`${r.note || ""} ${r.sourceListName || ""}`);
-      return hay.includes(q);
-    });
-  };
-
-  const filterArchivedItems = () => {
-    const q = searchNorm(af.searchQuery || "");
-    const base = getBaseReceipts();
+  const getMatchedEntries = () => {
     const matched = [];
-    for (const r of base) {
-      const rs = resolveReceiptStore(r, sMap);
-      for (const rawIt of (r.items || [])) {
-        const res = resolveReceiptItem(rawIt, pMap, cMap);
-        let hit = false;
-        if (af.searchField === "item") hit = searchNorm(res.resolvedTitle).includes(q);
-        else if (af.searchField === "brand") hit = searchNorm(res.resolvedBrand).includes(q);
-        else if (af.searchField === "category") hit = searchNorm(res.resolvedCategoryName).includes(q);
-        if (hit) matched.push({ kind: "item", receipt: r, rs, item: res });
+    for (const ev of filteredEval) {
+      if (hasItemFilter) {
+        for (const it of ev.scopedItems) {
+          matched.push({ kind: "item", receipt: ev.rec.raw, rs: ev.rec.store, item: it.res });
+        }
       }
-      if (af.searchField === "item" && Array.isArray(r.adjustments) && r.adjustments.length) {
-        for (const adj of r.adjustments) {
-          if (searchNorm(adj?.label || "").includes(q)) {
-            matched.push({ kind: "adjustment", receipt: r, rs, adjustment: adj });
-          }
+      if (hasAdjFilter) {
+        for (const adj of ev.scopedAdjustments) {
+          matched.push({ kind: "adjustment", receipt: ev.rec.raw, rs: ev.rec.store, adjustment: adj.raw });
         }
       }
     }
     return matched;
   };
 
-  const getDisplayedReceipts = () => {
-    const hasQuery = !!(af.searchQuery || "").trim();
-    if (hasQuery && af.searchField !== "receipt") {
-      const seen = new Set();
-      const out = [];
-      for (const { receipt } of filterArchivedItems()) {
-        if (!seen.has(receipt.id)) {
-          seen.add(receipt.id);
-          out.push(receipt);
-        }
-      }
-      return out;
-    }
-    return filterReceipts();
-  };
+  const getDisplayedReceipts = () => filteredEval.map((ev) => ev.rec.raw);
 
   const paint = () => {
-    const hasQuery = !!(af.searchQuery || "").trim();
-    const hasFilter = af.storeFilter !== "all" || isDateActive() || hasQuery;
-    if (resetBtn) {
-      resetBtn.disabled = !hasFilter;
-      resetBtn.classList.toggle("dim", !hasFilter);
-    }
-
-    const showItemMode = hasQuery && af.searchField !== "receipt";
-
-    if (showItemMode) {
-      const matchedItems = filterArchivedItems();
-      const hasMatchedReceipts = matchedItems.length > 0;
+    if (showDetailMode) {
+      const matchedEntries = getMatchedEntries();
+      const hasMatched = matchedEntries.length > 0;
       if (exportBtn) {
-        exportBtn.disabled = !hasMatchedReceipts;
-        exportBtn.classList.toggle("dim", !hasMatchedReceipts);
+        exportBtn.disabled = !hasMatched;
+        exportBtn.classList.toggle("dim", !hasMatched);
       }
       if (delAllBtn) {
-        delAllBtn.disabled = !hasMatchedReceipts;
-        delAllBtn.classList.toggle("dim", !hasMatchedReceipts);
+        delAllBtn.disabled = !hasMatched;
+        delAllBtn.classList.toggle("dim", !hasMatched);
       }
+
       let totalMinor = 0;
-      for (const entry of matchedItems) {
+      for (const entry of matchedEntries) {
         if (entry.kind === "adjustment") {
           const amt = Math.max(0, Number(entry.adjustment?.amountMinor) || 0);
           if (entry.adjustment?.type === "deduct") totalMinor -= amt;
           else totalMinor += amt;
         } else {
           const it = entry.item;
-          const lineTotal = Number.isFinite(it.lineTotalMinor) ? it.lineTotalMinor : 0;
-          totalMinor += lineTotal;
+          totalMinor += Number.isFinite(it.lineTotalMinor) ? it.lineTotalMinor : 0;
         }
       }
 
@@ -1007,22 +1259,29 @@ export async function renderArchive() {
         ? `<strong class="archive-box-subtotal savings-green">\u2212${moneyGrouped(Math.abs(totalMinor))}</strong>`
         : `<strong class="archive-box-subtotal">${moneyGrouped(totalMinor)}</strong>`;
 
+      const boxTitle = hasAdjFilter && !hasItemFilter
+        ? "Voci cassa"
+        : (hasAdjFilter && hasItemFilter ? "Articoli e cassa" : "Articoli");
+
       summaryEl.innerHTML = `
         <div class="archive-box-head-left">
-          <span class="archive-box-title">Articoli</span>
-          <span class="count-pill-circle tnum">${matchedItems.length}</span>
+          <span class="archive-box-title">${boxTitle}</span>
+          <span class="count-pill-circle tnum">${matchedEntries.length}</span>
         </div>
         <div class="archive-box-totals tnum">
           ${subtotalHtml}
         </div>
       `;
 
-      if (!matchedItems.length) {
-        listEl.innerHTML = `<div class="empty">Nessun articolo corrisponde ai filtri applicati.</div>`;
+      if (!matchedEntries.length) {
+        const emptyLbl = hasAdjFilter && !hasItemFilter
+          ? "Nessuna voce di cassa corrisponde ai filtri applicati."
+          : "Nessun articolo corrisponde ai filtri applicati.";
+        listEl.innerHTML = `<div class="empty">${emptyLbl}</div>`;
         return;
       }
 
-      listEl.innerHTML = matchedItems.map((entry) => {
+      listEl.innerHTML = matchedEntries.map((entry) => {
         const { receipt: r, rs } = entry;
         const recName = (r.note || r.sourceListName || "Spesa").trim();
         const recDate = fmtIsoDate(receiptIsoDate(r), r.archivedAt);
@@ -1115,7 +1374,7 @@ export async function renderArchive() {
       return;
     }
 
-    const filtered = filterReceipts();
+    const filtered = getDisplayedReceipts();
     if (exportBtn) {
       exportBtn.disabled = !filtered.length;
       exportBtn.classList.toggle("dim", !filtered.length);
@@ -1125,15 +1384,17 @@ export async function renderArchive() {
       delAllBtn.classList.toggle("dim", !filtered.length);
     }
     let totalMinor = 0;
-    for (const r of filtered) {
-      const t = computeReceiptTotals(r);
-      totalMinor += t.finalTotalMinor;
+    for (const ev of filteredEval) {
+      totalMinor += ev.spentMinor;
     }
 
     summaryEl.innerHTML = `
-      <div class="archive-box-head-left">
-        <span class="archive-box-title">Scontrini</span>
-        <span class="count-pill-circle tnum">${filtered.length}</span>
+      <div class="archive-box-head-col">
+        <div class="archive-box-head-left">
+          <span class="archive-box-title">Scontrini</span>
+          <span class="count-pill-circle tnum">${filtered.length}</span>
+        </div>
+        <div class="stats-scope-line tnum">${totalItemsCount} ${totalItemsCount === 1 ? "articolo" : "articoli"}</div>
       </div>
       <div class="archive-box-totals tnum">
         <strong class="archive-box-subtotal">${moneyGrouped(totalMinor)}</strong>
@@ -1197,127 +1458,129 @@ export async function renderArchive() {
     });
   };
 
-  wireSingleFilter("archStoreFilter", {
-    searchUppercase: true,
-    onSelect: (val) => {
-      af.storeFilter = val || "all";
-      updateSingleFilterUI("archStoreFilter", { allLabel: "Tutti i negozi", options: storeFilterOptions, selectedValue: af.storeFilter });
-      paint();
-    }
-  });
-
+  // Evento Calendario Date
   $("#archDateBtn")?.addEventListener("click", () => {
-    const scoped = af.storeFilter === "all" ? receipts : receipts.filter((r) => receiptStoreKey(r) === af.storeFilter);
-    openDateFilterSheet(scoped, df, () => renderArchive());
+    openDateFilterSheet(
+      scopedNoDate.map((e) => e.rec.raw),
+      df,
+      () => renderArchive(),
+      { statsPresets: true }
+    );
   });
 
-  const syncSearchInputCase = () => {
-    const up = isUpperScope();
-    searchInp.classList.toggle("force-upper", up);
-    searchInp.setAttribute("autocapitalize", up ? "characters" : "sentences");
-    if (up && searchInp.value) {
-      const upper = searchInp.value.toLocaleUpperCase("it");
-      if (searchInp.value !== upper) searchInp.value = upper;
-      af.searchQuery = upper.slice(0, 25);
-    }
-  };
-
-  host.querySelectorAll("[data-arch-scope]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      af.searchField = btn.dataset.archScope;
-      host.querySelectorAll("[data-arch-scope]").forEach((b) => {
-        const isAct = b === btn;
-        b.classList.toggle("active", isAct);
-        b.setAttribute("aria-selected", isAct ? "true" : "false");
-      });
-      searchInp.placeholder = scopePlaceholder(af.searchField);
-      syncSearchInputCase();
-      paint();
+  // Evento Sheet Filtri Avanzati a cascata (Spese > Negozi > Reparti > Marca > Articoli > Cassa)
+  $("#archAdvFiltersBtn")?.addEventListener("click", () => {
+    openCascadeFiltersSheet({
+      title: "Filtri Archivio",
+      resolvedReceipts,
+      storeEntries,
+      catEntries,
+      receiptNameEntries,
+      brandEntries,
+      productEntries,
+      adjustmentEntries,
+      filterState: af,
+      df,
+      periodLabel: getDateLabel(df),
+      evaluateReceipt,
+      includeAdjustments: true,
+      detailModeForRows: true,
+      onApply: () => renderArchive()
     });
   });
 
-  attachSearchClear(searchInp, () => { af.searchQuery = ""; paint(); });
-
-  let searchComposing = false;
-  searchInp.addEventListener("compositionstart", () => { searchComposing = true; });
-  searchInp.addEventListener("compositionend", () => {
-    searchComposing = false;
-    if (isUpperScope()) {
-      const start = searchInp.selectionStart, end = searchInp.selectionEnd;
-      const upper = searchInp.value.toLocaleUpperCase("it");
-      if (searchInp.value !== upper) {
-        searchInp.value = upper;
-        try { if (start !== null && end !== null) searchInp.setSelectionRange(start, end); } catch (_) {}
-      }
-    }
-    af.searchQuery = searchInp.value.slice(0, 25);
-    paint();
-  });
-
-  searchInp.addEventListener("input", () => {
-    if (!searchComposing && isUpperScope()) {
-      const start = searchInp.selectionStart, end = searchInp.selectionEnd;
-      const upper = searchInp.value.toLocaleUpperCase("it");
-      if (searchInp.value !== upper) {
-        searchInp.value = upper;
-        try { if (start !== null && end !== null) searchInp.setSelectionRange(start, end); } catch (_) {}
-      }
-    }
-    af.searchQuery = searchInp.value.slice(0, 25);
-    paint();
-  });
-
-  searchInp.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" || e.keyCode === 13) {
-      e.preventDefault();
-      searchInp.blur();
-      releaseModalKeyboard();
-    }
-  });
-
-  resetBtn?.addEventListener("click", () => {
-    af.storeFilter = "all";
-    af.searchQuery = "";
+  // Evento Reset Filtri
+  $("#archResetFiltersBtn")?.addEventListener("click", () => {
     df.mode = "all";
     df.month = "";
     df.from = "";
     df.to = "";
     df.day = "";
-    if (searchInp) {
-      searchInp.value = "";
-      const clearBtn = searchInp.parentElement?.querySelector(".search-clear");
-      if (clearBtn) clearBtn.hidden = true;
-    }
-    updateSingleFilterUI("archStoreFilter", { allLabel: "Tutti i negozi", options: storeFilterOptions, selectedValue: "all" });
-    const dateBtn = $("#archDateBtn");
-    if (dateBtn) {
-      dateBtn.classList.remove("has-filter");
-      const txt = dateBtn.querySelector(".filter-summary-txt");
-      if (txt) txt.innerHTML = `${ICONS.calendar} <span>${esc(getDateLabel())}</span>`;
-    }
-    paint();
+    af.receiptNames = [];
+    af.storeKeys = [];
+    af.categoryKeys = [];
+    af.brandKeys = [];
+    af.productKeys = [];
+    af.adjustmentKeys = [];
+    renderArchive();
+  });
+
+  // Rimozione rapida singolo chip filtro attivo
+  host.querySelectorAll("[data-rm-name]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      af.receiptNames = af.receiptNames.filter((k) => k !== btn.dataset.rmName);
+      renderArchive();
+    });
+  });
+  host.querySelectorAll("[data-rm-store]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      af.storeKeys = af.storeKeys.filter((k) => k !== btn.dataset.rmStore);
+      renderArchive();
+    });
+  });
+  host.querySelectorAll("[data-rm-cat]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      af.categoryKeys = af.categoryKeys.filter((k) => k !== btn.dataset.rmCat);
+      renderArchive();
+    });
+  });
+  host.querySelectorAll("[data-rm-brand]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      af.brandKeys = af.brandKeys.filter((k) => k !== btn.dataset.rmBrand);
+      renderArchive();
+    });
+  });
+  host.querySelectorAll("[data-rm-prod]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      af.productKeys = af.productKeys.filter((k) => k !== btn.dataset.rmProd);
+      renderArchive();
+    });
+  });
+  host.querySelectorAll("[data-rm-adj]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      af.adjustmentKeys = af.adjustmentKeys.filter((k) => k !== btn.dataset.rmAdj);
+      renderArchive();
+    });
   });
 
   exportBtn?.addEventListener("click", () => {
-    const hasQuery = !!(af.searchQuery || "").trim();
-    const showItemMode = hasQuery && af.searchField !== "receipt";
-    const matchedItems = showItemMode ? filterArchivedItems() : [];
-    const filteredReceipts = showItemMode ? [] : filterReceipts();
-    const hasData = showItemMode ? matchedItems.length > 0 : filteredReceipts.length > 0;
+    const matchedItems = showDetailMode ? getMatchedEntries() : [];
+    const filteredReceipts = showDetailMode ? [] : getDisplayedReceipts();
+    const hasData = showDetailMode ? matchedItems.length > 0 : filteredReceipts.length > 0;
     if (!hasData) return;
 
-    const storeLabel = af.storeFilter === "all"
-      ? "Tutti i negozi"
-      : (storeFilterMap.get(af.storeFilter)?.name || "Negozio");
-    const dateLabel = getDateLabel();
+    const storeLabel = af.storeKeys.length === 1
+      ? (storeEntriesMap.get(af.storeKeys[0])?.name || "Negozio")
+      : "Tutti i negozi";
+    const dateLabel = getDateLabel(df);
+    let detailToken = "";
+    if (showDetailMode) {
+      if (af.productKeys.length === 1) detailToken = productEntriesMap.get(af.productKeys[0])?.itemName || "";
+      else if (af.brandKeys.length === 1) detailToken = brandEntriesMap.get(af.brandKeys[0])?.name || "";
+      else if (af.categoryKeys.length === 1) detailToken = catEntriesMap.get(af.categoryKeys[0])?.name || "";
+      else if (af.adjustmentKeys.length === 1) detailToken = adjustmentEntriesMap.get(af.adjustmentKeys[0])?.label || "";
+    }
 
-    const scopeSummary = showItemMode
-      ? (matchedItems.length === 1
+    let scopeSummary = "";
+    if (showDetailMode) {
+      if (hasAdjFilter && !hasItemFilter) {
+        scopeSummary = matchedItems.length === 1
+          ? "Verr\u00E0 esportata <strong>1 voce di cassa</strong> filtrata."
+          : `Verranno esportate <strong>${matchedItems.length} voci di cassa</strong> filtrate.`;
+      } else if (hasAdjFilter && hasItemFilter) {
+        scopeSummary = matchedItems.length === 1
+          ? "Verr\u00E0 esportata <strong>1 voce</strong> filtrata."
+          : `Verranno esportate <strong>${matchedItems.length} voci</strong> filtrate.`;
+      } else {
+        scopeSummary = matchedItems.length === 1
           ? "Verr\u00E0 esportato <strong>1 articolo</strong> filtrato."
-          : `Verranno esportati <strong>${matchedItems.length} articoli</strong> filtrati.`)
-      : (filteredReceipts.length === 1
-          ? "Verr\u00E0 esportato <strong>1 scontrino</strong> filtrato."
-          : `Verranno esportati <strong>${filteredReceipts.length} scontrini</strong> filtrati.`);
+          : `Verranno esportati <strong>${matchedItems.length} articoli</strong> filtrati.`;
+      }
+    } else {
+      scopeSummary = filteredReceipts.length === 1
+        ? "Verr\u00E0 esportato <strong>1 scontrino</strong> filtrato."
+        : `Verranno esportati <strong>${filteredReceipts.length} scontrini</strong> filtrati.`;
+    }
 
     const body = `
       <div class="export-archive-sheet">
@@ -1371,7 +1634,7 @@ export async function renderArchive() {
           try {
             const ok = await exportFilteredArchive({
               format,
-              mode: showItemMode ? "items" : "receipts",
+              mode: showDetailMode ? "items" : "receipts",
               receipts: filteredReceipts,
               matchedItems,
               pMap,
@@ -1381,8 +1644,7 @@ export async function renderArchive() {
               filterMeta: {
                 storeLabel,
                 dateLabel,
-                searchField: af.searchField,
-                searchQuery: (af.searchQuery || "").trim()
+                searchQuery: detailToken
               }
             });
             if (ok) closeModal(false);
@@ -1416,14 +1678,13 @@ export async function renderArchive() {
   delAllBtn?.addEventListener("click", async () => {
     const targets = getDisplayedReceipts();
     if (!targets.length) return;
-    const hasFilter = af.storeFilter !== "all" || isDateActive() || !!(af.searchQuery || "").trim();
-    const dlgTitle = hasFilter
+    const dlgTitle = anyFilterActive
       ? (targets.length === 1 ? "Elimina 1 scontrino filtrato" : `Elimina ${targets.length} scontrini filtrati`)
       : (targets.length === 1 ? "Elimina scontrino" : `Elimina tutti i ${targets.length} scontrini`);
-    const dlgMsg = hasFilter
+    const dlgMsg = anyFilterActive
       ? "Gli scontrini filtrati attualmente in elenco verranno rimossi dall\u2019archivio spese."
       : "Tutti gli scontrini presenti nell\u2019archivio spese verranno rimossi.";
-    const yes = await confirmDialog(dlgTitle, dlgMsg, hasFilter ? "Elimina" : "Elimina tutti", { cancelFirst: true, blueHeader: true });
+    const yes = await confirmDialog(dlgTitle, dlgMsg, anyFilterActive ? "Elimina" : "Elimina tutti", { cancelFirst: true, blueHeader: true });
     if (!yes) return;
     const deletedSnapshot = targets.map((r) => ({ ...r }));
     const tx = state.db.transaction("archivedReceipts", "readwrite");

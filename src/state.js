@@ -45,17 +45,23 @@ export const state = {
   storesSearchQuery: "",
   storesSelectedFilter: "all",
   archiveFilters: {
-    storeFilter: "all",
-    searchField: "receipt",
-    searchQuery: "",
-    dateFilter: { mode: "all", month: "", from: "", to: "", day: "" }
+    dateFilter: { mode: "all", month: "", from: "", to: "", day: "" },
+    receiptNames: [],
+    storeKeys: [],
+    categoryKeys: [],
+    brandKeys: [],
+    productKeys: [],
+    adjustmentKeys: []
   },
   statsFilters: {
     tab: "overview", // "overview" | "breakdown" | "prices"
     dateFilter: { mode: "all", month: "", from: "", to: "", day: "" },
+    receiptNames: [],
     storeKeys: [],
     categoryKeys: [],
-    receiptNames: [],
+    brandKeys: [],
+    productKeys: [],
+    adjustmentKeys: [],
     monthlyView: "chart", // "chart" | "list"
     summaryPeriod: "monthly", // "monthly" | "weekly"
     selectedMonthKey: "",

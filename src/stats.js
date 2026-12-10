@@ -12,19 +12,16 @@ import {
   moneyPerUnit,
   norm,
   searchNorm,
-  storeChipHtml,
-  storeHasColors
+  storeChipHtml
 } from "./calculations.js";
 import { getAll, putOne, settings } from "./storage.js";
 import {
   attachSearchAutocomplete,
   attachSearchClear,
-  closeModal,
-  forceUppercaseInput,
-  modal,
   releaseModalKeyboard,
   updateHeader
 } from "./ui.js";
+import { openCascadeFiltersSheet } from "./filtersSheet.js";
 import {
   computeReceiptTotals,
   fmtIsoDate,
@@ -425,15 +422,18 @@ function buildPeriodBarChartSvg(series, avgMinor, selectedKey, periodMode = "mon
   const svgH = 196;
   const plotH = svgH - padT - padB;
 
-  const maxData = series.reduce((mx, m) => Math.max(mx, m.spentMinor), 0);
-  const peak = Math.max(maxData, avgMinor || 0, 100);
-  const { yMax, ticks: yTicks } = computeBarChartYScale(peak, avgMinor, plotH, padT);
+  const isNegSeries = series.some((m) => m.spentMinor < 0) && !series.some((m) => m.spentMinor > 0);
+  const magOf = (minor) => (isNegSeries ? Math.max(0, -minor) : Math.max(0, minor));
+  const avgMag = isNegSeries ? Math.max(0, -(avgMinor || 0)) : Math.max(0, avgMinor || 0);
+  const maxData = series.reduce((mx, m) => Math.max(mx, magOf(m.spentMinor)), 0);
+  const peak = Math.max(maxData, avgMag, 100);
+  const { yMax, ticks: yTicks } = computeBarChartYScale(peak, avgMag, plotH, padT);
 
   const yFor = (minor) => padT + plotH - (Math.max(0, minor) / yMax) * plotH;
-  const avgY = avgMinor > 0 ? yFor(avgMinor) : null;
-  const avgLbl = avgY !== null ? fmtCompactEuro(avgMinor) : "";
+  const avgY = avgMag > 0 ? yFor(avgMag) : null;
+  const avgLbl = avgY !== null ? `${isNegSeries ? "\u2212" : ""}${fmtCompactEuro(avgMag)}` : "";
 
-  const tickLabels = yTicks.map((t) => fmtCompactEuro(t.val));
+  const tickLabels = yTicks.map((t) => `${isNegSeries && t.val > 0 ? "\u2212" : ""}${fmtCompactEuro(t.val)}`);
   const maxLblLen = Math.max(
     avgLbl.length,
     ...tickLabels.map((l) => l.length)
@@ -460,8 +460,9 @@ function buildPeriodBarChartSvg(series, avgMinor, selectedKey, periodMode = "mon
   const barsHtml = series.map((m, idx) => {
     const cx = plotPadL + idx * slotW + slotW / 2;
     const x = cx - barW / 2;
-    const rawH = (m.spentMinor / yMax) * plotH;
-    const h = m.spentMinor > 0 ? Math.max(4, rawH) : 2;
+    const barMag = magOf(m.spentMinor);
+    const rawH = (barMag / yMax) * plotH;
+    const h = barMag > 0 ? Math.max(4, rawH) : 2;
     const y = padT + plotH - h;
     const isSel = m.key === selectedKey;
     const isZero = m.spentMinor === 0;
@@ -473,7 +474,7 @@ function buildPeriodBarChartSvg(series, avgMinor, selectedKey, periodMode = "mon
       ? (idx === 0 || (idx > 0 && series[idx - 1].key.slice(0, 4) !== m.key.slice(0, 4)) || idx === count - 1)
       : (idx === 0 || m.key.slice(5, 7) === "01" || idx === count - 1);
     const ariaLbl = isWeekly ? fmtWeekFullTitle(m.key) : fmtYmLabel(m.key, true);
-    const valLbl = m.spentMinor > 0 ? fmtCompactEuro(m.spentMinor) : "";
+    const valLbl = barMag > 0 ? `${isNegSeries ? "\u2212" : ""}${fmtCompactEuro(barMag)}` : "";
     return `
       <g class="stats-bar-group${isSel ? " is-selected" : ""}${isZero ? " is-zero" : ""}" data-select-period="${esc(m.key)}" role="button" tabindex="0" aria-label="${esc(ariaLbl)}: ${esc(money(m.spentMinor))}">
         <rect x="${(cx - slotW / 2).toFixed(1)}" y="${padT}" width="${slotW.toFixed(1)}" height="${plotH + padB}" fill="transparent"/>
@@ -636,18 +637,21 @@ export async function renderStatsSection(host, opts = {}) {
       : []
   );
 
-  // Normalizzazione stato filtri Stats v. 2.12
+  // Normalizzazione stato filtri Stats v. 2.14
   const sf = state.statsFilters;
   if (!["overview", "breakdown", "prices"].includes(sf.tab)) sf.tab = "overview";
   if (!sf.dateFilter || typeof sf.dateFilter !== "object") {
     sf.dateFilter = { mode: "all", month: "", from: "", to: "", day: "" };
   }
-  if (!Array.isArray(sf.storeKeys)) sf.storeKeys = [];
-  if (!Array.isArray(sf.categoryKeys)) sf.categoryKeys = [];
   if (!Array.isArray(sf.receiptNames)) {
     const legacyName = typeof sf.receiptName === "string" ? searchNorm(sf.receiptName) : "";
     sf.receiptNames = legacyName ? [legacyName] : [];
   }
+  if (!Array.isArray(sf.storeKeys)) sf.storeKeys = [];
+  if (!Array.isArray(sf.categoryKeys)) sf.categoryKeys = [];
+  if (!Array.isArray(sf.brandKeys)) sf.brandKeys = [];
+  if (!Array.isArray(sf.productKeys)) sf.productKeys = [];
+  if (!Array.isArray(sf.adjustmentKeys)) sf.adjustmentKeys = [];
   if (!["chart", "list"].includes(sf.monthlyView)) sf.monthlyView = "chart";
   if (!["monthly", "weekly"].includes(sf.summaryPeriod)) sf.summaryPeriod = "monthly";
   if (sf.selectedMonthKey !== null && typeof sf.selectedMonthKey !== "string") sf.selectedMonthKey = "";
@@ -663,6 +667,9 @@ export async function renderStatsSection(host, opts = {}) {
   const storeEntriesMap = new Map();
   const catEntriesMap = new Map();
   const receiptNameEntriesMap = new Map();
+  const brandEntriesMap = new Map();
+  const productEntriesMap = new Map();
+  const adjustmentEntriesMap = new Map();
 
   const resolvedReceipts = receiptsRaw.map((r) => {
     const iso = receiptIsoDate(r);
@@ -694,8 +701,37 @@ export async function renderStatsSection(host, opts = {}) {
           isNone: res.categoryIsNone
         });
       }
+      const brandName = String(res.resolvedBrand || "").trim();
+      const brandKey = brandName ? `b:${searchNorm(brandName)}` : "__none__";
+      if (!brandEntriesMap.has(brandKey)) {
+        brandEntriesMap.set(brandKey, {
+          key: brandKey,
+          name: brandName || "Senza marca",
+          isNone: !brandName
+        });
+      }
       const prodKey = rawIt.productId || `snap:${norm(res.resolvedTitle)}|${norm(res.resolvedBrand)}`;
-      return { raw: rawIt, res, catKey, prodKey };
+      if (!productEntriesMap.has(prodKey)) {
+        productEntriesMap.set(prodKey, {
+          key: prodKey,
+          title: res.resolvedTitle,
+          itemName: res.resolvedItemName || res.resolvedTitle,
+          brand: brandName,
+          categoryName: res.resolvedCategoryName,
+          categoryIsNone: res.categoryIsNone
+        });
+      }
+      return { raw: rawIt, res, catKey, brandKey, prodKey };
+    });
+
+    const adjustments = (Array.isArray(r.adjustments) ? r.adjustments : []).map((rawAdj) => {
+      const type = rawAdj?.type === "deduct" ? "deduct" : "add";
+      const label = String(rawAdj?.label || "").trim() || (type === "deduct" ? "Detrazione di cassa" : "Aggiunta di cassa");
+      const adjKey = `${type}:${searchNorm(label)}`;
+      if (!adjustmentEntriesMap.has(adjKey)) {
+        adjustmentEntriesMap.set(adjKey, { key: adjKey, type, label });
+      }
+      return { raw: rawAdj, type, label, adjKey };
     });
 
     return {
@@ -709,14 +745,18 @@ export async function renderStatsSection(host, opts = {}) {
       name: recName,
       nameKey,
       tot,
-      items
+      items,
+      adjustments
     };
   });
 
   // Pulizia eventuali chiavi filtro obsolete
+  sf.receiptNames = sf.receiptNames.filter((k) => receiptNameEntriesMap.has(k));
   sf.storeKeys = sf.storeKeys.filter((k) => storeEntriesMap.has(k));
   sf.categoryKeys = sf.categoryKeys.filter((k) => catEntriesMap.has(k));
-  sf.receiptNames = sf.receiptNames.filter((k) => receiptNameEntriesMap.has(k));
+  sf.brandKeys = sf.brandKeys.filter((k) => brandEntriesMap.has(k));
+  sf.productKeys = sf.productKeys.filter((k) => productEntriesMap.has(k));
+  sf.adjustmentKeys = sf.adjustmentKeys.filter((k) => adjustmentEntriesMap.has(k));
 
   const storeEntries = [...storeEntriesMap.values()].sort((a, b) => {
     if (a.isNone && !b.isNone) return 1;
@@ -733,14 +773,35 @@ export async function renderStatsSection(host, opts = {}) {
     if (!a.isNone && b.isNone) return -1;
     return a.label.localeCompare(b.label, "it", { sensitivity: "base" });
   });
+  const brandEntries = [...brandEntriesMap.values()].sort((a, b) => {
+    if (a.isNone && !b.isNone) return 1;
+    if (!a.isNone && b.isNone) return -1;
+    return a.name.localeCompare(b.name, "it", { sensitivity: "base" });
+  });
+  const productEntries = [...productEntriesMap.values()].sort((a, b) =>
+    a.title.localeCompare(b.title, "it", { sensitivity: "base" }) ||
+    a.brand.localeCompare(b.brand, "it", { sensitivity: "base" })
+  );
+  const adjustmentEntries = [...adjustmentEntriesMap.values()].sort((a, b) =>
+    a.label.localeCompare(b.label, "it", { sensitivity: "base" }) ||
+    a.type.localeCompare(b.type)
+  );
+
+  const fmtSignedMoney = (minor) => (minor < 0 ? `\u2212${moneyGrouped(Math.abs(minor))}` : moneyGrouped(minor));
 
   // Funzione di valutazione di uno scontrino rispetto a un set di filtri
-  const evaluateReceipt = (rec, { storeSet, catSet, nameSet, checkDate, dateObj }) => {
+  const evaluateReceipt = (rec, { storeSet, catSet, nameSet, brandSet, productSet, adjSet, checkDate, dateObj }) => {
     if (checkDate && !matchesDateFilter(rec.iso, dateObj)) return null;
-    if (storeSet && storeSet.size > 0 && !storeSet.has(rec.storeKey)) return null;
     if (nameSet && nameSet.size > 0 && !nameSet.has(rec.nameKey)) return null;
+    if (storeSet && storeSet.size > 0 && !storeSet.has(rec.storeKey)) return null;
 
-    if (!catSet || catSet.size === 0) {
+    const hasCat = !!(catSet && catSet.size > 0);
+    const hasBrand = !!(brandSet && brandSet.size > 0);
+    const hasProd = !!(productSet && productSet.size > 0);
+    const hasItem = hasCat || hasBrand || hasProd;
+    const hasAdj = !!(adjSet && adjSet.size > 0);
+
+    if (!hasItem && !hasAdj) {
       const promoSavingsMinor = rec.tot.promoSavingsMinor;
       const additionsMinor = rec.tot.additionsMinor;
       const deductionsMinor = rec.tot.deductionsMinor;
@@ -756,18 +817,32 @@ export async function renderStatsSection(host, opts = {}) {
         itemsCount: rec.tot.itemsCount,
         itemsSubtotalMinor: rec.tot.itemsSubtotalMinor,
         hasAdjustments: additionsMinor > 0 || deductionsMinor > 0,
-        scopedItems: rec.items
+        scopedItems: rec.items,
+        scopedAdjustments: rec.adjustments
       };
     }
 
-    const scopedItems = rec.items.filter((it) => catSet.has(it.catKey));
-    if (!scopedItems.length) return null;
-    let spentMinor = 0;
+    const scopedItems = hasItem
+      ? rec.items.filter((it) => {
+          if (hasCat && !catSet.has(it.catKey)) return false;
+          if (hasBrand && !brandSet.has(it.brandKey)) return false;
+          if (hasProd && !productSet.has(it.prodKey)) return false;
+          return true;
+        })
+      : [];
+    const scopedAdjustments = hasAdj
+      ? rec.adjustments.filter((adj) => adjSet.has(adj.adjKey))
+      : [];
+
+    if (hasItem && !scopedItems.length) return null;
+    if (hasAdj && !scopedAdjustments.length) return null;
+
+    let itemsSpentMinor = 0;
     let listMinor = 0;
     let promoSavingsMinor = 0;
     for (const it of scopedItems) {
       const lineTotal = Number.isFinite(it.raw.lineTotalMinor) ? it.raw.lineTotalMinor : 0;
-      spentMinor += lineTotal;
+      itemsSpentMinor += lineTotal;
       const hasList = it.raw.listUnitPriceMinor !== null && it.raw.listUnitPriceMinor !== undefined;
       if (hasList) {
         const listLine = Number.isFinite(it.raw.listLineTotalMinor)
@@ -781,29 +856,54 @@ export async function renderStatsSection(host, opts = {}) {
         listMinor += lineTotal;
       }
     }
+
+    let additionsMinor = 0;
+    let deductionsMinor = 0;
+    for (const adj of scopedAdjustments) {
+      const amt = Math.max(0, Number(adj.raw?.amountMinor) || 0);
+      if (adj.type === "deduct") deductionsMinor += amt;
+      else additionsMinor += amt;
+    }
+
+    const spentMinor = itemsSpentMinor + additionsMinor - deductionsMinor;
+    const netSavingsMinor = promoSavingsMinor + deductionsMinor - additionsMinor;
+
     return {
       rec,
       spentMinor,
       listMinor,
       promoSavingsMinor,
-      additionsMinor: 0,
-      deductionsMinor: 0,
-      savingsMinor: promoSavingsMinor,
+      additionsMinor,
+      deductionsMinor,
+      savingsMinor: netSavingsMinor,
       itemsCount: scopedItems.length,
-      itemsSubtotalMinor: spentMinor,
-      hasAdjustments: false,
-      scopedItems
+      itemsSubtotalMinor: itemsSpentMinor,
+      hasAdjustments: additionsMinor > 0 || deductionsMinor > 0,
+      scopedItems,
+      scopedAdjustments
     };
   };
 
+  const activeNameSet = new Set(sf.receiptNames);
   const activeStoreSet = new Set(sf.storeKeys);
   const activeCatSet = new Set(sf.categoryKeys);
-  const activeNameSet = new Set(sf.receiptNames);
-  const hasCatFilter = activeCatSet.size > 0;
-  const hasStoreFilter = activeStoreSet.size > 0;
-  const hasDateFilter = isDateFilterActive(df);
+  const activeBrandSet = new Set(sf.brandKeys);
+  const activeProductSet = new Set(sf.productKeys);
+  const activeAdjSet = new Set(sf.adjustmentKeys);
   const hasNameFilter = activeNameSet.size > 0;
-  const advFilterCount = (hasStoreFilter ? 1 : 0) + (hasCatFilter ? 1 : 0) + (hasNameFilter ? 1 : 0);
+  const hasStoreFilter = activeStoreSet.size > 0;
+  const hasCatFilter = activeCatSet.size > 0;
+  const hasBrandFilter = activeBrandSet.size > 0;
+  const hasProductFilter = activeProductSet.size > 0;
+  const hasAdjFilter = activeAdjSet.size > 0;
+  const hasItemFilter = hasCatFilter || hasBrandFilter || hasProductFilter;
+  const hasDateFilter = isDateFilterActive(df);
+  const advFilterCount =
+    (hasNameFilter ? 1 : 0) +
+    (hasStoreFilter ? 1 : 0) +
+    (hasCatFilter ? 1 : 0) +
+    (hasBrandFilter ? 1 : 0) +
+    (hasProductFilter || hasAdjFilter ? 1 : 0);
   const anyFilterActive = hasDateFilter || advFilterCount > 0;
 
   if (!anyFilterActive) {
@@ -823,22 +923,31 @@ export async function renderStatsSection(host, opts = {}) {
 
   // Dataset a diversi livelli di perimetro
   const scopedNoDate = evalAll({
+    nameSet: activeNameSet,
     storeSet: activeStoreSet,
     catSet: activeCatSet,
-    nameSet: activeNameSet,
+    brandSet: activeBrandSet,
+    productSet: activeProductSet,
+    adjSet: activeAdjSet,
     checkDate: false
   });
   const scopedAllStoresInWindow = evalAll({
+    nameSet: activeNameSet,
     storeSet: null,
     catSet: activeCatSet,
-    nameSet: activeNameSet,
+    brandSet: activeBrandSet,
+    productSet: activeProductSet,
+    adjSet: activeAdjSet,
     checkDate: true,
     dateObj: df
   });
   const filteredEval = evalAll({
+    nameSet: activeNameSet,
     storeSet: activeStoreSet,
     catSet: activeCatSet,
-    nameSet: activeNameSet,
+    brandSet: activeBrandSet,
+    productSet: activeProductSet,
+    adjSet: activeAdjSet,
     checkDate: true,
     dateObj: df
   });
@@ -1021,7 +1130,7 @@ export async function renderStatsSection(host, opts = {}) {
     monthlySeries = allYms.map((ym) => byMonth.get(ym) || { key: ym, ym, spentMinor: 0, listMinor: 0, count: 0, itemsCount: 0, savingsMinor: 0 });
   }
   if (sf.selectedMonthKey !== null && !monthlySeries.some((m) => m.key === sf.selectedMonthKey)) {
-    const lastNonZero = [...monthlySeries].reverse().find((m) => m.spentMinor > 0);
+    const lastNonZero = [...monthlySeries].reverse().find((m) => m.spentMinor !== 0);
     sf.selectedMonthKey = lastNonZero ? lastNonZero.key : (monthlySeries[monthlySeries.length - 1]?.key || "");
   }
 
@@ -1037,7 +1146,7 @@ export async function renderStatsSection(host, opts = {}) {
     weeklySeries = allWks.map((wk) => byWeek.get(wk) || { key: wk, spentMinor: 0, listMinor: 0, count: 0, itemsCount: 0, savingsMinor: 0 });
   }
   if (sf.selectedWeekKey !== null && !weeklySeries.some((w) => w.key === sf.selectedWeekKey)) {
-    const lastNonZeroW = [...weeklySeries].reverse().find((w) => w.spentMinor > 0);
+    const lastNonZeroW = [...weeklySeries].reverse().find((w) => w.spentMinor !== 0);
     sf.selectedWeekKey = lastNonZeroW ? lastNonZeroW.key : (weeklySeries[weeklySeries.length - 1]?.key || "");
   }
 
@@ -1045,12 +1154,14 @@ export async function renderStatsSection(host, opts = {}) {
   const storeMetricValOf = (row) => (sf.storeSortMetric === "count" ? row.count : (sf.storeSortMetric === "items" ? row.itemsCount : row.spentMinor));
   const storeRows = [...byStore.values()].map((s) => ({
     ...s,
-    pctSpent: storeDenomSpent > 0 ? (s.spentMinor / storeDenomSpent) * 100 : 0,
+    pctSpent: storeDenomSpent > 0
+      ? (s.spentMinor / storeDenomSpent) * 100
+      : (storeDenomSpent < 0 ? (Math.abs(s.spentMinor) / Math.abs(storeDenomSpent)) * 100 : 0),
     pctCount: storeDenomCount > 0 ? (s.count / storeDenomCount) * 100 : 0,
     pctItems: storeDenomItems > 0 ? (s.itemsCount / storeDenomItems) * 100 : 0
   }));
-  storeRows.sort((a, b) => storeMetricValOf(b) - storeMetricValOf(a) || b.spentMinor - a.spentMinor || b.count - a.count);
-  const maxStoreMetric = Math.max(1, storeRows[0] ? storeMetricValOf(storeRows[0]) : 1);
+  storeRows.sort((a, b) => Math.abs(storeMetricValOf(b)) - Math.abs(storeMetricValOf(a)) || Math.abs(b.spentMinor) - Math.abs(a.spentMinor) || b.count - a.count);
+  const maxStoreMetric = Math.max(1, ...storeRows.map((r) => Math.abs(storeMetricValOf(r))));
 
   const deptMetricValOf = (row) => (sf.deptSortMetric === "count" ? row.receiptCount : (sf.deptSortMetric === "items" ? row.itemsCount : row.spentMinor));
   const catRows = [...byCategory.values()].sort((a, b) => deptMetricValOf(b) - deptMetricValOf(a) || b.spentMinor - a.spentMinor || b.itemsCount - a.itemsCount);
@@ -1116,8 +1227,15 @@ export async function renderStatsSection(host, opts = {}) {
     sf.selectedPricePointIdx = -1;
   }
 
-  // Chip dei filtri attivi (rimovibili con un tap)
+  // Chip dei filtri attivi (ordine a cascata, rimovibili con un tap)
   const activeFilterChips = [];
+  for (const nk of sf.receiptNames) {
+    const nm = receiptNameEntriesMap.get(nk);
+    if (nm) {
+      const chipTxt = nm.isNone ? esc(nm.label) : `\u201C${esc(nm.label)}\u201D`;
+      activeFilterChips.push(`<button type="button" class="stats-active-chip is-name" data-rm-name="${esc(nk)}" title="Rimuovi filtro nome spesa"><span>${chipTxt}</span><span class="stats-chip-x" aria-hidden="true">\u00D7</span></button>`);
+    }
+  }
   for (const sk of sf.storeKeys) {
     const st = storeEntriesMap.get(sk);
     if (st) {
@@ -1130,26 +1248,35 @@ export async function renderStatsSection(host, opts = {}) {
       activeFilterChips.push(`<button type="button" class="stats-active-chip is-cat" data-rm-cat="${esc(ck)}" title="Rimuovi filtro reparto"><span>${esc(ct.name)}</span><span class="stats-chip-x" aria-hidden="true">\u00D7</span></button>`);
     }
   }
-  for (const nk of sf.receiptNames) {
-    const nm = receiptNameEntriesMap.get(nk);
-    if (nm) {
-      const chipTxt = nm.isNone ? esc(nm.label) : `\u201C${esc(nm.label)}\u201D`;
-      activeFilterChips.push(`<button type="button" class="stats-active-chip is-name" data-rm-name="${esc(nk)}" title="Rimuovi filtro nome spesa"><span>${chipTxt}</span><span class="stats-chip-x" aria-hidden="true">\u00D7</span></button>`);
+  for (const bk of sf.brandKeys) {
+    const br = brandEntriesMap.get(bk);
+    if (br) {
+      activeFilterChips.push(`<button type="button" class="stats-active-chip is-brand" data-rm-brand="${esc(bk)}" title="Rimuovi filtro marca"><span>${esc(br.name)}</span><span class="stats-chip-x" aria-hidden="true">\u00D7</span></button>`);
+    }
+  }
+  for (const pk of sf.productKeys) {
+    const pr = productEntriesMap.get(pk);
+    if (pr) {
+      activeFilterChips.push(`<button type="button" class="stats-active-chip is-prod" data-rm-prod="${esc(pk)}" title="Rimuovi filtro articolo"><span>${esc(pr.title)}</span><span class="stats-chip-x" aria-hidden="true">\u00D7</span></button>`);
+    }
+  }
+  for (const ak of sf.adjustmentKeys) {
+    const adj = adjustmentEntriesMap.get(ak);
+    if (adj) {
+      activeFilterChips.push(`<button type="button" class="stats-active-chip is-adj" data-rm-adj="${esc(ak)}" title="Rimuovi filtro voce di cassa"><span>${esc(adj.label)}</span><span class="stats-chip-x" aria-hidden="true">\u00D7</span></button>`);
     }
   }
 
-  const scopeMetaParts = [
-    `${filteredEval.length} ${filteredEval.length === 1 ? "spesa" : "spese"}`,
-    `${totalItemsCount} ${totalItemsCount === 1 ? "articolo" : "articoli"}`
-  ];
-  if (filteredEval.length) {
-    scopeMetaParts.push(`${fmtShortIsoDate(span.startIso)}\u2013${fmtShortIsoDate(span.endIso)}`);
-  }
+  const scopePeriodText = filteredEval.length
+    ? `${fmtShortIsoDate(span.startIso)}\u2013${fmtShortIsoDate(span.endIso)}`
+    : "";
 
   const buildMonthInspectorInnerHtml = (selItem, isWeekly, activeAvgMinor) => {
     if (!selItem) {
       return `
-        <span class="stats-eyebrow">Dettagli selezione</span>
+        <div class="stats-insp-head">
+          <span class="stats-insp-widget-title">Dettagli selezione</span>
+        </div>
         <span class="stats-insp-empty muted small">Tocca una barra del grafico per visualizzarne i dettagli</span>
       `;
     }
@@ -1165,7 +1292,7 @@ export async function renderStatsSection(host, opts = {}) {
         : "");
     return `
       <div class="stats-insp-head">
-        <span class="stats-eyebrow">Dettagli selezione</span>
+        <span class="stats-insp-widget-title">Dettagli selezione</span>
         ${selAvgDelta.has ? `
           <div class="stats-delta-line ${selAvgDelta.tone} tnum">
             <span aria-hidden="true">${selAvgDelta.arrow}</span>
@@ -1176,7 +1303,7 @@ export async function renderStatsSection(host, opts = {}) {
       </div>
       <div class="stats-insp-main">
         <strong class="stats-insp-title${isWeekly ? " tnum" : ""}">${esc(isWeekly ? fmtWeekFullTitle(selItem.key) : fmtYmLabel(selItem.key, true))}</strong>
-        <span class="stats-insp-val tnum">${moneyGrouped(selItem.spentMinor)}</span>
+        <span class="stats-insp-val tnum">${fmtSignedMoney(selItem.spentMinor)}</span>
       </div>
       <div class="stats-insp-sub tnum">
         <span>${selItem.count} ${selItem.count === 1 ? "spesa" : "spese"} <span class="meta-sep" aria-hidden="true">\u00B7</span> ${selItem.itemsCount} ${selItem.itemsCount === 1 ? "articolo" : "articoli"}</span>
@@ -1198,19 +1325,29 @@ export async function renderStatsSection(host, opts = {}) {
     const selIdx = activeSeries.findIndex((m) => m.key === activeSelectedKey);
     const selItem = selIdx >= 0 ? activeSeries[selIdx] : null;
 
-    const periodMax = Math.max(1, ...activeSeries.map((m) => m.spentMinor));
+    const periodMax = Math.max(1, ...activeSeries.map((m) => Math.abs(m.spentMinor)));
     const periodListRows = [...activeSeries].reverse().map((m) => {
-      const barPct = m.spentMinor > 0 ? Math.max(3, Math.round((m.spentMinor / periodMax) * 100)) : 0;
+      const barPct = m.spentMinor !== 0 ? Math.max(3, Math.round((Math.abs(m.spentMinor) / periodMax) * 100)) : 0;
       const periodName = isWeekly
         ? `${fmtWeekRangeShort(m.key)} ${fmtWeekYearLabel(m.key)}`
         : `${IT_MONTHS_FULL[Number(m.key.slice(5, 7)) - 1] || m.key.slice(5, 7)} ${m.key.slice(0, 4)}`;
       const savPct = m.listMinor > 0 ? (m.savingsMinor / m.listMinor) * 100 : 0;
-      const savTxt = m.spentMinor === 0
-        ? "\u2014"
-        : (savPct > 0.005
-          ? `\u2212${fmtPctFixed(savPct, 1)}`
-          : (savPct < -0.005 ? `+${fmtPctFixed(Math.abs(savPct), 1)}` : fmtPctFixed(0, 1)));
-      const savCls = savPct > 0.005 ? "is-green" : (savPct < -0.005 ? "adj-amt-add" : "muted");
+      let savHtml = "\u2014";
+      let savCls = "muted";
+      if (m.spentMinor !== 0 || m.savingsMinor !== 0) {
+        if (m.savingsMinor > 0) {
+          const pctPart = m.listMinor > 0 ? `<span class="stats-m-sav-pct">(\u2212${fmtPctFixed(savPct, 1)})</span> ` : "";
+          savHtml = `${pctPart}\u2212${moneyGrouped(m.savingsMinor)}`;
+          savCls = "is-green";
+        } else if (m.savingsMinor < 0) {
+          const pctPart = m.listMinor > 0 ? `<span class="stats-m-sav-pct">(+${fmtPctFixed(Math.abs(savPct), 1)})</span> ` : "";
+          savHtml = `${pctPart}+${moneyGrouped(Math.abs(m.savingsMinor))}`;
+          savCls = "adj-amt-add";
+        } else {
+          savHtml = `<span class="stats-m-sav-pct">(${fmtPctFixed(0, 1)})</span> ${moneyGrouped(0)}`;
+          savCls = "muted";
+        }
+      }
       return `
         <div class="stats-m-row${m.spentMinor === 0 ? " is-zero" : ""}">
           <div class="stats-m-grid">
@@ -1219,8 +1356,8 @@ export async function renderStatsSection(host, opts = {}) {
               <span class="stats-m-sub muted tnum">${m.count} ${m.count === 1 ? "spesa" : "spese"}</span>
             </div>
             <div class="stats-m-col-amount tnum">
-              <strong class="stats-m-amt-val">${moneyGrouped(m.spentMinor)}</strong>
-              <span class="stats-m-sub ${savCls}">${esc(savTxt)}</span>
+              <strong class="stats-m-amt-val">${fmtSignedMoney(m.spentMinor)}</strong>
+              <span class="stats-m-sub stats-m-sav ${savCls}">${savHtml}</span>
             </div>
           </div>
           <div class="bar-track stats-thin-track"><div class="bar-fill" style="width:${barPct}%"></div></div>
@@ -1236,13 +1373,14 @@ export async function renderStatsSection(host, opts = {}) {
       ? `\u2212${fmtPctFixed(promoSavingsPct, 1)}`
       : (promoSavingsPct < -0.005 ? `+${fmtPctFixed(Math.abs(promoSavingsPct), 1)}` : fmtPctFixed(0, 1));
 
-    const addTone = !hasCatFilter && totalAdditionsMinor > 0 ? "is-bad" : "is-zero";
-    const addAmtTxt = hasCatFilter
+    const showAdjBreakdown = !hasItemFilter || hasAdjFilter;
+    const addTone = showAdjBreakdown && totalAdditionsMinor > 0 ? "is-bad" : "is-zero";
+    const addAmtTxt = !showAdjBreakdown
       ? "\u2014"
       : (totalAdditionsMinor > 0 ? `+${moneyGrouped(totalAdditionsMinor)}` : moneyGrouped(0));
 
-    const deductTone = !hasCatFilter && totalDeductionsMinor > 0 ? "is-good" : "is-zero";
-    const deductAmtTxt = hasCatFilter
+    const deductTone = showAdjBreakdown && totalDeductionsMinor > 0 ? "is-good" : "is-zero";
+    const deductAmtTxt = !showAdjBreakdown
       ? "\u2014"
       : (totalDeductionsMinor > 0 ? `\u2212${moneyGrouped(totalDeductionsMinor)}` : moneyGrouped(0));
 
@@ -1254,14 +1392,26 @@ export async function renderStatsSection(host, opts = {}) {
       ? `\u2212${fmtPctFixed(savingsPct, 1)}`
       : (savingsPct < -0.005 ? `+${fmtPctFixed(Math.abs(savingsPct), 1)}` : fmtPctFixed(0, 1));
 
+    const heroFootnote = hasItemFilter && !hasAdjFilter
+      ? "Totali e promo calcolati sugli articoli filtrati; aggiunte e detrazioni escluse perch\u00E9 riferite all\u2019intero scontrino."
+      : (hasAdjFilter && !hasItemFilter
+        ? "Totali calcolati sulle sole voci di cassa filtrate."
+        : (hasItemFilter && hasAdjFilter
+          ? "Totali calcolati sugli articoli e sulle voci di cassa filtrati."
+          : ""));
+
     return `
       <section class="card stats-hero-card">
         <div class="stats-hero-top">
           <div class="stats-hero-top-row">
             <span class="stats-hero-eyebrow">Totale speso</span>
-            <span class="stats-hero-count-pill tnum">${filteredEval.length} ${filteredEval.length === 1 ? "spesa" : "spese"}</span>
+            <span class="stats-hero-count-pill tnum">
+              <span>${filteredEval.length} ${filteredEval.length === 1 ? "spesa" : "spese"}</span>
+              <span class="stats-hero-pill-sep" aria-hidden="true">\u00B7</span>
+              <span>${totalItemsCount} ${totalItemsCount === 1 ? "articolo" : "articoli"}</span>
+            </span>
           </div>
-          <strong class="stats-hero-amount tnum kpi-val-fit">${moneyGrouped(totalSpentMinor)}</strong>
+          <strong class="stats-hero-amount tnum kpi-val-fit">${fmtSignedMoney(totalSpentMinor)}</strong>
         </div>
 
         <div class="stats-hero-breakdown">
@@ -1306,7 +1456,7 @@ export async function renderStatsSection(host, opts = {}) {
           </div>
         </div>
 
-        ${hasCatFilter ? `<div class="stats-hero-footnote">Totali e promo calcolati sui reparti selezionati; aggiunte e detrazioni escluse perch\u00E9 riferite all\u2019intero scontrino.</div>` : ""}
+        ${heroFootnote ? `<div class="stats-hero-footnote">${esc(heroFootnote)}</div>` : ""}
       </section>
 
       <div class="stats-pace-grid">
@@ -1318,10 +1468,10 @@ export async function renderStatsSection(host, opts = {}) {
             </span>
             ${span.days < 30 ? `<span class="stats-pace-note tnum">&lt;30 gg</span>` : ""}
           </div>
-          <strong class="stats-pace-val tnum kpi-val-fit">${moneyGrouped(avgMonthlyMinor)}</strong>
+          <strong class="stats-pace-val tnum kpi-val-fit">${fmtSignedMoney(avgMonthlyMinor)}</strong>
           <div class="stats-pace-compare">
             <span class="stats-pace-compare-lbl muted small">${esc(compareLabel)}</span>
-            <strong class="stats-pace-compare-amt small tnum">${span.includesToday ? moneyGrouped(last30Minor) : moneyGrouped(histAvgMonthlyMinor)}</strong>
+            <strong class="stats-pace-compare-amt small tnum">${span.includesToday ? fmtSignedMoney(last30Minor) : fmtSignedMoney(histAvgMonthlyMinor)}</strong>
             ${hasDelta ? `
               <div class="stats-delta-line ${deltaTone} tnum">
                 <span aria-hidden="true">${deltaArrow}</span>
@@ -1340,10 +1490,10 @@ export async function renderStatsSection(host, opts = {}) {
             </span>
             ${span.days < 7 ? `<span class="stats-pace-note tnum">&lt;7 gg</span>` : ""}
           </div>
-          <strong class="stats-pace-val tnum kpi-val-fit">${moneyGrouped(avgWeeklyMinor)}</strong>
+          <strong class="stats-pace-val tnum kpi-val-fit">${fmtSignedMoney(avgWeeklyMinor)}</strong>
           <div class="stats-pace-compare">
             <span class="stats-pace-compare-lbl muted small">${esc(weekCompareLabel)}</span>
-            <strong class="stats-pace-compare-amt small tnum">${span.includesToday ? moneyGrouped(last7Minor) : moneyGrouped(histAvgWeeklyMinor)}</strong>
+            <strong class="stats-pace-compare-amt small tnum">${span.includesToday ? fmtSignedMoney(last7Minor) : fmtSignedMoney(histAvgWeeklyMinor)}</strong>
             ${hasWeekDelta ? `
               <div class="stats-delta-line ${weekDeltaTone} tnum">
                 <span aria-hidden="true">${weekDeltaArrow}</span>
@@ -1418,12 +1568,14 @@ export async function renderStatsSection(host, opts = {}) {
       ? String(totalStoreCount)
       : (sf.storeSortMetric === "items"
         ? String(totalStoreItems)
-        : moneyGrouped(totalStoreSpent));
+        : fmtSignedMoney(totalStoreSpent));
     const totalStorePct = sf.storeSortMetric === "count"
       ? (storeDenomCount > 0 ? (totalStoreCount / storeDenomCount) * 100 : 0)
       : (sf.storeSortMetric === "items"
         ? (storeDenomItems > 0 ? (totalStoreItems / storeDenomItems) * 100 : 0)
-        : (storeDenomSpent > 0 ? (totalStoreSpent / storeDenomSpent) * 100 : 0));
+        : (storeDenomSpent > 0
+          ? (totalStoreSpent / storeDenomSpent) * 100
+          : (storeDenomSpent < 0 ? (Math.abs(totalStoreSpent) / Math.abs(storeDenomSpent)) * 100 : 0)));
 
     // Barra proporzionale multi-segmento per Reparti (KPI 5)
     const stackedMax = Math.min(10, catRows.length);
@@ -1508,7 +1660,7 @@ export async function renderStatsSection(host, opts = {}) {
         <div class="stats-store-list">
           ${storeRows.map((row) => {
             const metricVal = storeMetricValOf(row);
-            const wPct = metricVal > 0 ? Math.max(4, Math.round((metricVal / maxStoreMetric) * 100)) : 0;
+            const wPct = metricVal !== 0 ? Math.max(4, Math.round((Math.abs(metricVal) / maxStoreMetric) * 100)) : 0;
             const barColor = row.store.bgColor || "#174f86";
             const pctVal = sf.storeSortMetric === "count"
               ? row.pctCount
@@ -1517,7 +1669,7 @@ export async function renderStatsSection(host, opts = {}) {
               ? String(row.count)
               : (sf.storeSortMetric === "items"
                 ? String(row.itemsCount)
-                : moneyGrouped(row.spentMinor));
+                : fmtSignedMoney(row.spentMinor));
             return `
               <div class="stats-store-item">
                 <div class="stats-store-item-head">
@@ -1557,7 +1709,7 @@ export async function renderStatsSection(host, opts = {}) {
 
         ${stackDenom > 0 ? `<div class="stats-stacked-bar" aria-hidden="true">${stackedSegments.join("")}</div>` : ""}
 
-        <div class="stats-dept-list">
+        <div class="stats-dept-list" id="statsDeptList">
           ${visibleCats.map((row, idx) => {
             const metricVal = deptMetricValOf(row);
             const share = pctDenom > 0 ? (metricVal / pctDenom) * 100 : 0;
@@ -1599,7 +1751,7 @@ export async function renderStatsSection(host, opts = {}) {
             ${sf.showAllCats ? "Mostra solo i primi 10 reparti" : `Mostra tutti i ${catRows.length} reparti`}
           </button>
         ` : ""}
-        ${anyAdjustments && !hasCatFilter && sf.deptSortMetric === "spent" ? `<div class="stats-footnote">Percentuali calcolate sul subtotale articoli (escluse aggiunte/detrazioni di cassa).</div>` : ""}
+        ${anyAdjustments && !hasItemFilter && sf.deptSortMetric === "spent" ? `<div class="stats-footnote">Percentuali calcolate sul subtotale articoli (escluse aggiunte/detrazioni di cassa).</div>` : ""}
       </section>
     `;
   };
@@ -1647,9 +1799,8 @@ export async function renderStatsSection(host, opts = {}) {
       <div class="stats-page-head">
         <div class="stats-page-head-main">
           <h1 class="archive-page-title">Statistiche</h1>
-          <div class="stats-scope-line tnum">${esc(scopeMetaParts.join(" \u00B7 "))}</div>
+          ${scopePeriodText ? `<div class="stats-scope-line tnum">${esc(scopePeriodText)}</div>` : ""}
         </div>
-        <button type="button" class="icon-btn-subtle filters-reset-btn${anyFilterActive ? "" : " dim"}" id="statsResetFiltersBtn" ${anyFilterActive ? "" : "disabled"} aria-label="Azzera filtri" title="Azzera filtri">${SVG_FILTER_CLEAR}</button>
       </div>
 
       <div class="stats-filter-bar">
@@ -1661,6 +1812,7 @@ export async function renderStatsSection(host, opts = {}) {
           <span>Filtri</span>
           ${advFilterCount > 0 ? `<span class="stats-adv-badge tnum">${advFilterCount}</span>` : ""}
         </button>
+        <button type="button" class="icon-btn-subtle filters-reset-btn${anyFilterActive ? "" : " dim"}" id="statsResetFiltersBtn" ${anyFilterActive ? "" : "disabled"} aria-label="Azzera filtri" title="Azzera filtri">${SVG_FILTER_CLEAR}</button>
       </div>
 
       ${activeFilterChips.length ? `<div class="stats-active-chips">${activeFilterChips.join("")}</div>` : ""}
@@ -1699,6 +1851,24 @@ export async function renderStatsSection(host, opts = {}) {
 
   fitSingleLineTitles(host);
 
+  // Calibra le colonne fisse della tabella Reparti sull'effettiva larghezza massima dei valori
+  // così il nome reparto ha tutto lo spazio disponibile fino alla colonna valori
+  const deptListEl = $("#statsDeptList");
+  if (deptListEl) {
+    let maxValW = 0;
+    let maxPctW = 0;
+    deptListEl.querySelectorAll(".stats-dept-metric-val").forEach((el) => {
+      const w = el.getBoundingClientRect().width;
+      if (w > maxValW) maxValW = w;
+    });
+    deptListEl.querySelectorAll(".stats-dept-pct").forEach((el) => {
+      const w = el.getBoundingClientRect().width;
+      if (w > maxPctW) maxPctW = w;
+    });
+    if (maxValW > 0) deptListEl.style.setProperty("--dept-val-w", `${Math.ceil(maxValW) + 2}px`);
+    if (maxPctW > 0) deptListEl.style.setProperty("--dept-pct-w", `${Math.ceil(maxPctW) + 2}px`);
+  }
+
   // Eventi Tab
   host.querySelectorAll("[data-stats-tab]").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -1719,16 +1889,23 @@ export async function renderStatsSection(host, opts = {}) {
     );
   });
 
-  // Evento Sheet Filtri Avanzati (Negozi, Reparti, Nome spesa)
+  // Evento Sheet Filtri Avanzati a cascata (Spese > Negozi > Reparti > Marca > Articoli + Voci di cassa)
   $("#statsAdvFiltersBtn")?.addEventListener("click", () => {
-    openStatsFiltersSheet({
+    openCascadeFiltersSheet({
+      title: "Filtri Statistiche",
       resolvedReceipts,
       storeEntries,
       catEntries,
       receiptNameEntries,
-      sf,
+      brandEntries,
+      productEntries,
+      adjustmentEntries,
+      filterState: sf,
       df,
+      periodLabel: getDateFilterLabel(df),
       evaluateReceipt,
+      includeAdjustments: true,
+      detailModeForRows: false,
       onApply: () => renderStatsSection(host, { syncPriceScope: true })
     });
   });
@@ -1740,14 +1917,23 @@ export async function renderStatsSection(host, opts = {}) {
     df.from = "";
     df.to = "";
     df.day = "";
+    sf.receiptNames = [];
     sf.storeKeys = [];
     sf.categoryKeys = [];
-    sf.receiptNames = [];
+    sf.brandKeys = [];
+    sf.productKeys = [];
+    sf.adjustmentKeys = [];
     sf.priceRespectFilters = false;
     renderStatsSection(host, { syncPriceScope: true });
   });
 
   // Rimozione rapida singolo chip filtro attivo
+  host.querySelectorAll("[data-rm-name]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      sf.receiptNames = sf.receiptNames.filter((k) => k !== btn.dataset.rmName);
+      renderStatsSection(host);
+    });
+  });
   host.querySelectorAll("[data-rm-store]").forEach((btn) => {
     btn.addEventListener("click", () => {
       sf.storeKeys = sf.storeKeys.filter((k) => k !== btn.dataset.rmStore);
@@ -1760,9 +1946,21 @@ export async function renderStatsSection(host, opts = {}) {
       renderStatsSection(host);
     });
   });
-  host.querySelectorAll("[data-rm-name]").forEach((btn) => {
+  host.querySelectorAll("[data-rm-brand]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      sf.receiptNames = sf.receiptNames.filter((k) => k !== btn.dataset.rmName);
+      sf.brandKeys = sf.brandKeys.filter((k) => k !== btn.dataset.rmBrand);
+      renderStatsSection(host);
+    });
+  });
+  host.querySelectorAll("[data-rm-prod]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      sf.productKeys = sf.productKeys.filter((k) => k !== btn.dataset.rmProd);
+      renderStatsSection(host);
+    });
+  });
+  host.querySelectorAll("[data-rm-adj]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      sf.adjustmentKeys = sf.adjustmentKeys.filter((k) => k !== btn.dataset.rmAdj);
       renderStatsSection(host);
     });
   });
@@ -2324,413 +2522,4 @@ function wirePricesTab({ archivedProductMap, archivedProductsList, sf, host, fav
 
   renderQueryList();
   renderSelectedProductHistory();
-}
-
-function openStatsFiltersSheet({ resolvedReceipts, storeEntries, catEntries, receiptNameEntries, sf, df, evaluateReceipt, onApply }) {
-  const draftStores = new Set(sf.storeKeys || []);
-  const draftCats = new Set(sf.categoryKeys || []);
-  const draftNames = new Set(sf.receiptNames || []);
-
-  const filterConfigs = [
-    {
-      id: "statsAdvStores",
-      key: "stores",
-      title: "Negozi",
-      icon: ICONS.store,
-      allLabel: "Tutti i negozi",
-      gender: "m",
-      draftSet: draftStores,
-      options: storeEntries.map((st) => ({
-        key: st.key,
-        label: st.name,
-        isNone: !!st.isNone,
-        dotColor: (!st.isNone && storeHasColors(st)) ? st.bgColor : "",
-        chipHtml: (!st.isNone && storeHasColors(st)) ? storeChipHtml(st, { defaultBold: true }) : ""
-      }))
-    },
-    {
-      id: "statsAdvCats",
-      key: "cats",
-      title: "Reparti",
-      icon: ICONS.tag,
-      allLabel: "Tutti i reparti",
-      gender: "m",
-      searchMaxLength: 25,
-      searchUppercase: true,
-      draftSet: draftCats,
-      options: catEntries.map((ct) => ({
-        key: ct.key,
-        label: ct.name,
-        isNone: !!ct.isNone,
-        dotColor: "",
-        chipHtml: ""
-      }))
-    },
-    {
-      id: "statsAdvNames",
-      key: "names",
-      title: "Spese",
-      fullTitle: "Nome spesa",
-      icon: ICONS.receipt,
-      allLabel: "Tutte le spese",
-      gender: "f",
-      draftSet: draftNames,
-      options: receiptNameEntries.map((nm) => ({
-        key: nm.key,
-        label: nm.label,
-        isNone: !!nm.isNone,
-        dotColor: "",
-        chipHtml: ""
-      }))
-    }
-  ];
-
-  // Tab iniziale intelligente: se solo un filtro ha selezioni attive, aprilo subito
-  let activeTabKey = "stores";
-  if (draftStores.size === 0 && draftCats.size > 0 && draftNames.size === 0) activeTabKey = "cats";
-  else if (draftStores.size === 0 && draftCats.size === 0 && draftNames.size > 0) activeTabKey = "names";
-
-  const searchQueries = { stores: "", cats: "", names: "" };
-
-  const computeLiveSummary = () => {
-    let cnt = 0;
-    let spentMinor = 0;
-    for (const rec of resolvedReceipts) {
-      const ev = evaluateReceipt(rec, {
-        storeSet: draftStores,
-        catSet: draftCats,
-        nameSet: draftNames,
-        checkDate: true,
-        dateObj: df
-      });
-      if (ev) {
-        cnt++;
-        spentMinor += ev.spentMinor;
-      }
-    }
-    return { cnt, spentMinor };
-  };
-
-  // Conteggi incrociati dinamici: valuta ogni opzione rispetto agli altri filtri attivi + periodo
-  const computeCrossCounts = (dimKey) => {
-    const map = new Map();
-    const useStores = dimKey === "stores" ? null : draftStores;
-    const useCats = dimKey === "cats" ? null : draftCats;
-    const useNames = dimKey === "names" ? null : draftNames;
-
-    for (const rec of resolvedReceipts) {
-      const ev = evaluateReceipt(rec, {
-        storeSet: useStores,
-        catSet: useCats,
-        nameSet: useNames,
-        checkDate: true,
-        dateObj: df
-      });
-      if (!ev) continue;
-      if (dimKey === "stores") {
-        map.set(rec.storeKey, (map.get(rec.storeKey) || 0) + 1);
-      } else if (dimKey === "names") {
-        map.set(rec.nameKey, (map.get(rec.nameKey) || 0) + 1);
-      } else if (dimKey === "cats") {
-        const seenCats = new Set();
-        for (const it of rec.items) {
-          if (!seenCats.has(it.catKey)) {
-            seenCats.add(it.catKey);
-            map.set(it.catKey, (map.get(it.catKey) || 0) + 1);
-          }
-        }
-      }
-    }
-    return map;
-  };
-
-  const periodLabel = getDateFilterLabel(df);
-
-  const buildPanelHtml = (cfg) => {
-    const showSearch = cfg.options.length > 5;
-    const searchMaxAttr = Number.isInteger(cfg.searchMaxLength) && cfg.searchMaxLength > 0 ? ` maxlength="${cfg.searchMaxLength}"` : "";
-    const searchUpperAttr = cfg.searchUppercase ? ' autocapitalize="characters"' : "";
-    const searchCls = cfg.searchUppercase ? "stats-adv-search-inp force-upper" : "stats-adv-search-inp";
-    return `
-      <div class="stats-adv-panel${cfg.key === activeTabKey ? " is-active" : ""}" data-adv-panel="${cfg.key}" ${cfg.key === activeTabKey ? "" : "hidden"}>
-        <div class="stats-adv-panel-bar">
-          <span class="stats-adv-panel-status tnum" id="${cfg.id}Status"></span>
-          <button type="button" class="stats-adv-panel-clear" data-adv-clear-dim="${cfg.key}" disabled>Tutti</button>
-        </div>
-        ${showSearch ? `
-          <div class="stats-adv-search-wrap">
-            <span class="stats-adv-search-ico" aria-hidden="true">${ICONS.search}</span>
-            <input type="text" class="${searchCls}" data-adv-search="${cfg.key}" data-no-global-undo="1" placeholder="Filtra ${(cfg.fullTitle || cfg.title).toLowerCase()}\u2026" autocomplete="off"${searchMaxAttr}${searchUpperAttr}>
-            <button type="button" class="stats-adv-search-clr" data-adv-search-clr="${cfg.key}" hidden aria-label="Cancella testo">\u00D7</button>
-          </div>
-        ` : ""}
-        <div class="stats-adv-opt-list" id="${cfg.id}List" role="listbox" aria-multiselectable="true" aria-label="${esc(cfg.fullTitle || cfg.title)}">
-          ${cfg.options.map((opt) => `
-            <label class="stats-adv-opt-row" data-adv-opt-row="${cfg.key}" data-adv-opt-key="${esc(opt.key)}" data-adv-opt-label="${esc(opt.label)}">
-              <input type="checkbox" class="cb-3d" data-adv-cb="${cfg.key}" value="${esc(opt.key)}">
-              <span class="stats-adv-opt-main${opt.isNone ? " it" : ""}">
-                ${opt.chipHtml ? `<span class="stats-adv-store-chip">${opt.chipHtml}</span>` : `<span class="stats-adv-opt-txt">${esc(opt.label)}</span>`}
-              </span>
-              <span class="stats-adv-opt-cnt tnum" data-adv-cnt="${cfg.key}:${esc(opt.key)}">0</span>
-            </label>
-          `).join("")}
-          <div class="filter-empty-msg muted small" data-adv-empty="${cfg.key}" hidden>Nessuna voce corrisponde alla ricerca.</div>
-        </div>
-      </div>
-    `;
-  };
-
-  const body = `
-    <div class="stats-adv-sheet" id="statsAdvSheet">
-      <div class="stats-adv-hero" id="statsAdvHero">
-        <div class="stats-adv-hero-top">
-          <div class="stats-adv-hero-meta">
-            <span class="stats-adv-hero-period">${ICONS.calendar}<span>${esc(periodLabel)}</span></span>
-            <span class="stats-adv-hero-count tnum" id="statsAdvHeroCount"></span>
-          </div>
-          <div class="stats-adv-hero-total">
-            <span class="stats-adv-hero-total-lbl">Totale stimato</span>
-            <strong class="stats-adv-hero-total-val tnum" id="statsAdvHeroTotal"></strong>
-          </div>
-        </div>
-        <div class="stats-adv-sel-row" id="statsAdvSelRow" hidden></div>
-      </div>
-
-      <div class="stats-adv-tabs" role="tablist" aria-label="Categorie filtri statistiche">
-        ${filterConfigs.map((cfg) => `
-          <button type="button" role="tab" class="stats-adv-tab${cfg.key === activeTabKey ? " active" : ""}" aria-selected="${cfg.key === activeTabKey ? "true" : "false"}" data-adv-tab="${cfg.key}">
-            <span class="stats-adv-tab-ico" aria-hidden="true">${cfg.icon}</span>
-            <span class="stats-adv-tab-lbl">${esc(cfg.title)}</span>
-            <span class="stats-adv-tab-cnt tnum" id="${cfg.id}TabCnt" hidden></span>
-          </button>
-        `).join("")}
-      </div>
-
-      <div class="stats-adv-panels">
-        ${filterConfigs.map(buildPanelHtml).join("")}
-      </div>
-    </div>
-  `;
-
-  let syncAllUI = () => {};
-
-  modal("Filtri Statistiche", body, [
-    {
-      id: "statsAdvResetBtn",
-      label: "Azzera",
-      class: "btn-plain",
-      action: () => {
-        draftStores.clear();
-        draftCats.clear();
-        draftNames.clear();
-        syncAllUI();
-      }
-    },
-    {
-      id: "statsAdvApplyBtn",
-      label: "Applica",
-      class: "btn-primary",
-      action: () => {
-        sf.storeKeys = [...draftStores];
-        sf.categoryKeys = [...draftCats];
-        sf.receiptNames = [...draftNames];
-        closeModal(false);
-        onApply();
-      }
-    }
-  ], { alignTop: true, blueHeader: true, stickyFooter: true, closeButton: true, backdropClose: false });
-
-  const sheetEl = $("#statsAdvSheet");
-  const applyBtn = $("#statsAdvApplyBtn");
-  const resetBtn = $("#statsAdvResetBtn");
-  const heroEl = $("#statsAdvHero");
-  const heroCountEl = $("#statsAdvHeroCount");
-  const heroTotalEl = $("#statsAdvHeroTotal");
-  const selRowEl = $("#statsAdvSelRow");
-  if (!sheetEl) return;
-
-  const applyPanelSearch = (cfg) => {
-    const panel = sheetEl.querySelector(`[data-adv-panel="${cfg.key}"]`);
-    if (!panel) return;
-    const q = searchNorm(searchQueries[cfg.key] || "");
-    const clrBtn = panel.querySelector(`[data-adv-search-clr="${cfg.key}"]`);
-    if (clrBtn) clrBtn.hidden = !(searchQueries[cfg.key] || "");
-    const rows = panel.querySelectorAll(`[data-adv-opt-row="${cfg.key}"]`);
-    let visible = 0;
-    rows.forEach((row) => {
-      const match = !q || searchNorm(row.dataset.advOptLabel || "").includes(q);
-      row.hidden = !match;
-      if (match) visible++;
-    });
-    const emptyEl = panel.querySelector(`[data-adv-empty="${cfg.key}"]`);
-    if (emptyEl) emptyEl.hidden = !q || visible > 0;
-  };
-
-  const renderActiveChips = () => {
-    if (!selRowEl) return;
-    const chips = [];
-    for (const cfg of filterConfigs) {
-      for (const opt of cfg.options) {
-        if (!cfg.draftSet.has(opt.key)) continue;
-        const dot = opt.dotColor ? `<span class="stats-chip-dot" style="background:${esc(opt.dotColor)}"></span>` : "";
-        chips.push(`
-          <button type="button" class="stats-adv-sel-chip" data-adv-rm-dim="${cfg.key}" data-adv-rm-key="${esc(opt.key)}" aria-label="Rimuovi filtro ${esc(opt.label)}">
-            ${dot}<span class="stats-adv-sel-chip-txt${opt.isNone ? " it" : ""}">${esc(opt.label)}</span>
-            <span class="stats-adv-sel-chip-x" aria-hidden="true">\u00D7</span>
-          </button>
-        `);
-      }
-    }
-    selRowEl.hidden = chips.length === 0;
-    selRowEl.innerHTML = chips.join("");
-    selRowEl.querySelectorAll("[data-adv-rm-dim]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const cfg = filterConfigs.find((c) => c.key === btn.dataset.advRmDim);
-        if (!cfg) return;
-        cfg.draftSet.delete(btn.dataset.advRmKey);
-        syncAllUI();
-      });
-    });
-  };
-
-  syncAllUI = () => {
-    const totalSelected = draftStores.size + draftCats.size + draftNames.size;
-    const { cnt, spentMinor } = computeLiveSummary();
-
-    if (heroEl) heroEl.classList.toggle("is-empty", cnt === 0);
-    if (heroCountEl) {
-      heroCountEl.textContent = cnt === 0
-        ? "Nessuno scontrino corrispondente"
-        : (cnt === 1 ? "1 scontrino trovato" : `${cnt} scontrini trovati`);
-    }
-    if (heroTotalEl) {
-      heroTotalEl.textContent = moneyGrouped(spentMinor);
-    }
-
-    if (resetBtn) {
-      resetBtn.disabled = totalSelected === 0;
-    }
-    if (applyBtn) {
-      applyBtn.innerHTML = `<span class="df-apply-inner"><span>Applica</span><span class="df-apply-badge tnum">${cnt}</span></span>`;
-    }
-
-    renderActiveChips();
-
-    for (const cfg of filterConfigs) {
-      const n = cfg.draftSet.size;
-      const tabCntEl = $(`#${cfg.id}TabCnt`);
-      if (tabCntEl) {
-        tabCntEl.hidden = n === 0;
-        tabCntEl.textContent = String(n);
-      }
-
-      const statusEl = $(`#${cfg.id}Status`);
-      if (statusEl) {
-        if (n === 0) {
-          statusEl.textContent = `${cfg.allLabel} (${cfg.options.length})`;
-        } else if (n === 1) {
-          statusEl.textContent = "1 voce selezionata";
-        } else {
-          statusEl.textContent = `${n} voci selezionate`;
-        }
-      }
-
-      const clearDimBtn = sheetEl.querySelector(`[data-adv-clear-dim="${cfg.key}"]`);
-      if (clearDimBtn) {
-        clearDimBtn.disabled = n === 0;
-        clearDimBtn.textContent = n > 0 ? "Deseleziona" : "Tutti attivi";
-      }
-
-      const countsMap = computeCrossCounts(cfg.key);
-      const listEl = $(`#${cfg.id}List`);
-      if (listEl) {
-        listEl.querySelectorAll(`[data-adv-opt-row="${cfg.key}"]`).forEach((row) => {
-          const optKey = row.dataset.advOptKey;
-          const isSel = cfg.draftSet.has(optKey);
-          const optCnt = countsMap.get(optKey) || 0;
-          const cb = row.querySelector(`[data-adv-cb="${cfg.key}"]`);
-          if (cb) cb.checked = isSel;
-          row.classList.toggle("is-checked", isSel);
-          row.classList.toggle("is-zero-match", !isSel && optCnt === 0);
-          const cntEl = row.querySelector(".stats-adv-opt-cnt");
-          if (cntEl) {
-            cntEl.textContent = String(optCnt);
-            cntEl.classList.toggle("is-zero", optCnt === 0);
-          }
-        });
-      }
-    }
-  };
-
-  // Cambio tab categoria filtro
-  sheetEl.querySelectorAll("[data-adv-tab]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const nextKey = btn.dataset.advTab;
-      if (!nextKey || nextKey === activeTabKey) return;
-      activeTabKey = nextKey;
-      sheetEl.querySelectorAll("[data-adv-tab]").forEach((b) => {
-        const isAct = b.dataset.advTab === activeTabKey;
-        b.classList.toggle("active", isAct);
-        b.setAttribute("aria-selected", isAct ? "true" : "false");
-      });
-      sheetEl.querySelectorAll("[data-adv-panel]").forEach((panel) => {
-        const isAct = panel.dataset.advPanel === activeTabKey;
-        panel.classList.toggle("is-active", isAct);
-        panel.hidden = !isAct;
-      });
-    });
-  });
-
-  // Eventi ricerca, deselezione e checkbox per ciascuna dimensione
-  for (const cfg of filterConfigs) {
-    const searchInp = sheetEl.querySelector(`[data-adv-search="${cfg.key}"]`);
-    const searchClr = sheetEl.querySelector(`[data-adv-search-clr="${cfg.key}"]`);
-    const clearDimBtn = sheetEl.querySelector(`[data-adv-clear-dim="${cfg.key}"]`);
-
-    if (searchInp) {
-      const maxLen = Number.isInteger(cfg.searchMaxLength) && cfg.searchMaxLength > 0 ? cfg.searchMaxLength : 0;
-      if (maxLen) searchInp.maxLength = maxLen;
-      if (cfg.searchUppercase) forceUppercaseInput(searchInp);
-      searchInp.addEventListener("input", () => {
-        if (maxLen && searchInp.value.length > maxLen) {
-          searchInp.value = searchInp.value.slice(0, maxLen);
-        }
-        searchQueries[cfg.key] = searchInp.value;
-        applyPanelSearch(cfg);
-      });
-      searchInp.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" || e.keyCode === 13) {
-          e.preventDefault();
-          searchInp.blur();
-          releaseModalKeyboard();
-        }
-      });
-    }
-
-    if (searchClr && searchInp) {
-      searchClr.addEventListener("click", (e) => {
-        e.preventDefault();
-        searchInp.value = "";
-        searchQueries[cfg.key] = "";
-        applyPanelSearch(cfg);
-        searchInp.focus();
-      });
-    }
-
-    clearDimBtn?.addEventListener("click", () => {
-      if (cfg.draftSet.size === 0) return;
-      cfg.draftSet.clear();
-      syncAllUI();
-    });
-
-    sheetEl.querySelectorAll(`[data-adv-cb="${cfg.key}"]`).forEach((cb) => {
-      cb.addEventListener("change", () => {
-        if (cb.checked) cfg.draftSet.add(cb.value);
-        else cfg.draftSet.delete(cb.value);
-        syncAllUI();
-      });
-    });
-  }
-
-  syncAllUI();
 }

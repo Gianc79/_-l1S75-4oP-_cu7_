@@ -1,9 +1,9 @@
-// Costanti statiche, unità di misura, palette colori, icone SVG stile Office 365 / Fluent UI e guida v. 2.13
+// Costanti statiche, unità di misura, palette colori, icone SVG stile Office 365 / Fluent UI e guida v. 2.14
 import { OFFICE_ICONS } from "./components/OfficeIcons.tsx";
 
 export const CART_CELEBRATION_DATA_URI = "./CarrelloSpesa.webp";
 export const APP_NAME = "SpesaSuMisura";
-export const APP_VERSION = "2.13";
+export const APP_VERSION = "2.14";
 export const DB_NAME = "spesaSuMisuraDB";
 export const DB_VERSION = 3;
 
@@ -99,7 +99,7 @@ export const GUIDE_HTML = `<div class="guide-text">
   </div>
   <div class="guide-section">
     <h3>4. STATS <span class="guide-h-sub">(Andamento, Ripartizione e Prezzi)</span></h3>
-    <p>Consulta consuntivo mensile, medie mensili e settimanali con scostamento ultimi 30 giorni, quote per supermercato e reparto e il grafico dell'<strong>andamento prezzi</strong> di ogni articolo, filtrando per periodo, negozi, reparti e nome spesa.</p>
+    <p>Consulta consuntivo mensile, medie mensili e settimanali con scostamento ultimi 30 giorni, quote per supermercato e reparto e il grafico dell'<strong>andamento prezzi</strong> di ogni articolo, filtrando a cascata per periodo, spese, negozi, reparti, marca e articoli.</p>
   </div>
   <div class="guide-section">
     <h3>BACKUP DEI DATI</h3>
