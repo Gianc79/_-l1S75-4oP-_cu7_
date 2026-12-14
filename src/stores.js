@@ -1,9 +1,9 @@
 // Gestione negozi, configurazione colori, negozio predefinito e percorso reparti (v. 1.92)
 import { state } from "./state.js";
-import { HEX_CHROMATIC_ROWS, HEX_GRAY_ROWS, ICONS, TRASH_OFFICE } from "./data.js";
+import { HEX_CHROMATIC_ROWS, HEX_GRAY_ROWS, ICONS, SVG_X, TRASH_OFFICE } from "./data.js";
 import { $, autoTextColor, esc, filterBySearch, norm, normHex6, now, storeChipHtml, storeHasColors, uuid } from "./calculations.js";
 import { allCategoriesSorted, allStoresSorted, getAll, getOne, putOne, setDefaultStore, settings, txDone } from "./storage.js";
-import { attachSearchAutocomplete, attachSearchClear, bindSwipeDelete, bulkSelectBarHtml, closeModal, confirmDialog, customDropdown, forceUppercaseInput, goBack, modal, releaseModalKeyboard, resetGlobalInputUndoBaseline, selectAllOnFocus, setPage, showToast, showUndoToast, swipeWrap, syncBulkSelectBarUI, updateHeader, wireCustomDropdown } from "./ui.js";
+import { attachSearchAutocomplete, attachSearchClear, bindSwipeDelete, bulkSelectBarHtml, closeModal, confirmDialog, customDropdown, forceUppercaseInput, getAppScrollTop, goBack, modal, releaseModalKeyboard, resetGlobalInputUndoBaseline, selectAllOnFocus, setAppScrollTop, setPage, showToast, showUndoToast, swipeWrap, syncBulkSelectBarUI, updateHeader, wireCustomDropdown } from "./ui.js";
 import { openNewCategoryWindow } from "./categories.js";
 import { countArchivedReceiptsForStore, deleteStaleTombstonesInTx, findOrphanStoreMatch, prepareFrozenReceiptsForStoreDelete, promptArchiveRelink, unifyOrphanStoreIdsInTx } from "./archive.js";
 import { renderCatalog } from "./catalog.js";
@@ -603,6 +603,10 @@ export function bindCategoryDrag(list, onReorder) {
         placeholder.remove();
       }
       clearStyles(dragItem);
+      const finishedRow = drag;
+      const suppressClick = (ce) => { ce.preventDefault(); ce.stopPropagation(); };
+      finishedRow.addEventListener("click", suppressClick, true);
+      setTimeout(() => finishedRow.removeEventListener("click", suppressClick, true), 350);
       drag.classList.remove("dragging");
       delete drag.dataset.dragging;
       drag.style.touchAction = "";
@@ -785,7 +789,7 @@ export async function openCopyRoute(storeId, onDone) {
   }
   modal(
     "Copia percorso reparti",
-    `<div class="field"><p class="muted small" style="margin:0 0 10px">Verranno copiati sia i reparti sia il loro ordine dal negozio scelto.</p>${customDropdown("copyRouteStore", ss[0]?.id, ss, false, true)}</div>`,
+    `<div class="field"><p class="muted small" style="margin:0 0 10px">Dal negozio selezionato verranno copiati sia tutti i reparti sia il loro ordinamento.</p>${customDropdown("copyRouteStore", ss[0]?.id, ss, false, true)}</div>`,
     [
       { label: "Annulla", class: "btn-plain", action: () => closeModal(false) },
       {
@@ -939,17 +943,106 @@ export async function renderStoreDetail(storeId) {
 
   let routeSelectMode = false;
   const selectedRouteIds = new Set();
+  const routeMoveIds = new Set();
+  let routeMovePhase = "single"; // "single" | "multi" | "pickTarget"
+  let routeMoveJumpOpen = false;
+  let routeMoveFlashIds = new Set();
+  let routeMoveFlashTimer = null;
 
-  const exitRouteSelectMode = () => {
+  const isRouteMoveMode = () => routeMoveIds.size > 0;
+
+  const clearRouteMoveState = () => {
+    routeMoveIds.clear();
+    routeMovePhase = "single";
+    routeMoveJumpOpen = false;
+    if (state.activeBulkSelectCancel === exitRouteMoveMode) state.activeBulkSelectCancel = null;
+  };
+
+  const exitRouteMoveMode = (opts = {}) => {
+    if (!isRouteMoveMode()) return false;
+    clearRouteMoveState();
+    paintRoute(opts);
+    return true;
+  };
+
+  const exitRouteSelectMode = (opts = {}) => {
     if (!routeSelectMode) return false;
     routeSelectMode = false;
     selectedRouteIds.clear();
     if (state.activeBulkSelectCancel === exitRouteSelectMode) state.activeBulkSelectCancel = null;
-    paintRoute();
+    paintRoute(opts);
     return true;
   };
 
-  const paintRoute = () => {
+  const triggerMovedFlash = (ids) => {
+    clearTimeout(routeMoveFlashTimer);
+    routeMoveFlashIds = new Set(ids || []);
+    routeMoveFlashTimer = setTimeout(() => {
+      routeMoveFlashIds.clear();
+      document.querySelectorAll("#usedCategoryList .is-route-moved-flash").forEach((el) => el.classList.remove("is-route-moved-flash"));
+    }, 1250);
+  };
+
+  const executeRouteMove = async ({ targetId = null, targetPos = null, scrollToMoved = false } = {}) => {
+    const movingIds = order.filter((id) => routeMoveIds.has(id));
+    if (!movingIds.length) return;
+    const remaining = order.filter((id) => !routeMoveIds.has(id));
+    if (!remaining.length) {
+      clearRouteMoveState();
+      paintRoute();
+      return;
+    }
+
+    let insertIdx = 0;
+    if (targetId) {
+      const targetIdx = order.indexOf(targetId);
+      if (targetIdx < 0) return;
+      const selBefore = order.slice(0, targetIdx).filter((id) => routeMoveIds.has(id)).length;
+      const targetIdxInRem = targetIdx - selBefore;
+      const allBefore = selBefore === movingIds.length;
+      insertIdx = allBefore ? targetIdxInRem + 1 : targetIdxInRem;
+    } else if (Number.isFinite(targetPos)) {
+      const clamped = Math.max(1, Math.min(order.length, Math.round(targetPos)));
+      insertIdx = Math.min(remaining.length, Math.max(0, clamped - 1));
+    } else {
+      return;
+    }
+
+    const nextOrder = [
+      ...remaining.slice(0, insertIdx),
+      ...movingIds,
+      ...remaining.slice(insertIdx)
+    ];
+
+    const unchanged = nextOrder.length === order.length && nextOrder.every((id, i) => id === order[i]);
+    const prev = [...order];
+    clearRouteMoveState();
+    if (unchanged) {
+      paintRoute({ anchorId: movingIds[0] });
+      showToast("Posizione invariata");
+      return;
+    }
+
+    order = nextOrder;
+    await persist();
+    triggerMovedFlash(movingIds);
+    paintRoute(scrollToMoved ? { scrollToId: movingIds[0] } : { anchorId: movingIds[0] });
+
+    const startPos = insertIdx + 1;
+    const endPos = insertIdx + movingIds.length;
+    const msg = movingIds.length === 1
+      ? `Reparto spostato alla pos. ${startPos}`
+      : `${movingIds.length} reparti spostati (pos. ${startPos}\u2013${endPos})`;
+    showUndoToast(msg, async () => {
+      clearRouteMoveState();
+      order = prev;
+      await persist();
+      triggerMovedFlash(movingIds);
+      paintRoute({ scrollToId: movingIds[0] });
+    });
+  };
+
+  const paintRoute = (opts = {}) => {
     const selected = new Set(order);
     const used = order.map((id) => cats.find((c) => c.id === id)).filter(Boolean);
     const other = cats.filter((c) => !selected.has(c.id));
@@ -965,8 +1058,105 @@ export async function renderStoreDetail(storeId) {
         }
       }
     }
+    if (isRouteMoveMode()) {
+      if (used.length < 2) {
+        clearRouteMoveState();
+      } else {
+        const visSet = new Set(used.map((c) => c.id));
+        for (const id of [...routeMoveIds]) {
+          if (!visSet.has(id)) routeMoveIds.delete(id);
+        }
+        if (!routeMoveIds.size) clearRouteMoveState();
+      }
+    }
+
     const content = $("#manageCategoryContent");
     if (!content) return;
+
+    const prevScroll = getAppScrollTop();
+    let prevAnchorTop = null;
+    if (opts.anchorId) {
+      const prevAnchorEl = content.querySelector(`#usedCategoryList [data-route="${CSS.escape(opts.anchorId)}"]`);
+      if (prevAnchorEl) prevAnchorTop = prevAnchorEl.getBoundingClientRect().top;
+    }
+
+    const moveActive = !routeSelectMode && isRouteMoveMode();
+    const moveCount = routeMoveIds.size;
+    const allMoveSelected = moveActive && moveCount >= used.length;
+
+    let moveRangeInfo = null;
+    if (moveActive && routeMovePhase === "multi" && moveCount >= 2) {
+      const selIndices = [];
+      used.forEach((c, i) => { if (routeMoveIds.has(c.id)) selIndices.push(i); });
+      if (selIndices.length >= 2) {
+        const minIdx = selIndices[0];
+        const maxIdx = selIndices[selIndices.length - 1];
+        const spanLen = maxIdx - minIdx + 1;
+        const missing = spanLen - selIndices.length;
+        if (missing > 0) moveRangeInfo = { minIdx, maxIdx, missing };
+      }
+    }
+
+    let subtitleText = "Tocca o trascina i reparti per ordinarli, o copia l'intera configurazione da altro negozio";
+    if (routeSelectMode) {
+      subtitleText = "Seleziona i reparti da rimuovere dal percorso";
+    } else if (moveActive) {
+      if (routeMovePhase === "single") subtitleText = "Tocca la posizione di destinazione o usa + Altri per una selezione multipla";
+      else if (routeMovePhase === "multi") subtitleText = "Tocca i reparti da spostare insieme, poi scegli la posizione";
+      else subtitleText = "Tocca il reparto di destinazione oppure usa Pos. #";
+    }
+
+    let moveBarHtml = "";
+    if (moveActive) {
+      const countLbl = moveCount === 1 ? "1 reparto" : `${moveCount} reparti`;
+      let statusHtml = "";
+      let actionsHtml = "";
+      if (routeMovePhase === "single") {
+        statusHtml = `<strong>1 reparto</strong> \u00B7 Tocca destinazione`;
+        actionsHtml = `
+          <div class="route-move-actions">
+            <button type="button" class="btn btn-plain bulk-sel-btn" id="routeMoveMultiBtn">+ Altri</button>
+            <button type="button" class="btn btn-plain bulk-sel-btn${routeMoveJumpOpen ? " is-active" : ""}" id="routeMoveJumpToggleBtn">Pos. #</button>
+            <button type="button" class="btn btn-plain bulk-sel-btn" id="routeMoveCancelBtn">Annulla</button>
+          </div>
+        `;
+      } else if (routeMovePhase === "multi") {
+        statusHtml = `<strong>${countLbl}</strong> ${moveCount === 1 ? "selezionato" : "selezionati"}`;
+        actionsHtml = `
+          ${moveRangeInfo ? `<button type="button" class="btn btn-secondary bulk-sel-btn route-move-range-btn" id="routeMoveRangeBtn">Seleziona intervallo ${moveRangeInfo.minIdx + 1}\u2013${moveRangeInfo.maxIdx + 1} (+${moveRangeInfo.missing})</button>` : ""}
+          <div class="route-move-actions is-two">
+            <button type="button" class="btn btn-plain bulk-sel-btn${routeMoveJumpOpen ? " is-active" : ""}" id="routeMoveJumpToggleBtn"${allMoveSelected ? " disabled" : ""}>Pos. #</button>
+            <button type="button" class="btn btn-primary bulk-sel-btn" id="routeMovePickTargetBtn"${allMoveSelected ? " disabled" : ""}>Scegli pos.</button>
+          </div>
+        `;
+      } else {
+        statusHtml = `<strong>Sposta ${countLbl}</strong> \u00B7 Tocca destinazione`;
+        actionsHtml = `
+          <div class="route-move-actions">
+            <button type="button" class="btn btn-plain bulk-sel-btn" id="routeMoveBackMultiBtn">Modifica</button>
+            <button type="button" class="btn btn-plain bulk-sel-btn${routeMoveJumpOpen ? " is-active" : ""}" id="routeMoveJumpToggleBtn"${allMoveSelected ? " disabled" : ""}>Pos. #</button>
+            <button type="button" class="btn btn-plain bulk-sel-btn" id="routeMoveCancelBtn">Annulla</button>
+          </div>
+        `;
+      }
+      const jumpHtml = routeMoveJumpOpen ? `
+        <div class="route-move-jump-row">
+          <label for="routeMovePosInput">Vai a pos.</label>
+          <input id="routeMovePosInput" class="route-move-jump-input tnum" type="number" inputmode="numeric" min="1" max="${used.length}" placeholder="1\u2013${used.length}" autocomplete="off">
+          <button type="button" class="btn btn-primary bulk-sel-btn" id="routeMoveJumpGoBtn">Sposta</button>
+        </div>
+      ` : "";
+      moveBarHtml = `
+        <div class="route-move-bar" id="routeMoveBar" role="region" aria-label="Sposta reparti nel percorso">
+          <div class="route-move-bar-top">
+            <div class="route-move-status">${statusHtml}</div>
+            <button type="button" class="rec-sel-close" id="routeMoveCloseBtn" aria-label="Chiudi modalit\xE0 spostamento" title="Chiudi">${SVG_X}</button>
+          </div>
+          ${actionsHtml}
+          ${jumpHtml}
+        </div>
+      `;
+    }
 
     content.innerHTML = `
       <section class="card form-card blue-card">
@@ -977,10 +1167,12 @@ export async function renderStoreDetail(storeId) {
             <button type="button" class="icon-btn-subtle${used.length ? "" : " dim"}${routeSelectMode ? " is-bulk-active" : ""}" id="removeAllStoreCategories" ${used.length ? "" : "disabled"} aria-label="Seleziona reparti da rimuovere dal percorso" title="Rimuovi reparti">${TRASH_OFFICE}</button>
           </div>
         </div>
-        <p class="muted small route-section-sub">${routeSelectMode ? "Seleziona i reparti da rimuovere dal percorso" : "Trascina i reparti per ordinarli o copia il percorso da altro negozio"}</p>
+        <p class="muted small route-section-sub">${subtitleText}</p>
         ${routeSelectMode ? `<div id="routeBulkBarHost">${bulkSelectBarHtml({ idPrefix: "routeBulk", deleteLabel: "Rimuovi" })}</div>` : ""}
+        ${moveBarHtml}
         <div class="route-list" id="usedCategoryList">
           ${used.length ? used.map((c, idx) => {
+            const isFlashed = routeMoveFlashIds.has(c.id);
             if (routeSelectMode) {
               const isSel = selectedRouteIds.has(c.id);
               return `
@@ -991,8 +1183,27 @@ export async function renderStoreDetail(storeId) {
                 </div>
               `;
             }
+            if (moveActive) {
+              const isSel = routeMoveIds.has(c.id);
+              if (routeMovePhase === "multi") {
+                return `
+                  <div class="route-row is-move-mode${isSel ? " is-move-selected" : ""}" data-route="${c.id}">
+                    <span class="bulk-check-hit bulk-check-hit-route"><input type="checkbox" class="cb-3d" tabindex="-1"${isSel ? " checked" : ""}></span>
+                    <span class="route-pos-badge tnum">${idx + 1}</span>
+                    <span class="route-name">${esc(c.name)}</span>
+                  </div>
+                `;
+              }
+              return `
+                <div class="route-row is-move-mode${isSel ? " is-move-selected" : " is-move-target"}" data-route="${c.id}">
+                  <span class="route-pos-badge tnum">${idx + 1}</span>
+                  <span class="route-name">${esc(c.name)}</span>
+                  ${isSel ? `<span class="route-move-tag">Sposta</span>` : `<span class="route-target-hint">Qui</span>`}
+                </div>
+              `;
+            }
             return swipeWrap(`
-              <div class="route-row" data-route="${c.id}">
+              <div class="route-row${used.length > 1 ? " is-tap-reorderable" : ""}${isFlashed ? " is-route-moved-flash" : ""}" data-route="${c.id}">
                 <span class="route-grip" data-drag-handle aria-hidden="true">${ICONS.grip}</span>
                 <span class="route-pos-badge tnum">${idx + 1}</span>
                 <span class="route-name">${esc(c.name)}</span>
@@ -1019,6 +1230,23 @@ export async function renderStoreDetail(storeId) {
       </section>
     `;
 
+    if (opts.scrollToId) {
+      const targetRow = content.querySelector(`#usedCategoryList [data-route="${CSS.escape(opts.scrollToId)}"]`);
+      if (targetRow) {
+        requestAnimationFrame(() => targetRow.scrollIntoView({ behavior: "smooth", block: "center" }));
+      }
+    } else if (prevAnchorTop !== null && opts.anchorId) {
+      const nextAnchorEl = content.querySelector(`#usedCategoryList [data-route="${CSS.escape(opts.anchorId)}"]`);
+      if (nextAnchorEl) {
+        const delta = nextAnchorEl.getBoundingClientRect().top - prevAnchorTop;
+        setAppScrollTop(prevScroll + delta, "auto");
+      } else {
+        setAppScrollTop(prevScroll, "auto");
+      }
+    } else if (prevScroll > 0 && opts.preserveScroll) {
+      setAppScrollTop(prevScroll, "auto");
+    }
+
     const routeBar = $("#routeBulkBar");
     if (routeBar) routeBar.classList.add("bulk-select-bar-in-card");
 
@@ -1034,6 +1262,7 @@ export async function renderStoreDetail(storeId) {
 
     $("#copyRouteBtn")?.addEventListener("click", () => {
       if (routeSelectMode) exitRouteSelectMode();
+      if (isRouteMoveMode()) exitRouteMoveMode();
       openCopyRoute(storeId, async () => {
         const latest = (await getAll("storeCategoryRoutes")).filter((r) => r.storeId === storeId).sort((a, b) => a.position - b.position);
         order = latest.map((r) => r.categoryId).filter((id, i, a) => cats.some((c) => c.id === id) && a.indexOf(id) === i);
@@ -1043,6 +1272,7 @@ export async function renderStoreDetail(storeId) {
 
     $("#removeAllStoreCategories")?.addEventListener("click", () => {
       if (!used.length) return;
+      if (isRouteMoveMode()) clearRouteMoveState();
       if (routeSelectMode) {
         exitRouteSelectMode();
       } else {
@@ -1114,9 +1344,90 @@ export async function renderStoreDetail(storeId) {
           syncRouteBulkUI();
         });
       });
+    } else if (moveActive) {
+      $("#routeMoveCloseBtn")?.addEventListener("click", () => exitRouteMoveMode({ preserveScroll: true }));
+      $("#routeMoveCancelBtn")?.addEventListener("click", () => exitRouteMoveMode({ preserveScroll: true }));
+      $("#routeMoveMultiBtn")?.addEventListener("click", () => {
+        routeMovePhase = "multi";
+        paintRoute({ preserveScroll: true });
+      });
+      $("#routeMoveBackMultiBtn")?.addEventListener("click", () => {
+        routeMovePhase = "multi";
+        paintRoute({ preserveScroll: true });
+      });
+      $("#routeMovePickTargetBtn")?.addEventListener("click", () => {
+        if (allMoveSelected) return;
+        routeMovePhase = "pickTarget";
+        routeMoveJumpOpen = false;
+        paintRoute({ preserveScroll: true });
+      });
+      $("#routeMoveRangeBtn")?.addEventListener("click", () => {
+        if (!moveRangeInfo) return;
+        for (let i = moveRangeInfo.minIdx; i <= moveRangeInfo.maxIdx; i++) {
+          if (used[i]) routeMoveIds.add(used[i].id);
+        }
+        paintRoute({ preserveScroll: true });
+      });
+      $("#routeMoveJumpToggleBtn")?.addEventListener("click", () => {
+        if (allMoveSelected) return;
+        routeMoveJumpOpen = !routeMoveJumpOpen;
+        paintRoute({ preserveScroll: true });
+        if (routeMoveJumpOpen) {
+          const inp = $("#routeMovePosInput");
+          if (inp) {
+            selectAllOnFocus(inp);
+            setTimeout(() => inp.focus(), 30);
+          }
+        }
+      });
+
+      const posInp = $("#routeMovePosInput");
+      const submitJump = async () => {
+        if (!posInp) return;
+        const val = parseInt(String(posInp.value || "").trim(), 10);
+        if (!Number.isInteger(val) || val < 1 || val > used.length) {
+          showToast(`Inserisci un numero tra 1 e ${used.length}`);
+          posInp.focus();
+          return;
+        }
+        await executeRouteMove({ targetPos: val, scrollToMoved: true });
+      };
+      if (posInp) {
+        selectAllOnFocus(posInp);
+        posInp.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.keyCode === 13) { e.preventDefault(); submitJump(); }
+          else if (e.key === "Escape") { e.preventDefault(); routeMoveJumpOpen = false; paintRoute({ preserveScroll: true }); }
+        });
+      }
+      $("#routeMoveJumpGoBtn")?.addEventListener("click", () => submitJump());
+
+      content.querySelectorAll("#usedCategoryList [data-route]").forEach((row) => {
+        row.addEventListener("click", async () => {
+          const rid = row.dataset.route;
+          if (routeMovePhase === "multi") {
+            if (routeMoveIds.has(rid)) routeMoveIds.delete(rid);
+            else routeMoveIds.add(rid);
+            if (!routeMoveIds.size) {
+              clearRouteMoveState();
+            }
+            paintRoute({ anchorId: rid });
+            return;
+          }
+          if (routeMoveIds.has(rid)) {
+            if (routeMoveIds.size === 1) {
+              exitRouteMoveMode({ anchorId: rid });
+            } else {
+              showToast("Tocca un altro reparto di destinazione");
+            }
+            return;
+          }
+          await executeRouteMove({ targetId: rid });
+        });
+      });
     }
 
     $("#addAllStoreCategories")?.addEventListener("click", async () => {
+      if (isRouteMoveMode()) clearRouteMoveState();
       for (const c of other) if (!order.includes(c.id)) order.push(c.id);
       await persist();
       paintRoute();
@@ -1124,6 +1435,7 @@ export async function renderStoreDetail(storeId) {
     });
 
     $("#newStoreCategoryBtn")?.addEventListener("click", () => {
+      if (isRouteMoveMode()) clearRouteMoveState();
       openNewCategoryWindow(async (createdCat) => {
         cats = await allCategoriesSorted();
         if (createdCat && !order.includes(createdCat.id)) {
@@ -1136,31 +1448,47 @@ export async function renderStoreDetail(storeId) {
 
     content.querySelectorAll("[data-add-store-cat]").forEach((btn) => {
       btn.addEventListener("click", async () => {
+        if (isRouteMoveMode()) clearRouteMoveState();
         const id = btn.dataset.addStoreCat;
         if (!order.includes(id)) order.push(id);
         await persist();
-        paintRoute();
+        paintRoute({ preserveScroll: true });
       });
     });
 
     const usedList = $("#usedCategoryList");
-    if (usedList && !routeSelectMode) {
+    if (usedList && !routeSelectMode && !moveActive) {
+      if (used.length > 1) {
+        usedList.querySelectorAll("[data-route]").forEach((row) => {
+          row.addEventListener("click", () => {
+            if (row.dataset.swiping === "1" || row.dataset.dragging === "1" || row.dataset.swipeDeleting === "1") return;
+            const rid = row.dataset.route;
+            if (!rid) return;
+            routeMoveIds.clear();
+            routeMoveIds.add(rid);
+            routeMovePhase = "single";
+            routeMoveJumpOpen = false;
+            state.activeBulkSelectCancel = exitRouteMoveMode;
+            paintRoute({ anchorId: rid });
+          });
+        });
+      }
       bindSwipeDelete(usedList, "[data-route]", async (row) => {
         const id = row.dataset.route;
         const prev = [...order];
         order = order.filter((x) => x !== id);
         await persist();
-        paintRoute();
+        paintRoute({ preserveScroll: true });
         showUndoToast("Reparto rimosso dal percorso", async () => {
           order = prev;
           await persist();
-          paintRoute();
+          paintRoute({ preserveScroll: true });
         });
       }, { allowDragHandleSwipe: true });
       bindCategoryDrag(usedList, async (next) => {
         order = next.filter((id) => cats.some((c) => c.id === id));
         await persist();
-        paintRoute();
+        paintRoute({ preserveScroll: true });
       });
     }
   };

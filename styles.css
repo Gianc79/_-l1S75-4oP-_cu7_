@@ -5264,6 +5264,171 @@ input[type="checkbox"].cb-3d:disabled {
   -webkit-user-select: none;
 }
 
+.route-row.is-tap-reorderable {
+  cursor: pointer;
+}
+
+.route-move-bar {
+  position: -webkit-sticky;
+  position: sticky;
+  top: 4px;
+  z-index: 16;
+  margin: 0 0 10px;
+  padding: 9px 10px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #e5f2ff 0%, #d2e8fe 100%);
+  border: 1px solid #88bcf2;
+  box-shadow: 0 4px 12px rgba(15, 54, 94, 0.14);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.route-move-bar-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.route-move-status {
+  font-size: 12.5px;
+  line-height: 1.28;
+  color: #0f365e;
+  min-width: 0;
+  flex: 1;
+}
+
+.route-move-status strong {
+  color: #0b2d52;
+  font-weight: 800;
+}
+
+.route-move-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.route-move-actions.is-two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.route-move-actions .bulk-sel-btn {
+  min-width: 0;
+  padding: 5px 6px;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.route-move-actions .bulk-sel-btn.is-active {
+  background: #dbeeff;
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.route-move-range-btn {
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 10px;
+  font-size: 12.5px;
+  background: rgba(255, 255, 255, 0.95);
+  border-color: #7eb5ee;
+  color: #0f365e;
+}
+
+.route-move-jump-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 7px;
+  border-top: 1px solid rgba(23, 79, 134, 0.16);
+}
+
+.route-move-jump-row label {
+  font-size: 12px;
+  font-weight: 700;
+  color: #0f365e;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.route-move-jump-input {
+  width: 80px;
+  min-height: 34px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid #88bcf2;
+  background: #ffffff;
+  font-size: 14px;
+  font-weight: 700;
+  text-align: center;
+  color: var(--text);
+}
+
+.route-move-jump-row .bulk-sel-btn {
+  flex: 1;
+  min-height: 34px;
+}
+
+.route-row.is-move-mode {
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.route-row.is-move-selected {
+  background: #dfeeff;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 1.5px rgba(23, 79, 134, 0.28);
+}
+
+.route-row.is-move-selected .route-pos-badge {
+  background: var(--primary);
+  color: #ffffff;
+}
+
+.route-row.is-move-target {
+  border-style: dashed;
+  border-color: #9cc7f4;
+}
+
+.route-move-tag {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--primary);
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid rgba(23, 79, 134, 0.22);
+  border-radius: 6px;
+  padding: 2px 6px;
+  flex-shrink: 0;
+}
+
+.route-target-hint {
+  font-size: 11px;
+  font-weight: 600;
+  color: #5b7a99;
+  flex-shrink: 0;
+}
+
+@keyframes routeMovedFlash {
+  0% {
+    background: #cde7ff;
+    border-color: var(--primary);
+    box-shadow: 0 0 0 2px rgba(23, 79, 134, 0.28);
+  }
+  100% {
+    background: var(--surface);
+    border-color: var(--border);
+    box-shadow: none;
+  }
+}
+
+.route-row.is-route-moved-flash {
+  animation: routeMovedFlash 1.15s ease-out;
+}
+
 .rec-sheet-scope-note {
   margin-top: 6px;
   font-size: 11.5px;
