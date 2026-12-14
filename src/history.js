@@ -6,7 +6,7 @@ import { state } from "./state.js";
 import { APP_NAME, APP_VERSION, GUIDE_HTML, ICONS, PENCIL_SVG, TRASH_OFFICE, stores } from "./data.js";
 import { $, canonicalSavedItem, esc, norm, now, uuid } from "./calculations.js";
 import { activeItems, activeList, allData, delOne, getAll, getOne, putOne, replaceItems, settings, snapshotItems, txDone } from "./storage.js";
-import { bindSwipeDelete, closeModal, confirmDialog, modal, releaseModalKeyboard, selectAllOnFocus, setAppScrollTop, setPage, showToast, showUndoToast, swipeWrap } from "./ui.js";
+import { bindSwipeDelete, bulkSelectBarHtml, closeModal, confirmDialog, modal, releaseModalKeyboard, selectAllOnFocus, setAppScrollTop, setPage, showToast, showUndoToast, swipeWrap, syncBulkSelectBarUI } from "./ui.js";
 import { renderList } from "./shoppingList.js";
 import { render } from "./router.js";
 
@@ -106,7 +106,7 @@ export async function openSavedListsWindow(mode = "load", opts = {}) {
   const cnt = (l) => (l.items || []).filter((i) => prods.has(i.productId)).length;
   const onCloseMother = typeof opts?.onClose === "function" ? opts.onClose : undefined;
 
-  const renderSavedRowInner = (l) => {
+  const renderSavedRowInner = (l, inDeleteSelect = false) => {
     const n = cnt(l);
     const inUse = l.id === curId;
     const dt = new Date(l.updatedAt || l.createdAt).toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit", year: "numeric" });
@@ -118,18 +118,30 @@ export async function openSavedListsWindow(mode = "load", opts = {}) {
         </div>
         <div class="row-meta-line tnum">${n} ${n === 1 ? "articolo" : "articoli"} \u00B7 ${dt}</div>
       </div>
-      <button type="button" class="row-edit-inline" data-saved-ren="${l.id}" aria-label="Rinomina ${esc(l.name)}" title="Rinomina">${PENCIL_SVG}</button>
+      ${inDeleteSelect ? "" : `<button type="button" class="row-edit-inline" data-saved-ren="${l.id}" aria-label="Rinomina ${esc(l.name)}" title="Rinomina">${PENCIL_SVG}</button>`}
     `;
   };
 
-  const rows = lists.map((l) => {
-    const inUse = l.id === curId;
-    return swipeWrap(`
-      <div class="list-row saved-row${inUse ? " is-inuse" : ""}" data-saved-row="${l.id}">
-        ${renderSavedRowInner(l)}
-      </div>
-    `, "swipe-compact");
-  }).join("") || '<div class="empty-inline">Nessuna lista salvata.</div>';
+  const buildSavedRowsHtml = (inDeleteSelect = false, delSet = null) => {
+    if (!lists.length) return '<div class="empty-inline">Nessuna lista salvata.</div>';
+    return lists.map((l) => {
+      const inUse = l.id === curId;
+      if (inDeleteSelect) {
+        const isSel = Boolean(delSet?.has(l.id));
+        return `
+          <div class="list-row saved-row${inUse ? " is-inuse" : ""} is-bulk-select-mode${isSel ? " is-bulk-selected" : ""}" data-saved-row="${l.id}">
+            <span class="bulk-check-hit"><input type="checkbox" class="cb-3d" tabindex="-1"${isSel ? " checked" : ""}></span>
+            ${renderSavedRowInner(l, true)}
+          </div>
+        `;
+      }
+      return swipeWrap(`
+        <div class="list-row saved-row${inUse ? " is-inuse" : ""}" data-saved-row="${l.id}">
+          ${renderSavedRowInner(l, false)}
+        </div>
+      `, "swipe-compact");
+    }).join("");
+  };
 
   const body = `<div class="saved-lists-sheet">
     ${save ? `
@@ -140,9 +152,10 @@ export async function openSavedListsWindow(mode = "load", opts = {}) {
     ` : ""}
     <div class="section-head" style="margin-bottom:8px">
       <h3 class="section-title">Elenco liste <span class="muted tnum">(${lists.length})</span></h3>
-      <button type="button" class="icon-btn-subtle${lists.length ? "" : " dim"}" id="delAllSavedBtn" ${lists.length ? "" : "disabled"} aria-label="Elimina tutte le liste salvate" title="Elimina tutte">${TRASH_OFFICE}</button>
+      <button type="button" class="icon-btn-subtle${lists.length ? "" : " dim"}" id="delAllSavedBtn" ${lists.length ? "" : "disabled"} aria-label="Seleziona liste salvate da eliminare" title="Elimina liste">${TRASH_OFFICE}</button>
     </div>
-    <div class="list-stack" id="savedListsContainer">${rows}</div>
+    <div id="savedBulkBarHost" class="hidden">${bulkSelectBarHtml({ idPrefix: "savedBulk", deleteLabel: "Elimina" })}</div>
+    <div class="list-stack" id="savedListsContainer">${buildSavedRowsHtml(false)}</div>
   </div>`;
 
   const stickyFooterHtml = (!save && lists.length)
@@ -209,8 +222,25 @@ export async function openSavedListsWindow(mode = "load", opts = {}) {
   const savedNameInp = $("#savedListName");
   const saveBtn = $("#savedSaveConfirmBtn");
   const loadBtn = $("#savedLoadConfirmBtn");
+  const delAllSavedBtn = $("#delAllSavedBtn");
+  const savedBulkHost = $("#savedBulkBarHost");
+  const clearPromosCb = $("#clearPromosOnLoad");
+  const savedBarEl = $("#savedBulkBar");
+  if (savedBarEl) savedBarEl.classList.add("bulk-select-bar-in-card");
+
+  let deleteSelectMode = false;
+  const deleteSelectedIds = new Set();
 
   const syncSelectionUI = () => {
+    if (deleteSelectMode) {
+      if (saveBtn) saveBtn.disabled = true;
+      if (loadBtn) loadBtn.disabled = true;
+      if (savedNameInp) savedNameInp.disabled = true;
+      if (clearPromosCb) clearPromosCb.disabled = true;
+      return;
+    }
+    if (savedNameInp) savedNameInp.disabled = false;
+    if (clearPromosCb) clearPromosCb.disabled = false;
     root.querySelectorAll("[data-saved-row]").forEach((x) => {
       x.classList.toggle("is-saved-selected", x.dataset.savedRow === selId);
     });
@@ -354,61 +384,161 @@ export async function openSavedListsWindow(mode = "load", opts = {}) {
     });
   };
 
-  root.querySelectorAll("[data-saved-row]").forEach((r) => r.addEventListener("click", (e) => {
-    if (activeRenameOverlay || e.target.closest("[data-saved-ren]")) return;
-    const l = lists.find((x) => x.id === r.dataset.savedRow);
-    if (!l) return;
-    if (selId === l.id) {
-      selId = null;
-      if (save && savedNameInp) savedNameInp.value = "";
-    } else {
-      selId = l.id;
-      if (save && savedNameInp) savedNameInp.value = l.name;
-    }
-    syncSelectionUI();
-  }));
+  const syncSavedBulkUI = () => {
+    if (delAllSavedBtn) delAllSavedBtn.classList.toggle("is-bulk-active", deleteSelectMode);
+    if (!deleteSelectMode) return;
+    syncBulkSelectBarUI({
+      idPrefix: "savedBulk",
+      selectedCount: deleteSelectedIds.size,
+      totalCount: lists.length,
+      deleteLabel: "Elimina"
+    });
+  };
 
-  root.querySelectorAll("[data-saved-ren]").forEach(bindRenameButton);
+  const bindSavedListRows = () => {
+    const listContainer = $("#savedListsContainer");
+    if (!listContainer) return;
 
-  bindSwipeDelete($("#savedListsContainer"), "[data-saved-row]", async (row) => {
-    if (activeRenameOverlay) return false;
-    const l = lists.find((x) => x.id === row.dataset.savedRow);
-    if (!l) return false;
-    const yes = await confirmDialog("Elimina lista", `La lista \u201C${esc(l.name)}\u201D verr\xE0 rimossa definitivamente.`, "Elimina", { overlay: true, cancelFirst: true, blueHeader: true });
-    if (!yes) return false;
-    const deletedList = JSON.parse(JSON.stringify(l));
-    const wasInUse = l.id === curId;
-    const prevItems = wasInUse ? await snapshotItems() : null;
-    await delOne("savedLists", l.id);
-    if (wasInUse) {
-      await replaceItems([]);
-      await setCurrentSavedList(null);
+    if (deleteSelectMode) {
+      listContainer.querySelectorAll("[data-saved-row]").forEach((r) => {
+        r.addEventListener("click", () => {
+          const lid = r.dataset.savedRow;
+          if (deleteSelectedIds.has(lid)) deleteSelectedIds.delete(lid);
+          else deleteSelectedIds.add(lid);
+          const isSel = deleteSelectedIds.has(lid);
+          r.classList.toggle("is-bulk-selected", isSel);
+          const cb = r.querySelector(".bulk-check-hit input");
+          if (cb) cb.checked = isSel;
+          syncSavedBulkUI();
+        });
+      });
+      syncSavedBulkUI();
+      return;
     }
-    await render();
-    await openSavedListsWindow(mode, opts);
-    showUndoToast("Lista eliminata", async () => {
-      await putOne("savedLists", deletedList);
+
+    listContainer.querySelectorAll("[data-saved-row]").forEach((r) => r.addEventListener("click", (e) => {
+      if (activeRenameOverlay || e.target.closest("[data-saved-ren]")) return;
+      const l = lists.find((x) => x.id === r.dataset.savedRow);
+      if (!l) return;
+      if (selId === l.id) {
+        selId = null;
+        if (save && savedNameInp) savedNameInp.value = "";
+      } else {
+        selId = l.id;
+        if (save && savedNameInp) savedNameInp.value = l.name;
+      }
+      syncSelectionUI();
+    }));
+
+    listContainer.querySelectorAll("[data-saved-ren]").forEach(bindRenameButton);
+
+    bindSwipeDelete(listContainer, "[data-saved-row]", async (row) => {
+      if (activeRenameOverlay || deleteSelectMode) return false;
+      const l = lists.find((x) => x.id === row.dataset.savedRow);
+      if (!l) return false;
+      const yes = await confirmDialog("Elimina lista", `La lista \u201C${esc(l.name)}\u201D verr\xE0 rimossa definitivamente.`, "Elimina", { overlay: true, cancelFirst: true, blueHeader: true });
+      if (!yes) return false;
+      const deletedList = JSON.parse(JSON.stringify(l));
+      const wasInUse = l.id === curId;
+      const prevItems = wasInUse ? await snapshotItems() : null;
+      await delOne("savedLists", l.id);
       if (wasInUse) {
-        await replaceItems(prevItems || []);
-        await setCurrentSavedList(deletedList.id);
+        await replaceItems([]);
+        await setCurrentSavedList(null);
       }
       await render();
-      if ($("#savedListsContainer")) await openSavedListsWindow(mode, opts);
+      await openSavedListsWindow(mode, opts);
+      showUndoToast("Lista eliminata", async () => {
+        await putOne("savedLists", deletedList);
+        if (wasInUse) {
+          await replaceItems(prevItems || []);
+          await setCurrentSavedList(deletedList.id);
+        }
+        await render();
+        if ($("#savedListsContainer")) await openSavedListsWindow(mode, opts);
+      });
     });
-  });
+  };
 
-  $("#delAllSavedBtn")?.addEventListener("click", async () => {
+  const repaintSavedRows = () => {
+    const listContainer = $("#savedListsContainer");
+    if (!listContainer) return;
+    listContainer.innerHTML = buildSavedRowsHtml(deleteSelectMode, deleteSelectedIds);
+    bindSavedListRows();
+    syncSelectionUI();
+  };
+
+  const exitDeleteSelectMode = () => {
+    if (!deleteSelectMode) return false;
+    if (!$("#savedListsContainer")) {
+      deleteSelectMode = false;
+      deleteSelectedIds.clear();
+      return false;
+    }
+    deleteSelectMode = false;
+    deleteSelectedIds.clear();
+    if (state.activeBulkSelectCancel === exitDeleteSelectMode) state.activeBulkSelectCancel = null;
+    savedBulkHost?.classList.add("hidden");
+    if (delAllSavedBtn) delAllSavedBtn.classList.remove("is-bulk-active");
+    repaintSavedRows();
+    return true;
+  };
+
+  const enterDeleteSelectMode = () => {
     if (!lists.length) return;
-    const yes = await confirmDialog("Elimina tutte le liste", "Tutte le liste salvate verranno rimosse definitivamente.", "Elimina tutte", { overlay: true, cancelFirst: true, blueHeader: true });
+    cancelInlineRename();
+    releaseModalKeyboard();
+    deleteSelectMode = true;
+    deleteSelectedIds.clear();
+    state.activeBulkSelectCancel = exitDeleteSelectMode;
+    savedBulkHost?.classList.remove("hidden");
+    repaintSavedRows();
+  };
+
+  bindSavedListRows();
+
+  $("#savedBulkAllCb")?.addEventListener("change", (e) => {
+    const checked = Boolean(e.target.checked);
+    deleteSelectedIds.clear();
+    if (checked) {
+      for (const l of lists) deleteSelectedIds.add(l.id);
+    }
+    $("#savedListsContainer")?.querySelectorAll("[data-saved-row]").forEach((row) => {
+      const isSel = deleteSelectedIds.has(row.dataset.savedRow);
+      row.classList.toggle("is-bulk-selected", isSel);
+      const cb = row.querySelector(".bulk-check-hit input");
+      if (cb) cb.checked = isSel;
+    });
+    syncSavedBulkUI();
+  });
+  $("#savedBulkCloseBtn")?.addEventListener("click", () => exitDeleteSelectMode());
+  $("#savedBulkCancelBtn")?.addEventListener("click", () => exitDeleteSelectMode());
+  $("#savedBulkConfirmBtn")?.addEventListener("click", async () => {
+    const targets = lists.filter((l) => deleteSelectedIds.has(l.id));
+    if (!targets.length) return;
+    const isAll = targets.length === lists.length;
+    const dlgTitle = targets.length === 1
+      ? "Elimina lista"
+      : (isAll ? "Elimina tutte le liste" : `Elimina ${targets.length} liste`);
+    const dlgMsg = targets.length === 1
+      ? `La lista \u201C${esc(targets[0].name)}\u201D verr\xE0 rimossa definitivamente.`
+      : (isAll
+        ? "Tutte le liste salvate verranno rimosse definitivamente."
+        : "Le liste selezionate verranno rimosse definitivamente.");
+    const yes = await confirmDialog(dlgTitle, dlgMsg, isAll ? "Elimina tutte" : "Elimina", { overlay: true, cancelFirst: true, blueHeader: true });
     if (!yes) return;
-    const deletedLists = lists.map((l) => JSON.parse(JSON.stringify(l)));
-    const prevCurId = curId;
-    const prevItems = prevCurId ? await snapshotItems() : null;
+    const deletedLists = targets.map((l) => JSON.parse(JSON.stringify(l)));
+    const curIdDeleted = Boolean(curId && targets.some((l) => l.id === curId));
+    const prevCurId = curIdDeleted ? curId : null;
+    const prevItems = curIdDeleted ? await snapshotItems() : null;
+    deleteSelectMode = false;
+    deleteSelectedIds.clear();
+    if (state.activeBulkSelectCancel === exitDeleteSelectMode) state.activeBulkSelectCancel = null;
     const tx = state.db.transaction("savedLists", "readwrite");
     const os = tx.objectStore("savedLists");
-    for (const l of lists) os.delete(l.id);
+    for (const l of targets) os.delete(l.id);
     await txDone(tx);
-    if (prevCurId) {
+    if (curIdDeleted) {
       await replaceItems([]);
       await setCurrentSavedList(null);
     }
@@ -426,6 +556,12 @@ export async function openSavedListsWindow(mode = "load", opts = {}) {
       await render();
       if ($("#savedListsContainer")) await openSavedListsWindow(mode, opts);
     });
+  });
+
+  delAllSavedBtn?.addEventListener("click", () => {
+    if (!lists.length) return;
+    if (deleteSelectMode) exitDeleteSelectMode();
+    else enterDeleteSelectMode();
   });
 }
 

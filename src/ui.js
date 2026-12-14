@@ -585,6 +585,7 @@ export function closeModal(runOnClose = true, closeOpts = {}) {
     state.activeModalViewportCleanup();
     state.activeModalViewportCleanup = null;
   }
+  state.activeBulkSelectCancel = null;
   clearTimeout(state.activeModalCloseTimer);
   state.activeModalCloseTimer = null;
   const bd = $("#modalBackdrop");
@@ -1007,6 +1008,7 @@ export function setDropdownValue(id, val) {
 }
 
 export function setPage(p, opts = {}) {
+  state.activeBulkSelectCancel = null;
   if (state.page === "list" && p !== "list") {
     state.listScrollY = isBgScrollLocked ? lockedScrollY : getAppScrollTop();
   }
@@ -1036,6 +1038,15 @@ export function goBack(fallbackPage = "list") {
     fixedOverlay.remove();
     releaseModalKeyboard();
     return;
+  }
+  if (state.activeConfirmOverlayDismiss) {
+    closeModal();
+    return;
+  }
+  if (typeof state.activeBulkSelectCancel === "function") {
+    const cancelBulk = state.activeBulkSelectCancel;
+    state.activeBulkSelectCancel = null;
+    if (cancelBulk() !== false) return;
   }
   if ($("#modalRoot .modal-backdrop:not(.modal-closing) .modal")) {
     closeModal();
@@ -1172,11 +1183,61 @@ export function handleAppBack() {
   if (isInstalledPwa()) return;
   try { history.pushState({ spesaSuMisuraBackGuard: true }, ""); } catch (_) {}
   window.addEventListener("popstate", () => {
-    if ($("#modalRoot .modal-backdrop:not(.modal-closing) .modal")) closeModal();
+    if (state.activeConfirmOverlayDismiss) closeModal();
+    else if (typeof state.activeBulkSelectCancel === "function") {
+      const cancelBulk = state.activeBulkSelectCancel;
+      state.activeBulkSelectCancel = null;
+      if (cancelBulk() === false) {
+        if ($("#modalRoot .modal-backdrop:not(.modal-closing) .modal")) closeModal();
+        else if (state.pageStack.length) goBack();
+        else return;
+      }
+    }
+    else if ($("#modalRoot .modal-backdrop:not(.modal-closing) .modal")) closeModal();
     else if (state.pageStack.length) goBack();
     else return;
     try { history.pushState({ spesaSuMisuraBackGuard: true }, ""); } catch (_) {}
   });
+}
+
+export function bulkSelectBarHtml({ idPrefix, deleteLabel = "Elimina" }) {
+  return `
+    <div class="bulk-select-bar" id="${esc(idPrefix)}Bar">
+      <div class="bulk-select-bar-top">
+        <label class="rec-select-all-lbl">
+          <input type="checkbox" class="cb-3d" id="${esc(idPrefix)}AllCb">
+          <span>Seleziona tutti</span>
+        </label>
+        <div class="bulk-select-top-right">
+          <span class="bulk-select-count tnum" id="${esc(idPrefix)}Count">0 selezionati</span>
+          <button type="button" class="rec-select-close-btn" id="${esc(idPrefix)}CloseBtn" aria-label="Annulla selezione" title="Annulla">\u00D7</button>
+        </div>
+      </div>
+      <div class="bulk-select-actions">
+        <button type="button" class="btn btn-plain btn-small bulk-sel-btn" id="${esc(idPrefix)}CancelBtn">Annulla</button>
+        <button type="button" class="btn btn-danger-outline btn-small bulk-sel-btn" id="${esc(idPrefix)}ConfirmBtn" disabled>${ICONS.trash}<span id="${esc(idPrefix)}ConfirmLbl">${esc(deleteLabel)}</span></button>
+      </div>
+    </div>
+  `;
+}
+
+export function syncBulkSelectBarUI({ idPrefix, selectedCount, totalCount, deleteLabel = "Elimina" }) {
+  const allCb = $(`#${idPrefix}AllCb`);
+  const countEl = $(`#${idPrefix}Count`);
+  const confirmBtn = $(`#${idPrefix}ConfirmBtn`);
+  const confirmLbl = $(`#${idPrefix}ConfirmLbl`);
+  if (allCb) {
+    allCb.disabled = totalCount === 0;
+    allCb.checked = totalCount > 0 && selectedCount === totalCount;
+    allCb.indeterminate = selectedCount > 0 && selectedCount < totalCount;
+  }
+  if (countEl) {
+    countEl.textContent = selectedCount === 1 ? "1 selezionato" : `${selectedCount} selezionati`;
+  }
+  if (confirmBtn) confirmBtn.disabled = selectedCount === 0;
+  if (confirmLbl) {
+    confirmLbl.textContent = selectedCount > 0 ? `${deleteLabel} (${selectedCount})` : deleteLabel;
+  }
 }
 
 export function goPage(p, opts = {}) {

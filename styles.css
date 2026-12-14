@@ -5132,6 +5132,126 @@ input[type="checkbox"].cb-3d:disabled {
   line-height: 1.25;
 }
 
+/* Barra e righe per eliminazione selettiva con checkbox */
+.icon-btn-subtle.is-bulk-active {
+  background: #dbeeff;
+  border-color: var(--primary);
+  color: var(--primary);
+  box-shadow: 0 0 0 1px rgba(23, 79, 134, 0.22);
+}
+
+.bulk-select-bar {
+  margin-top: 8px;
+  padding: 9px 10px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #e5f2ff 0%, #d2e8fe 100%);
+  border: 1px solid #9cc7f4;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bulk-select-bar-in-card {
+  margin-top: 0;
+  margin-bottom: 10px;
+}
+
+.bulk-select-bar-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bulk-select-top-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.bulk-select-count {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #174f86;
+  white-space: nowrap;
+}
+
+.bulk-select-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.bulk-sel-btn {
+  min-height: 34px;
+  padding: 5px 10px;
+  font-size: 13px;
+  gap: 6px;
+}
+
+.bulk-sel-btn.btn-plain {
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid #9cc7f4;
+  color: #0f365e;
+}
+
+.bulk-sel-btn.btn-danger-outline {
+  background: rgba(255, 255, 255, 0.95);
+}
+
+.bulk-sel-btn svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+.bulk-check-hit {
+  width: 40px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding-left: 6px;
+  pointer-events: none;
+}
+
+.bulk-check-hit-route {
+  width: 30px;
+  padding-left: 0;
+}
+
+.list-row.is-bulk-select-mode {
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.list-row.is-bulk-select-mode .row-button {
+  padding-left: 4px;
+  cursor: pointer;
+}
+
+.list-row.is-bulk-selected,
+.list-row.cat-card-row.is-bulk-selected,
+.list-row.store-card-row.is-bulk-selected,
+.list-row.prod-card-row.is-bulk-selected,
+.list-row.receipt-card-row.is-bulk-selected,
+.list-row.saved-row.is-bulk-selected,
+.route-row.is-bulk-selected {
+  background: #e6f2ff;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 1px rgba(23, 79, 134, 0.24);
+}
+
+.route-row.is-bulk-select-mode {
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
 .rec-sheet-scope-note {
   margin-top: 6px;
   font-size: 11.5px;

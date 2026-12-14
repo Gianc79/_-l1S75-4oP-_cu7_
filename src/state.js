@@ -32,6 +32,7 @@ export const state = {
   currentModal: null,
   currentModalKeep: false,
   activeConfirmOverlayDismiss: null,
+  activeBulkSelectCancel: null,
   toastTimer: null,
   toastDismissTimer: null,
   undoTimer: null,

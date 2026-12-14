@@ -3,7 +3,7 @@ import { state } from "./state.js";
 import { ICONS, TRASH_OFFICE } from "./data.js";
 import { $, buildPriceLookup, computeListItemPricing, displayUnit, esc, filterBySearch, fitSingleLineTitles, moneyPerUnit, norm, now, productAutocompleteCandidates, productDisplayParts, productSearchText, uuid } from "./calculations.js";
 import { activeItems, allCategoriesSorted, allProductsSorted, categoryMap, getAll, getOne, putOne, settings, txDone } from "./storage.js";
-import { attachSearchAutocomplete, attachSearchClear, bindSwipeDelete, closeModal, confirmDialog, forceUppercaseInput, goBack, modal, releaseModalKeyboard, resetGlobalInputUndoBaseline, selectAllOnFocus, setPage, showToast, showUndoToast, swipeWrap, updateHeader } from "./ui.js";
+import { attachSearchAutocomplete, attachSearchClear, bindSwipeDelete, bulkSelectBarHtml, closeModal, confirmDialog, forceUppercaseInput, goBack, modal, releaseModalKeyboard, resetGlobalInputUndoBaseline, selectAllOnFocus, setPage, showToast, showUndoToast, swipeWrap, syncBulkSelectBarUI, updateHeader } from "./ui.js";
 import { openProductForm } from "./products.js";
 import { openProductPickerModal } from "./picker.js";
 import { countArchivedReceiptsForCategory, deleteStaleTombstonesInTx, findOrphanCategoryMatch, prepareFrozenReceiptsForCategoryDelete, promptArchiveRelink, unifyOrphanCategoryIdsInTx } from "./archive.js";
@@ -30,29 +30,83 @@ export async function renderCategoriesSection(host, preloaded = null) {
     <div class="catalog-sticky-bar">
       <div class="section-toolbar">
         <button type="button" class="btn btn-primary btn-grow" id="newCategoryBtn">${ICONS.plusCircle}<span>Nuovo reparto</span></button>
-        <button type="button" class="icon-btn-subtle${cats.length ? "" : " dim"}" id="delAllCatsBtn" ${cats.length ? "" : "disabled"} aria-label="Elimina reparti filtrati" title="Elimina reparti">${TRASH_OFFICE}</button>
+        <button type="button" class="icon-btn-subtle${cats.length ? "" : " dim"}" id="delAllCatsBtn" ${cats.length ? "" : "disabled"} aria-label="Seleziona reparti da eliminare" title="Elimina reparti">${TRASH_OFFICE}</button>
       </div>
       <div class="search-wrap">
         <input type="search" class="search-input" id="catsSearch" maxlength="25" placeholder="Cerca reparto\u2026" aria-label="Cerca reparto" autocomplete="off" autocapitalize="characters">
       </div>
+      <div id="catsBulkBarHost" class="hidden">${bulkSelectBarHtml({ idPrefix: "catsBulk", deleteLabel: "Elimina" })}</div>
     </div>
     <div class="list-stack" id="categoriesList"></div>
   `;
 
   const list = $("#categoriesList"), inp = $("#catsSearch"), d = $("#delAllCatsBtn");
+  const bulkHost = $("#catsBulkBarHost");
   forceUppercaseInput(inp);
   const filteredCats = () => filterBySearch(cats, state.catsSearchQuery, (c) => c.name);
+
+  let selectMode = false;
+  const selectedIds = new Set();
+
+  const syncBulkUI = (filtered) => {
+    if (d) d.classList.toggle("is-bulk-active", selectMode);
+    if (!selectMode) return;
+    syncBulkSelectBarUI({
+      idPrefix: "catsBulk",
+      selectedCount: selectedIds.size,
+      totalCount: filtered.length,
+      deleteLabel: "Elimina"
+    });
+  };
+
+  const exitSelectMode = () => {
+    if (!selectMode) return false;
+    selectMode = false;
+    selectedIds.clear();
+    if (state.activeBulkSelectCancel === exitSelectMode) state.activeBulkSelectCancel = null;
+    bulkHost?.classList.add("hidden");
+    paint();
+    return true;
+  };
+
+  const enterSelectMode = () => {
+    if (!filteredCats().length) return;
+    selectMode = true;
+    selectedIds.clear();
+    state.activeBulkSelectCancel = exitSelectMode;
+    bulkHost?.classList.remove("hidden");
+    paint();
+  };
 
   const paint = () => {
     if (inp.value.length > 25) inp.value = inp.value.slice(0, 25);
     state.catsSearchQuery = inp.value;
     const filtered = filteredCats();
+    if (selectMode) {
+      const visIds = new Set(filtered.map((c) => c.id));
+      for (const id of [...selectedIds]) {
+        if (!visIds.has(id)) selectedIds.delete(id);
+      }
+    }
     if (d) {
-      d.disabled = !filtered.length;
-      d.classList.toggle("dim", !filtered.length);
+      d.disabled = !filtered.length && !selectMode;
+      d.classList.toggle("dim", !filtered.length && !selectMode);
+      d.classList.toggle("is-bulk-active", selectMode);
     }
     list.innerHTML = filtered.length ? filtered.map((c) => {
       const n = counts[c.id] || 0;
+      if (selectMode) {
+        const isSel = selectedIds.has(c.id);
+        return `
+          <div class="list-row cat-card-row is-bulk-select-mode${isSel ? " is-bulk-selected" : ""}" data-cat-delete="${c.id}">
+            <span class="bulk-check-hit"><input type="checkbox" class="cb-3d" tabindex="-1"${isSel ? " checked" : ""}></span>
+            <button type="button" class="row-button" data-cat-open="${c.id}">
+              <div class="row-main-line">${esc(c.name)}</div>
+              <div class="row-meta-line tnum">${n === 1 ? "1 articolo" : `${n} articoli`}</div>
+            </button>
+          </div>
+        `;
+      }
       return swipeWrap(`
         <div class="list-row cat-card-row" data-cat-delete="${c.id}">
           <button type="button" class="row-button" data-cat-open="${c.id}">
@@ -63,6 +117,23 @@ export async function renderCategoriesSection(host, preloaded = null) {
         </div>
       `, "swipe-compact");
     }).join("") : `<div class="empty">${cats.length ? "Nessun reparto trovato." : '<strong>Il catalogo dei Reparti \xE8 ancora vuoto.</strong><br>Clicca su "Nuovo reparto" per iniziare ad aggiungerli.'}</div>`;
+
+    if (selectMode) {
+      list.querySelectorAll("[data-cat-delete]").forEach((row) => {
+        row.addEventListener("click", () => {
+          const cid = row.dataset.catDelete;
+          if (selectedIds.has(cid)) selectedIds.delete(cid);
+          else selectedIds.add(cid);
+          const isSel = selectedIds.has(cid);
+          row.classList.toggle("is-bulk-selected", isSel);
+          const cb = row.querySelector(".bulk-check-hit input");
+          if (cb) cb.checked = isSel;
+          syncBulkUI(filtered);
+        });
+      });
+      syncBulkUI(filtered);
+      return;
+    }
 
     list.querySelectorAll("[data-cat-open]").forEach((b) => {
       b.addEventListener("click", () => {
@@ -91,6 +162,51 @@ export async function renderCategoriesSection(host, preloaded = null) {
     });
   };
 
+  $("#catsBulkAllCb")?.addEventListener("change", (e) => {
+    const filtered = filteredCats();
+    const checked = Boolean(e.target.checked);
+    selectedIds.clear();
+    if (checked) {
+      for (const c of filtered) selectedIds.add(c.id);
+    }
+    list.querySelectorAll("[data-cat-delete]").forEach((row) => {
+      const isSel = selectedIds.has(row.dataset.catDelete);
+      row.classList.toggle("is-bulk-selected", isSel);
+      const cb = row.querySelector(".bulk-check-hit input");
+      if (cb) cb.checked = isSel;
+    });
+    syncBulkUI(filtered);
+  });
+  $("#catsBulkCloseBtn")?.addEventListener("click", () => exitSelectMode());
+  $("#catsBulkCancelBtn")?.addEventListener("click", () => exitSelectMode());
+  $("#catsBulkConfirmBtn")?.addEventListener("click", async () => {
+    const visible = filteredCats();
+    const targets = visible.filter((c) => selectedIds.has(c.id));
+    if (!targets.length) return;
+    const isFiltered = !!String(state.catsSearchQuery || "").trim();
+    const dlgTitle = targets.length === 1
+      ? "Elimina reparto"
+      : (!isFiltered && targets.length === cats.length ? "Elimina tutti i reparti" : `Elimina ${targets.length} reparti`);
+    const dlgMsg = targets.length === 1
+      ? `Il reparto \u201C${esc(targets[0].name)}\u201D verr\xE0 rimosso definitivamente. Gli articoli abbinati resteranno nel catalogo come \u201CSenza reparto\u201D.`
+      : "I reparti selezionati verranno rimossi. Gli articoli resteranno nel catalogo come \u201CSenza reparto\u201D.";
+    const yes = await confirmDialog(dlgTitle, dlgMsg, "Elimina", { cancelFirst: true });
+    if (!yes) return;
+    const prevQuery = state.catsSearchQuery;
+    const clearSearch = targets.length >= visible.length;
+    selectMode = false;
+    selectedIds.clear();
+    if (state.activeBulkSelectCancel === exitSelectMode) state.activeBulkSelectCancel = null;
+    const undo = await performDeleteCategories(targets, cats);
+    if (clearSearch) state.catsSearchQuery = "";
+    await renderCatalog();
+    showUndoToast(targets.length === 1 ? "Reparto eliminato" : "Reparti eliminati", async () => {
+      await undo();
+      state.catsSearchQuery = prevQuery;
+      await render();
+    });
+  });
+
   inp.value = String(state.catsSearchQuery || "").toLocaleUpperCase("it").slice(0, 25);
   let catsAc = { hide() {} };
   inp.addEventListener("input", paint);
@@ -103,23 +219,13 @@ export async function renderCategoriesSection(host, preloaded = null) {
   });
   paint();
 
-  $("#newCategoryBtn")?.addEventListener("click", () => openNewCategoryWindow(() => renderCatalog()));
-  d?.addEventListener("click", async () => {
-    const targets = filteredCats();
-    if (!targets.length) return;
-    const isFiltered = !!String(state.catsSearchQuery || "").trim();
-    const dlgTitle = isFiltered ? `Elimina ${targets.length} reparti filtrati` : "Elimina tutti i reparti";
-    const yes = await confirmDialog(dlgTitle, "I reparti selezionati verranno rimossi. Gli articoli resteranno nel catalogo come \u201CSenza reparto\u201D.", "Elimina", { cancelFirst: true });
-    if (!yes) return;
-    const prevQuery = state.catsSearchQuery;
-    const undo = await performDeleteCategories(targets, cats);
-    state.catsSearchQuery = "";
-    await renderCatalog();
-    showUndoToast(targets.length === 1 ? "Reparto eliminato" : "Reparti eliminati", async () => {
-      await undo();
-      state.catsSearchQuery = prevQuery;
-      await render();
-    });
+  $("#newCategoryBtn")?.addEventListener("click", () => {
+    if (selectMode) exitSelectMode();
+    openNewCategoryWindow(() => renderCatalog());
+  });
+  d?.addEventListener("click", () => {
+    if (selectMode) exitSelectMode();
+    else enterSelectMode();
   });
 }
 

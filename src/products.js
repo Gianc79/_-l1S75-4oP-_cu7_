@@ -3,7 +3,7 @@ import { state } from "./state.js";
 import { ICONS, PROD_BRAND_MAX, PROD_CONFEZIONE_UNITS, PROD_NAME_MAX, PROD_SFUSO_UNITS, SVG_FILTER_CLEAR, TRASH_OFFICE } from "./data.js";
 import { $, bindNumericValidation, buildArchivedPromoByStore, buildPriceLookup, composeProductDescription, computeListItemPricing, displayUnit, esc, eurosFromInput, extractProductFields, filterBySearch, fitSingleLineTitles, fitStoreChipLabels, fmtQtyUnit, formatCompactTabCount, formatPackQtyValue, formatProductNetParts, formatTitleWithNetHtml, isConfezionePackaging, isLengthPackUnit, isPiecePackUnit, isVolumePackUnit, money, moneyPerUnit, norm, now, packQtyPlaceholderFor, packQtyValid, parsePackPieces, parseQty, productAutocompleteCandidates, productDisplayParts, productInStore, productSearchText, qtyValid, quantityStepValue, resolveArchivedPromoMinor, salesUnitForPackaging, storeChipHtml, storeHasColors, storesDescFor, uuid } from "./calculations.js";
 import { activeItems, allCategoriesSorted, allProductsSorted, allStoresSorted, getAll, getOne, putOne, settings, txDone } from "./storage.js";
-import { alertDiscountPriceInvalid, attachSearchAutocomplete, attachSearchClear, bindSwipeDelete, closeModal, confirmDialog, customDropdown, forceUppercaseInput, goBack, modal, releaseModalKeyboard, resetGlobalInputUndoBaseline, selectAllOnFocus, setDropdownValue, setPage, showToast, showUndoToast, singleFilterHtml, swipeWrap, updateHeader, updateSingleFilterUI, wireCustomDropdown, wireSingleFilter } from "./ui.js";
+import { alertDiscountPriceInvalid, attachSearchAutocomplete, attachSearchClear, bindSwipeDelete, bulkSelectBarHtml, closeModal, confirmDialog, customDropdown, forceUppercaseInput, goBack, modal, releaseModalKeyboard, resetGlobalInputUndoBaseline, selectAllOnFocus, setDropdownValue, setPage, showToast, showUndoToast, singleFilterHtml, swipeWrap, syncBulkSelectBarUI, updateHeader, updateSingleFilterUI, wireCustomDropdown, wireSingleFilter } from "./ui.js";
 import { createCategoryRecord } from "./categories.js";
 import { countArchivedReceiptsForProduct, deleteStaleTombstonesInTx, findOrphanProductMatch, prepareFrozenReceiptsForProductDelete, promptArchiveRelink, unifyOrphanProductIdsInTx } from "./archive.js";
 import { actuallyAddItem, openNewListItemEditor } from "./shoppingList.js";
@@ -82,11 +82,12 @@ export async function renderProductsSection(host, preloaded = null, isStillActiv
     <div class="catalog-sticky-bar">
       <div class="section-toolbar">
         <button type="button" class="btn btn-primary btn-grow" id="newProductBtn">${ICONS.plusCircle}<span>Nuovo articolo</span></button>
-        <button type="button" class="icon-btn-subtle${products.length ? "" : " dim"}" id="delAllProdsBtn" ${products.length ? "" : "disabled"} aria-label="Elimina articoli filtrati" title="Elimina articoli">${TRASH_OFFICE}</button>
+        <button type="button" class="icon-btn-subtle${products.length ? "" : " dim"}" id="delAllProdsBtn" ${products.length ? "" : "disabled"} aria-label="Seleziona articoli da eliminare" title="Elimina articoli">${TRASH_OFFICE}</button>
       </div>
       <div class="search-wrap">
         <input type="search" id="prodSearch" class="search-input" maxlength="25" placeholder="Cerca articolo o marca\u2026" autocomplete="off" value="${esc(state.productsView.q || "")}">
       </div>
+      <div id="prodsBulkBarHost" class="hidden">${bulkSelectBarHtml({ idPrefix: "prodsBulk", deleteLabel: "Elimina" })}</div>
     </div>
     <div class="filters-box-stacked prod-filters-box">
       <div class="filters-stack-col">
@@ -102,9 +103,56 @@ export async function renderProductsSection(host, preloaded = null, isStillActiv
   const searchInp = $("#prodSearch");
   const resetBtn = $("#resetProdFiltersBtn");
   const delAllBtn = $("#delAllProdsBtn");
+  const bulkHost = $("#prodsBulkBarHost");
 
-  // Event delegation per apertura articolo
+  let selectMode = false;
+  const selectedIds = new Set();
+
+  const syncBulkUI = (filtered) => {
+    if (delAllBtn) delAllBtn.classList.toggle("is-bulk-active", selectMode);
+    if (!selectMode) return;
+    syncBulkSelectBarUI({
+      idPrefix: "prodsBulk",
+      selectedCount: selectedIds.size,
+      totalCount: filtered.length,
+      deleteLabel: "Elimina"
+    });
+  };
+
+  const exitSelectMode = () => {
+    if (!selectMode) return false;
+    selectMode = false;
+    selectedIds.clear();
+    if (state.activeBulkSelectCancel === exitSelectMode) state.activeBulkSelectCancel = null;
+    bulkHost?.classList.add("hidden");
+    paint();
+    return true;
+  };
+
+  const enterSelectMode = () => {
+    if (!getFiltered().length) return;
+    selectMode = true;
+    selectedIds.clear();
+    state.activeBulkSelectCancel = exitSelectMode;
+    bulkHost?.classList.remove("hidden");
+    paint();
+  };
+
+  // Event delegation per apertura articolo o selezione multipla
   listEl.addEventListener("click", (e) => {
+    if (selectMode) {
+      const row = e.target.closest("[data-prod-delete]");
+      if (!row) return;
+      const pid = row.dataset.prodDelete;
+      if (selectedIds.has(pid)) selectedIds.delete(pid);
+      else selectedIds.add(pid);
+      const isSel = selectedIds.has(pid);
+      row.classList.toggle("is-bulk-selected", isSel);
+      const cb = row.querySelector(".bulk-check-hit input");
+      if (cb) cb.checked = isSel;
+      syncBulkUI(getFiltered());
+      return;
+    }
     const btn = e.target.closest("[data-prod-open]");
     if (!btn) return;
     const presetStore = state.productsView.store !== "all" && state.productsView.store !== "__none__" ? state.productsView.store : null;
@@ -112,6 +160,7 @@ export async function renderProductsSection(host, preloaded = null, isStillActiv
   });
 
   const handleSwipeDeleteProd = async (row) => {
+    if (selectMode) return false;
     const pid = row.dataset.prodDelete;
     const p = products.find((x) => x.id === pid);
     if (!p) return false;
@@ -163,24 +212,38 @@ export async function renderProductsSection(host, preloaded = null, isStillActiv
     const rawPromo = effectiveStoreId ? latestPromoByStoreProduct.get(`${p.id}|${effectiveStoreId}`) : null;
     const promoUnitMinor = rawPromo !== undefined && rawPromo !== null ? rawPromo : null;
 
+    const btnInner = `
+      <button type="button" class="row-button prod-card-btn" data-prod-open="${p.id}">
+        <div class="prod-card-body-row prod-card-head-row">
+          <div class="row-main-line prod-row-title-1line">${dp.titleHtml}</div>
+          <div class="prod-right-unit${dp.isSfuso ? " sfuso-unit-orange" : ""}">${esc(du)}</div>
+        </div>
+        <div class="prod-card-body-row">
+          <div class="prod-row-brand brand-bold-blue">${dp.brand ? esc(dp.brand) : "&nbsp;"}</div>
+        </div>
+        <div class="prod-card-body-row">
+          <div class="prod-row-cat">${cat ? esc(cat.name) : '<span class="it">Senza reparto</span>'}</div>
+          <div class="prod-right-price-wrap">
+            ${promoUnitMinor !== null ? `<span class="promo-price-badge tnum">${promoUnitMinor === 0 ? "Gratis" : esc(moneyPerUnit(promoUnitMinor, p))}</span>` : ""}
+            <span class="prod-right-price tnum${pr ? "" : " is-nd"}${promoUnitMinor !== null ? " is-struck" : ""}">${esc(listPriceText)}</span>
+          </div>
+        </div>
+      </button>
+    `;
+
+    if (selectMode) {
+      const isSel = selectedIds.has(p.id);
+      return `
+        <div class="list-row prod-card-row is-bulk-select-mode${isSel ? " is-bulk-selected" : ""}" data-prod-delete="${p.id}">
+          <span class="bulk-check-hit"><input type="checkbox" class="cb-3d" tabindex="-1"${isSel ? " checked" : ""}></span>
+          ${btnInner}
+        </div>
+      `;
+    }
+
     return swipeWrap(`
       <div class="list-row prod-card-row" data-prod-delete="${p.id}">
-        <button type="button" class="row-button prod-card-btn" data-prod-open="${p.id}">
-          <div class="prod-card-body-row prod-card-head-row">
-            <div class="row-main-line prod-row-title-1line">${dp.titleHtml}</div>
-            <div class="prod-right-unit${dp.isSfuso ? " sfuso-unit-orange" : ""}">${esc(du)}</div>
-          </div>
-          <div class="prod-card-body-row">
-            <div class="prod-row-brand brand-bold-blue">${dp.brand ? esc(dp.brand) : "&nbsp;"}</div>
-          </div>
-          <div class="prod-card-body-row">
-            <div class="prod-row-cat">${cat ? esc(cat.name) : '<span class="it">Senza reparto</span>'}</div>
-            <div class="prod-right-price-wrap">
-              ${promoUnitMinor !== null ? `<span class="promo-price-badge tnum">${promoUnitMinor === 0 ? "Gratis" : esc(moneyPerUnit(promoUnitMinor, p))}</span>` : ""}
-              <span class="prod-right-price tnum${pr ? "" : " is-nd"}${promoUnitMinor !== null ? " is-struck" : ""}">${esc(listPriceText)}</span>
-            </div>
-          </div>
-        </button>
+        ${btnInner}
       </div>
     `, "swipe-compact");
   };
@@ -198,6 +261,12 @@ export async function renderProductsSection(host, preloaded = null, isStillActiv
       resetBtn.classList.toggle("dim", !hasFilter);
     }
     const filtered = getFiltered();
+    if (selectMode) {
+      const visIds = new Set(filtered.map((p) => p.id));
+      for (const id of [...selectedIds]) {
+        if (!visIds.has(id)) selectedIds.delete(id);
+      }
+    }
     const prodTabCountEl = document.querySelector('[data-cat-tab="products"] .seg-count');
     if (prodTabCountEl) {
       const prodCountFmt = formatCompactTabCount(filtered.length);
@@ -205,9 +274,11 @@ export async function renderProductsSection(host, preloaded = null, isStillActiv
       prodTabCountEl.classList.toggle("is-compact", prodCountFmt.isCompact);
     }
     if (delAllBtn) {
-      delAllBtn.disabled = !filtered.length;
-      delAllBtn.classList.toggle("dim", !filtered.length);
+      delAllBtn.disabled = !filtered.length && !selectMode;
+      delAllBtn.classList.toggle("dim", !filtered.length && !selectMode);
+      delAllBtn.classList.toggle("is-bulk-active", selectMode);
     }
+    syncBulkUI(filtered);
     if (!filtered.length) {
       listEl.innerHTML = `<div class="empty">${products.length ? "Nessun articolo corrisponde ai filtri." : '<strong>Il catalogo degli Articoli \xE8 ancora vuoto.</strong><br>Clicca su "Nuovo articolo" per iniziare ad aggiungerli.'}</div>`;
       return;
@@ -224,13 +295,13 @@ export async function renderProductsSection(host, preloaded = null, isStillActiv
     if (filtered.length <= FIRST_BATCH) {
       listEl.innerHTML = filtered.map((p) => renderCardHtml(p, effectiveStoreId)).join("");
       fitSingleLineTitles(listEl);
-      bindSwipeDelete(listEl, "[data-prod-delete]", handleSwipeDeleteProd);
+      if (!selectMode) bindSwipeDelete(listEl, "[data-prod-delete]", handleSwipeDeleteProd);
       return;
     }
 
     listEl.innerHTML = filtered.slice(0, FIRST_BATCH).map((p) => renderCardHtml(p, effectiveStoreId)).join("");
     fitSingleLineTitles(listEl);
-    bindSwipeDelete(listEl, "[data-prod-delete]", handleSwipeDeleteProd);
+    if (!selectMode) bindSwipeDelete(listEl, "[data-prod-delete]", handleSwipeDeleteProd);
 
     let offset = FIRST_BATCH;
     const appendChunk = () => {
@@ -246,7 +317,7 @@ export async function renderProductsSection(host, preloaded = null, isStillActiv
       listEl.appendChild(frag);
       for (const n of addedNodes) {
         fitSingleLineTitles(n);
-        bindSwipeDelete(n, "[data-prod-delete]", handleSwipeDeleteProd);
+        if (!selectMode) bindSwipeDelete(n, "[data-prod-delete]", handleSwipeDeleteProd);
       }
       offset += CHUNK_SIZE;
       if (offset < filtered.length) {
@@ -299,32 +370,57 @@ export async function renderProductsSection(host, preloaded = null, isStillActiv
     paint();
   });
 
-  $("#newProductBtn")?.addEventListener("click", () => {
-    const presetCat = state.productsView.cat !== "all" && state.productsView.cat !== "__none__" ? state.productsView.cat : null;
-    const presetStore = state.productsView.store !== "all" && state.productsView.store !== "__none__" ? state.productsView.store : null;
-    openProductForm(null, "catalog", null, null, presetCat, [], null, { presetStore });
+  $("#prodsBulkAllCb")?.addEventListener("change", (e) => {
+    const filtered = getFiltered();
+    const checked = Boolean(e.target.checked);
+    selectedIds.clear();
+    if (checked) {
+      for (const p of filtered) selectedIds.add(p.id);
+    }
+    listEl.querySelectorAll("[data-prod-delete]").forEach((row) => {
+      const isSel = selectedIds.has(row.dataset.prodDelete);
+      row.classList.toggle("is-bulk-selected", isSel);
+      const cb = row.querySelector(".bulk-check-hit input");
+      if (cb) cb.checked = isSel;
+    });
+    syncBulkUI(filtered);
   });
-
-  delAllBtn?.addEventListener("click", async () => {
-    const targets = getFiltered();
+  $("#prodsBulkCloseBtn")?.addEventListener("click", () => exitSelectMode());
+  $("#prodsBulkCancelBtn")?.addEventListener("click", () => exitSelectMode());
+  $("#prodsBulkConfirmBtn")?.addEventListener("click", async () => {
+    const visible = getFiltered();
+    const targets = visible.filter((p) => selectedIds.has(p.id));
     if (!targets.length) return;
     const isFiltered = state.productsView.store !== "all" || state.productsView.cat !== "all" || !!(state.productsView.q || "").trim();
-    const dlgTitle = isFiltered
-      ? `Elimina ${targets.length} ${targets.length === 1 ? "articolo filtrato" : "articoli filtrati"}`
-      : `Elimina tutti i ${targets.length} articoli`;
-    const yes = await confirmDialog(
-      dlgTitle,
-      "Gli articoli selezionati verranno rimossi definitivamente dal catalogo e dalla lista attiva. Gli scontrini archiviati resteranno congelati.",
-      "Elimina",
-      { cancelFirst: true }
-    );
+    const dlgTitle = targets.length === 1
+      ? "Elimina articolo"
+      : (!isFiltered && targets.length === products.length ? `Elimina tutti i ${targets.length} articoli` : `Elimina ${targets.length} articoli`);
+    const dlgMsg = targets.length === 1
+      ? `Eliminare definitivamente <strong>${esc(productDisplayParts(targets[0]).title)}</strong> dal catalogo e dalla lista attiva? Gli scontrini archiviati resteranno congelati.`
+      : "Gli articoli selezionati verranno rimossi definitivamente dal catalogo e dalla lista attiva. Gli scontrini archiviati resteranno congelati.";
+    const yes = await confirmDialog(dlgTitle, dlgMsg, "Elimina", { cancelFirst: true });
     if (!yes) return;
+    selectMode = false;
+    selectedIds.clear();
+    if (state.activeBulkSelectCancel === exitSelectMode) state.activeBulkSelectCancel = null;
     const undo = await performDeleteProducts(targets);
     await renderCatalog();
     showUndoToast(targets.length === 1 ? "Articolo eliminato" : "Articoli eliminati", async () => {
       await undo();
       await render();
     });
+  });
+
+  $("#newProductBtn")?.addEventListener("click", () => {
+    if (selectMode) exitSelectMode();
+    const presetCat = state.productsView.cat !== "all" && state.productsView.cat !== "__none__" ? state.productsView.cat : null;
+    const presetStore = state.productsView.store !== "all" && state.productsView.store !== "__none__" ? state.productsView.store : null;
+    openProductForm(null, "catalog", null, null, presetCat, [], null, { presetStore });
+  });
+
+  delAllBtn?.addEventListener("click", () => {
+    if (selectMode) exitSelectMode();
+    else enterSelectMode();
   });
 
   paint();

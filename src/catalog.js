@@ -75,6 +75,7 @@ export async function renderCatalog() {
   let tabRenderSeq = 0;
 
   const renderActiveTab = async (targetTab) => {
+    state.activeBulkSelectCancel = null;
     const seq = ++tabRenderSeq;
     if (targetTab === "products") await renderProductsSection(host, preloaded, () => seq === tabRenderSeq);
     else if (targetTab === "stores") await renderStoresSection(host, preloaded);

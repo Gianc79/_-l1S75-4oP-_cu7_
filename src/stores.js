@@ -3,7 +3,7 @@ import { state } from "./state.js";
 import { HEX_CHROMATIC_ROWS, HEX_GRAY_ROWS, ICONS, TRASH_OFFICE } from "./data.js";
 import { $, autoTextColor, esc, filterBySearch, norm, normHex6, now, storeChipHtml, storeHasColors, uuid } from "./calculations.js";
 import { allCategoriesSorted, allStoresSorted, getAll, getOne, putOne, setDefaultStore, settings, txDone } from "./storage.js";
-import { attachSearchAutocomplete, attachSearchClear, bindSwipeDelete, closeModal, confirmDialog, customDropdown, forceUppercaseInput, goBack, modal, releaseModalKeyboard, resetGlobalInputUndoBaseline, selectAllOnFocus, setPage, showToast, showUndoToast, swipeWrap, updateHeader, wireCustomDropdown } from "./ui.js";
+import { attachSearchAutocomplete, attachSearchClear, bindSwipeDelete, bulkSelectBarHtml, closeModal, confirmDialog, customDropdown, forceUppercaseInput, goBack, modal, releaseModalKeyboard, resetGlobalInputUndoBaseline, selectAllOnFocus, setPage, showToast, showUndoToast, swipeWrap, syncBulkSelectBarUI, updateHeader, wireCustomDropdown } from "./ui.js";
 import { openNewCategoryWindow } from "./categories.js";
 import { countArchivedReceiptsForStore, deleteStaleTombstonesInTx, findOrphanStoreMatch, prepareFrozenReceiptsForStoreDelete, promptArchiveRelink, unifyOrphanStoreIdsInTx } from "./archive.js";
 import { renderCatalog } from "./catalog.js";
@@ -31,11 +31,12 @@ export async function renderStoresSection(host, preloaded = null) {
     <div class="catalog-sticky-bar">
       <div class="section-toolbar">
         <button type="button" class="btn btn-primary btn-grow" id="newStoreBtn">${ICONS.plusCircle}<span>Nuovo negozio</span></button>
-        <button type="button" class="icon-btn-subtle${ss.length ? "" : " dim"}" id="delAllStoresBtn" ${ss.length ? "" : "disabled"} aria-label="Elimina negozi filtrati" title="Elimina negozi">${TRASH_OFFICE}</button>
+        <button type="button" class="icon-btn-subtle${ss.length ? "" : " dim"}" id="delAllStoresBtn" ${ss.length ? "" : "disabled"} aria-label="Seleziona negozi da eliminare" title="Elimina negozi">${TRASH_OFFICE}</button>
       </div>
       <div class="search-wrap">
         <input type="search" class="search-input" id="storesSearch" maxlength="20" placeholder="Cerca negozio\u2026" aria-label="Cerca negozio" autocomplete="off" autocapitalize="characters">
       </div>
+      <div id="storesBulkBarHost" class="hidden">${bulkSelectBarHtml({ idPrefix: "storesBulk", deleteLabel: "Elimina" })}</div>
     </div>
     <div class="list-stack" id="storesListContainer"></div>
   `;
@@ -43,22 +44,78 @@ export async function renderStoresSection(host, preloaded = null) {
   const container = $("#storesListContainer");
   const searchInp = $("#storesSearch");
   const delAllBtn = $("#delAllStoresBtn");
+  const bulkHost = $("#storesBulkBarHost");
   forceUppercaseInput(searchInp);
 
   const filteredStores = () => filterBySearch(ss, state.storesSearchQuery, (s) => s.name);
+
+  let selectMode = false;
+  const selectedIds = new Set();
+
+  const syncBulkUI = (filtered) => {
+    if (delAllBtn) delAllBtn.classList.toggle("is-bulk-active", selectMode);
+    if (!selectMode) return;
+    syncBulkSelectBarUI({
+      idPrefix: "storesBulk",
+      selectedCount: selectedIds.size,
+      totalCount: filtered.length,
+      deleteLabel: "Elimina"
+    });
+  };
+
+  const exitSelectMode = () => {
+    if (!selectMode) return false;
+    selectMode = false;
+    selectedIds.clear();
+    if (state.activeBulkSelectCancel === exitSelectMode) state.activeBulkSelectCancel = null;
+    bulkHost?.classList.add("hidden");
+    paint();
+    return true;
+  };
+
+  const enterSelectMode = () => {
+    if (!filteredStores().length) return;
+    selectMode = true;
+    selectedIds.clear();
+    state.activeBulkSelectCancel = exitSelectMode;
+    bulkHost?.classList.remove("hidden");
+    paint();
+  };
 
   const paint = () => {
     if (searchInp.value.length > 20) searchInp.value = searchInp.value.slice(0, 20);
     state.storesSearchQuery = searchInp.value;
     const filtered = filteredStores();
+    if (selectMode) {
+      const visIds = new Set(filtered.map((s) => s.id));
+      for (const id of [...selectedIds]) {
+        if (!visIds.has(id)) selectedIds.delete(id);
+      }
+    }
     if (delAllBtn) {
-      delAllBtn.disabled = !filtered.length;
-      delAllBtn.classList.toggle("dim", !filtered.length);
+      delAllBtn.disabled = !filtered.length && !selectMode;
+      delAllBtn.classList.toggle("dim", !filtered.length && !selectMode);
+      delAllBtn.classList.toggle("is-bulk-active", selectMode);
     }
     container.innerHTML = filtered.length ? filtered.map((x) => {
       const n = cnt(x.id);
       const isDef = x.id === stg.defaultStoreId;
       const metaTxt = `${n} ${n === 1 ? "reparto" : "reparti"}`;
+      if (selectMode) {
+        const isSel = selectedIds.has(x.id);
+        return `
+          <div class="list-row store-card-row${isDef ? " is-default" : ""} is-bulk-select-mode${isSel ? " is-bulk-selected" : ""}" data-delete-store="${x.id}">
+            <span class="bulk-check-hit"><input type="checkbox" class="cb-3d" tabindex="-1"${isSel ? " checked" : ""}></span>
+            <button type="button" class="row-button" data-open-store="${x.id}">
+              <div class="row-main-line">${storeChipHtml(x, { defaultBold: true })}</div>
+              <div class="row-meta-line tnum">
+                <span>${esc(metaTxt)}</span>
+                ${isDef ? `<span class="store-default-label">PREDEFINITO</span>` : ""}
+              </div>
+            </button>
+          </div>
+        `;
+      }
       return swipeWrap(`
         <div class="list-row store-card-row${isDef ? " is-default" : ""}" data-delete-store="${x.id}">
           <button type="button" class="row-button" data-open-store="${x.id}">
@@ -78,6 +135,23 @@ export async function renderStoresSection(host, preloaded = null) {
         ${ss.length ? "Nessun negozio trovato." : '<strong>Il catalogo dei Negozi \xE8 ancora vuoto.</strong><br>Clicca su "Nuovo negozio" per iniziare ad aggiungerli.'}
       </div>
     `;
+
+    if (selectMode) {
+      container.querySelectorAll("[data-delete-store]").forEach((row) => {
+        row.addEventListener("click", () => {
+          const sid = row.dataset.deleteStore;
+          if (selectedIds.has(sid)) selectedIds.delete(sid);
+          else selectedIds.add(sid);
+          const isSel = selectedIds.has(sid);
+          row.classList.toggle("is-bulk-selected", isSel);
+          const cb = row.querySelector(".bulk-check-hit input");
+          if (cb) cb.checked = isSel;
+          syncBulkUI(filtered);
+        });
+      });
+      syncBulkUI(filtered);
+      return;
+    }
 
     container.querySelectorAll("[data-open-store]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -122,6 +196,57 @@ export async function renderStoresSection(host, preloaded = null) {
     });
   };
 
+  $("#storesBulkAllCb")?.addEventListener("change", (e) => {
+    const filtered = filteredStores();
+    const checked = Boolean(e.target.checked);
+    selectedIds.clear();
+    if (checked) {
+      for (const s of filtered) selectedIds.add(s.id);
+    }
+    container.querySelectorAll("[data-delete-store]").forEach((row) => {
+      const isSel = selectedIds.has(row.dataset.deleteStore);
+      row.classList.toggle("is-bulk-selected", isSel);
+      const cb = row.querySelector(".bulk-check-hit input");
+      if (cb) cb.checked = isSel;
+    });
+    syncBulkUI(filtered);
+  });
+  $("#storesBulkCloseBtn")?.addEventListener("click", () => exitSelectMode());
+  $("#storesBulkCancelBtn")?.addEventListener("click", () => exitSelectMode());
+  $("#storesBulkConfirmBtn")?.addEventListener("click", async () => {
+    const visible = filteredStores();
+    const targets = visible.filter((x) => selectedIds.has(x.id));
+    if (!targets.length) return;
+    const isFiltered = !!String(state.storesSearchQuery || "").trim();
+    const isAllCatalog = !isFiltered && targets.length === ss.length;
+    const dlgTitle = targets.length === 1
+      ? "Elimina negozio"
+      : (isAllCatalog ? "Elimina tutti i negozi" : `Elimina ${targets.length} negozi`);
+    const dlgMsg = targets.length === 1
+      ? `Il negozio \u201C${esc(targets[0].name)}\u201D verr\xE0 rimosso definitivamente.<br>Reparti, articoli e spese archiviate resteranno conservati.`
+      : "I negozi selezionati verranno rimossi definitivamente.<br>Reparti, articoli e spese archiviate resteranno conservati.";
+    const yes = await confirmDialog(
+      dlgTitle,
+      dlgMsg,
+      isAllCatalog ? "Elimina tutti" : "Elimina",
+      { cancelFirst: true }
+    );
+    if (!yes) return;
+    const prevQuery = state.storesSearchQuery;
+    const clearSearch = targets.length >= visible.length;
+    selectMode = false;
+    selectedIds.clear();
+    if (state.activeBulkSelectCancel === exitSelectMode) state.activeBulkSelectCancel = null;
+    const undo = await performDeleteStores(targets);
+    if (clearSearch) state.storesSearchQuery = "";
+    await renderCatalog();
+    showUndoToast(targets.length === 1 ? "Negozio eliminato" : "Negozi eliminati", async () => {
+      await undo();
+      state.storesSearchQuery = prevQuery;
+      await render();
+    });
+  });
+
   searchInp.value = String(state.storesSearchQuery || "").toLocaleUpperCase("it").slice(0, 20);
   let storesAc = { hide() {} };
   searchInp.addEventListener("input", paint);
@@ -134,31 +259,14 @@ export async function renderStoresSection(host, preloaded = null) {
   });
   paint();
 
-  $("#newStoreBtn")?.addEventListener("click", () => openStoreForm());
+  $("#newStoreBtn")?.addEventListener("click", () => {
+    if (selectMode) exitSelectMode();
+    openStoreForm();
+  });
 
-  delAllBtn?.addEventListener("click", async () => {
-    const targets = filteredStores();
-    if (!targets.length) return;
-    const isFiltered = !!String(state.storesSearchQuery || "").trim();
-    const dlgTitle = isFiltered
-      ? `Elimina ${targets.length} ${targets.length === 1 ? "negozio filtrato" : "negozi filtrati"}`
-      : "Elimina tutti i negozi";
-    const yes = await confirmDialog(
-      dlgTitle,
-      "I negozi selezionati verranno rimossi definitivamente.<br>Reparti, articoli e spese archiviate resteranno conservati.",
-      isFiltered ? "Elimina" : "Elimina tutti",
-      { cancelFirst: true }
-    );
-    if (!yes) return;
-    const prevQuery = state.storesSearchQuery;
-    const undo = await performDeleteStores(targets);
-    state.storesSearchQuery = "";
-    await renderCatalog();
-    showUndoToast(targets.length === 1 ? "Negozio eliminato" : "Negozi eliminati", async () => {
-      await undo();
-      state.storesSearchQuery = prevQuery;
-      await render();
-    });
+  delAllBtn?.addEventListener("click", () => {
+    if (selectMode) exitSelectMode();
+    else enterSelectMode();
   });
 }
 
@@ -828,10 +936,34 @@ export async function renderStoreDetail(storeId) {
     await setDefaultStore(e.target.checked ? storeId : null);
   });
 
+  let routeSelectMode = false;
+  const selectedRouteIds = new Set();
+
+  const exitRouteSelectMode = () => {
+    if (!routeSelectMode) return false;
+    routeSelectMode = false;
+    selectedRouteIds.clear();
+    if (state.activeBulkSelectCancel === exitRouteSelectMode) state.activeBulkSelectCancel = null;
+    paintRoute();
+    return true;
+  };
+
   const paintRoute = () => {
     const selected = new Set(order);
     const used = order.map((id) => cats.find((c) => c.id === id)).filter(Boolean);
     const other = cats.filter((c) => !selected.has(c.id));
+    if (routeSelectMode) {
+      if (!used.length) {
+        routeSelectMode = false;
+        selectedRouteIds.clear();
+        if (state.activeBulkSelectCancel === exitRouteSelectMode) state.activeBulkSelectCancel = null;
+      } else {
+        const visSet = new Set(used.map((c) => c.id));
+        for (const id of [...selectedRouteIds]) {
+          if (!visSet.has(id)) selectedRouteIds.delete(id);
+        }
+      }
+    }
     const content = $("#manageCategoryContent");
     if (!content) return;
 
@@ -840,21 +972,34 @@ export async function renderStoreDetail(storeId) {
         <div class="section-head">
           <div>
             <h2 class="section-title">Percorso di spesa <span class="muted tnum">(${used.length})</span></h2>
-            <p class="muted small" style="margin:2px 0 0">Trascina i reparti per ordinarli<br>Scorri a destra per rimuoverli</p>
+            <p class="muted small" style="margin:2px 0 0">${routeSelectMode ? "Seleziona i reparti da rimuovere dal percorso" : "Trascina i reparti per ordinarli<br>Scorri a destra per rimuoverli"}</p>
           </div>
           <div class="row-actions-inline">
             <button type="button" class="icon-btn-subtle" id="copyRouteBtn" aria-label="Copia percorso da altro negozio" title="Copia percorso">${ICONS.copy}</button>
-            <button type="button" class="icon-btn-subtle${used.length ? "" : " dim"}" id="removeAllStoreCategories" ${used.length ? "" : "disabled"} aria-label="Svuota percorso" title="Svuota percorso">${TRASH_OFFICE}</button>
+            <button type="button" class="icon-btn-subtle${used.length ? "" : " dim"}${routeSelectMode ? " is-bulk-active" : ""}" id="removeAllStoreCategories" ${used.length ? "" : "disabled"} aria-label="Seleziona reparti da rimuovere dal percorso" title="Rimuovi reparti">${TRASH_OFFICE}</button>
           </div>
         </div>
+        ${routeSelectMode ? `<div id="routeBulkBarHost">${bulkSelectBarHtml({ idPrefix: "routeBulk", deleteLabel: "Rimuovi" })}</div>` : ""}
         <div class="route-list" id="usedCategoryList">
-          ${used.length ? used.map((c, idx) => swipeWrap(`
-            <div class="route-row" data-route="${c.id}">
-              <span class="route-grip" data-drag-handle aria-hidden="true">${ICONS.grip}</span>
-              <span class="route-pos-badge tnum">${idx + 1}</span>
-              <span class="route-name">${esc(c.name)}</span>
-            </div>
-          `, "swipe-route", { deleteLabel: "Rimuovi" })).join("") : `<div class="empty-inline">Aggiungi i reparti qui sotto per costruire il percorso di spesa.</div>`}
+          ${used.length ? used.map((c, idx) => {
+            if (routeSelectMode) {
+              const isSel = selectedRouteIds.has(c.id);
+              return `
+                <div class="route-row is-bulk-select-mode${isSel ? " is-bulk-selected" : ""}" data-route="${c.id}">
+                  <span class="bulk-check-hit bulk-check-hit-route"><input type="checkbox" class="cb-3d" tabindex="-1"${isSel ? " checked" : ""}></span>
+                  <span class="route-pos-badge tnum">${idx + 1}</span>
+                  <span class="route-name">${esc(c.name)}</span>
+                </div>
+              `;
+            }
+            return swipeWrap(`
+              <div class="route-row" data-route="${c.id}">
+                <span class="route-grip" data-drag-handle aria-hidden="true">${ICONS.grip}</span>
+                <span class="route-pos-badge tnum">${idx + 1}</span>
+                <span class="route-name">${esc(c.name)}</span>
+              </div>
+            `, "swipe-route", { deleteLabel: "Rimuovi" });
+          }).join("") : `<div class="empty-inline">Aggiungi i reparti qui sotto per costruire il percorso di spesa.</div>`}
         </div>
       </section>
 
@@ -875,7 +1020,21 @@ export async function renderStoreDetail(storeId) {
       </section>
     `;
 
+    const routeBar = $("#routeBulkBar");
+    if (routeBar) routeBar.classList.add("bulk-select-bar-in-card");
+
+    const syncRouteBulkUI = () => {
+      if (!routeSelectMode) return;
+      syncBulkSelectBarUI({
+        idPrefix: "routeBulk",
+        selectedCount: selectedRouteIds.size,
+        totalCount: used.length,
+        deleteLabel: "Rimuovi"
+      });
+    };
+
     $("#copyRouteBtn")?.addEventListener("click", () => {
+      if (routeSelectMode) exitRouteSelectMode();
       openCopyRoute(storeId, async () => {
         const latest = (await getAll("storeCategoryRoutes")).filter((r) => r.storeId === storeId).sort((a, b) => a.position - b.position);
         order = latest.map((r) => r.categoryId).filter((id, i, a) => cats.some((c) => c.id === id) && a.indexOf(id) === i);
@@ -883,20 +1042,80 @@ export async function renderStoreDetail(storeId) {
       });
     });
 
-    $("#removeAllStoreCategories")?.addEventListener("click", async () => {
-      if (!order.length) return;
-      const yes = await confirmDialog("Svuota percorso", `Rimuovere tutti i reparti dal percorso di \u201C${esc(s.name)}\u201D?<br>I reparti resteranno nel catalogo.`, "Rimuovi tutti", { cancelFirst: true });
-      if (!yes) return;
-      const prev = [...order];
-      order = [];
-      await persist();
-      paintRoute();
-      showUndoToast("Percorso svuotato", async () => {
-        order = prev;
+    $("#removeAllStoreCategories")?.addEventListener("click", () => {
+      if (!used.length) return;
+      if (routeSelectMode) {
+        exitRouteSelectMode();
+      } else {
+        routeSelectMode = true;
+        selectedRouteIds.clear();
+        state.activeBulkSelectCancel = exitRouteSelectMode;
+        paintRoute();
+      }
+    });
+
+    if (routeSelectMode) {
+      syncRouteBulkUI();
+      $("#routeBulkAllCb")?.addEventListener("change", (e) => {
+        const checked = Boolean(e.target.checked);
+        selectedRouteIds.clear();
+        if (checked) {
+          for (const c of used) selectedRouteIds.add(c.id);
+        }
+        content.querySelectorAll("#usedCategoryList [data-route]").forEach((row) => {
+          const isSel = selectedRouteIds.has(row.dataset.route);
+          row.classList.toggle("is-bulk-selected", isSel);
+          const cb = row.querySelector(".bulk-check-hit input");
+          if (cb) cb.checked = isSel;
+        });
+        syncRouteBulkUI();
+      });
+      $("#routeBulkCloseBtn")?.addEventListener("click", () => exitRouteSelectMode());
+      $("#routeBulkCancelBtn")?.addEventListener("click", () => exitRouteSelectMode());
+      $("#routeBulkConfirmBtn")?.addEventListener("click", async () => {
+        const targets = used.filter((c) => selectedRouteIds.has(c.id));
+        if (!targets.length) return;
+        const isAll = targets.length === used.length;
+        const dlgTitle = isAll
+          ? "Svuota percorso"
+          : (targets.length === 1 ? "Rimuovi reparto dal percorso" : `Rimuovi ${targets.length} reparti dal percorso`);
+        const dlgMsg = isAll
+          ? `Rimuovere tutti i reparti dal percorso di \u201C${esc(s.name)}\u201D?<br>I reparti resteranno nel catalogo.`
+          : (targets.length === 1
+            ? `Rimuovere \u201C${esc(targets[0].name)}\u201D dal percorso di \u201C${esc(s.name)}\u201D?<br>Il reparto rester\xE0 nel catalogo.`
+            : `Rimuovere i <strong>${targets.length}</strong> reparti selezionati dal percorso di \u201C${esc(s.name)}\u201D?<br>I reparti resteranno nel catalogo.`);
+        const yes = await confirmDialog(dlgTitle, dlgMsg, isAll ? "Rimuovi tutti" : "Rimuovi", { cancelFirst: true });
+        if (!yes) return;
+        const prev = [...order];
+        const delSet = new Set(targets.map((c) => c.id));
+        routeSelectMode = false;
+        selectedRouteIds.clear();
+        if (state.activeBulkSelectCancel === exitRouteSelectMode) state.activeBulkSelectCancel = null;
+        order = order.filter((id) => !delSet.has(id));
         await persist();
         paintRoute();
+        showUndoToast(
+          isAll ? "Percorso svuotato" : (targets.length === 1 ? "Reparto rimosso dal percorso" : "Reparti rimossi dal percorso"),
+          async () => {
+            order = prev;
+            await persist();
+            paintRoute();
+          }
+        );
       });
-    });
+      content.querySelectorAll("#usedCategoryList [data-route]").forEach((row) => {
+        row.addEventListener("click", () => {
+          const rid = row.dataset.route;
+          if (selectedRouteIds.has(rid)) selectedRouteIds.delete(rid);
+          else selectedRouteIds.add(rid);
+          const isSel = selectedRouteIds.has(rid);
+          row.classList.toggle("is-bulk-selected", isSel);
+          const cb = row.querySelector(".bulk-check-hit input");
+          if (cb) cb.checked = isSel;
+          syncRouteBulkUI();
+        });
+      });
+    }
 
     $("#addAllStoreCategories")?.addEventListener("click", async () => {
       for (const c of other) if (!order.includes(c.id)) order.push(c.id);
@@ -926,7 +1145,7 @@ export async function renderStoreDetail(storeId) {
     });
 
     const usedList = $("#usedCategoryList");
-    if (usedList) {
+    if (usedList && !routeSelectMode) {
       bindSwipeDelete(usedList, "[data-route]", async (row) => {
         const id = row.dataset.route;
         const prev = [...order];

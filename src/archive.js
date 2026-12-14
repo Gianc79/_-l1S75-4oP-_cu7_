@@ -3,7 +3,7 @@ import { state } from "./state.js";
 import { ICONS, PENCIL_SVG, SVG_FILTER_CLEAR, TRASH_OFFICE } from "./data.js";
 import { $, assignUnit, bindNumericValidation, buildPriceLookup, computeListItemPricing, esc, eurosFromInput, extractProductFields, filterBySearch, fitSingleLineTitles, fmtQtyUnit, formatProductNetParts, formatTitleWithNetHtml, isConfezionePackaging, isPiecePackUnit, money, moneyGrouped, moneyPerUnit, norm, now, parsePackPieces, parseQty, productDisplayParts, qtyValid, quantityStepValue, searchNorm, storeChipHtml, storeHasColors, uuid } from "./calculations.js";
 import { activeItems, allStoresSorted, delOne, getAll, getOne, putOne, txDone } from "./storage.js";
-import { alertDiscountPriceInvalid, attachSearchClear, bindSwipeDelete, closeModal, confirmDialog, customDropdown, getAppScrollTop, goBack, modal, releaseModalKeyboard, resetGlobalInputUndoBaseline, selectAllOnFocus, setAppScrollTop, setPage, showToast, showUndoToast, swipeWrap, updateHeader, wireCustomDropdown } from "./ui.js";
+import { alertDiscountPriceInvalid, attachSearchClear, bindSwipeDelete, bulkSelectBarHtml, closeModal, confirmDialog, customDropdown, getAppScrollTop, goBack, modal, releaseModalKeyboard, resetGlobalInputUndoBaseline, selectAllOnFocus, setAppScrollTop, setPage, showToast, showUndoToast, swipeWrap, syncBulkSelectBarUI, updateHeader, wireCustomDropdown } from "./ui.js";
 import { currentSavedListId } from "./history.js";
 import { openProductPickerModal } from "./picker.js";
 import { openProductForm } from "./products.js";
@@ -1173,7 +1173,7 @@ export async function renderArchive() {
       </div>
       <div class="archive-page-actions">
         <button type="button" class="icon-btn-subtle${receipts.length ? "" : " dim"}" id="exportReceiptsBtn" ${receipts.length ? "" : "disabled"} aria-label="Esporta archivio filtrato" title="Esporta archivio">${ICONS.exportFile}</button>
-        <button type="button" class="icon-btn-subtle${receipts.length ? "" : " dim"}" id="delAllReceiptsBtn" ${receipts.length ? "" : "disabled"} aria-label="Elimina scontrini in elenco" title="Elimina scontrini">${TRASH_OFFICE}</button>
+        <button type="button" class="icon-btn-subtle${(receipts.length && !showDetailMode) ? "" : " dim"}" id="delAllReceiptsBtn" ${(receipts.length && !showDetailMode) ? "" : "disabled"} aria-label="Seleziona scontrini da eliminare" title="${showDetailMode ? "Disponibile nella vista Scontrini" : "Elimina scontrini"}">${TRASH_OFFICE}</button>
       </div>
     </div>
     ${receipts.length ? `
@@ -1191,6 +1191,7 @@ export async function renderArchive() {
         </div>
         ${activeFilterChips.length ? `<div class="stats-active-chips archive-active-chips">${activeFilterChips.join("")}</div>` : ""}
         <div class="archive-box-header" id="archSummaryStrip"></div>
+        <div id="archBulkBarHost" class="hidden">${bulkSelectBarHtml({ idPrefix: "archBulk", deleteLabel: "Elimina" })}</div>
       </div>
 
       <section class="archive-receipts-box">
@@ -1210,6 +1211,40 @@ export async function renderArchive() {
   const summaryEl = $("#archSummaryStrip");
   const exportBtn = $("#exportReceiptsBtn");
   const delAllBtn = $("#delAllReceiptsBtn");
+  const bulkHost = $("#archBulkBarHost");
+
+  let selectMode = false;
+  const selectedIds = new Set();
+
+  const syncBulkUI = (filtered) => {
+    if (delAllBtn) delAllBtn.classList.toggle("is-bulk-active", selectMode);
+    if (!selectMode) return;
+    syncBulkSelectBarUI({
+      idPrefix: "archBulk",
+      selectedCount: selectedIds.size,
+      totalCount: filtered.length,
+      deleteLabel: "Elimina"
+    });
+  };
+
+  const exitSelectMode = () => {
+    if (!selectMode) return false;
+    selectMode = false;
+    selectedIds.clear();
+    if (state.activeBulkSelectCancel === exitSelectMode) state.activeBulkSelectCancel = null;
+    bulkHost?.classList.add("hidden");
+    paint();
+    return true;
+  };
+
+  const enterSelectMode = () => {
+    if (showDetailMode || !getDisplayedReceipts().length) return;
+    selectMode = true;
+    selectedIds.clear();
+    state.activeBulkSelectCancel = exitSelectMode;
+    bulkHost?.classList.remove("hidden");
+    paint();
+  };
 
   const getMatchedEntries = () => {
     const matched = [];
@@ -1232,6 +1267,12 @@ export async function renderArchive() {
 
   const paint = () => {
     if (showDetailMode) {
+      if (selectMode) {
+        selectMode = false;
+        selectedIds.clear();
+        if (state.activeBulkSelectCancel === exitSelectMode) state.activeBulkSelectCancel = null;
+        bulkHost?.classList.add("hidden");
+      }
       const matchedEntries = getMatchedEntries();
       const hasMatched = matchedEntries.length > 0;
       if (exportBtn) {
@@ -1239,8 +1280,10 @@ export async function renderArchive() {
         exportBtn.classList.toggle("dim", !hasMatched);
       }
       if (delAllBtn) {
-        delAllBtn.disabled = !hasMatched;
-        delAllBtn.classList.toggle("dim", !hasMatched);
+        delAllBtn.disabled = true;
+        delAllBtn.classList.add("dim");
+        delAllBtn.classList.remove("is-bulk-active");
+        delAllBtn.title = "Disponibile nella vista Scontrini";
       }
 
       let totalMinor = 0;
@@ -1375,14 +1418,23 @@ export async function renderArchive() {
     }
 
     const filtered = getDisplayedReceipts();
+    if (selectMode) {
+      const visIds = new Set(filtered.map((r) => r.id));
+      for (const id of [...selectedIds]) {
+        if (!visIds.has(id)) selectedIds.delete(id);
+      }
+    }
     if (exportBtn) {
       exportBtn.disabled = !filtered.length;
       exportBtn.classList.toggle("dim", !filtered.length);
     }
     if (delAllBtn) {
-      delAllBtn.disabled = !filtered.length;
-      delAllBtn.classList.toggle("dim", !filtered.length);
+      delAllBtn.disabled = !filtered.length && !selectMode;
+      delAllBtn.classList.toggle("dim", !filtered.length && !selectMode);
+      delAllBtn.classList.toggle("is-bulk-active", selectMode);
+      delAllBtn.title = "Elimina scontrini";
     }
+    syncBulkUI(filtered);
     let totalMinor = 0;
     for (const ev of filteredEval) {
       totalMinor += ev.spentMinor;
@@ -1415,24 +1467,52 @@ export async function renderArchive() {
       if (tot.missingPricesCount > 0) {
         leftMetaParts.push(`<span class="is-nd-txt tnum">${tot.missingPricesCount} N/D</span>`);
       }
+      const btnInner = `
+        <button type="button" class="row-button" data-receipt-open="${r.id}">
+          <div class="receipt-card-top">
+            <span class="receipt-card-store">${rs.isNone ? '<span class="it">Senza negozio</span>' : storeChipHtml(rs, { defaultBold: true })}</span>
+            <strong class="receipt-card-total tnum">${money(tot.finalTotalMinor)}</strong>
+          </div>
+          <div class="receipt-card-mid">
+            <div class="receipt-card-title">${esc(titleText)}</div>
+          </div>
+          <div class="receipt-card-bot row-meta-line">
+            <span class="receipt-card-meta-left">${leftMetaParts.join(' <span class="meta-sep">\u00B7</span> ')}</span>
+            <span class="receipt-card-items-count tnum">${tot.itemsCount} ${tot.itemsCount === 1 ? "articolo" : "articoli"}</span>
+          </div>
+        </button>
+      `;
+      if (selectMode) {
+        const isSel = selectedIds.has(r.id);
+        return `
+          <div class="list-row receipt-card-row is-bulk-select-mode${isSel ? " is-bulk-selected" : ""}" data-receipt-del="${r.id}">
+            <span class="bulk-check-hit"><input type="checkbox" class="cb-3d" tabindex="-1"${isSel ? " checked" : ""}></span>
+            ${btnInner}
+          </div>
+        `;
+      }
       return swipeWrap(`
         <div class="list-row receipt-card-row" data-receipt-del="${r.id}">
-          <button type="button" class="row-button" data-receipt-open="${r.id}">
-            <div class="receipt-card-top">
-              <span class="receipt-card-store">${rs.isNone ? '<span class="it">Senza negozio</span>' : storeChipHtml(rs, { defaultBold: true })}</span>
-              <strong class="receipt-card-total tnum">${money(tot.finalTotalMinor)}</strong>
-            </div>
-            <div class="receipt-card-mid">
-              <div class="receipt-card-title">${esc(titleText)}</div>
-            </div>
-            <div class="receipt-card-bot row-meta-line">
-              <span class="receipt-card-meta-left">${leftMetaParts.join(' <span class="meta-sep">\u00B7</span> ')}</span>
-              <span class="receipt-card-items-count tnum">${tot.itemsCount} ${tot.itemsCount === 1 ? "articolo" : "articoli"}</span>
-            </div>
-          </button>
+          ${btnInner}
         </div>
       `, "swipe-compact");
     }).join("");
+
+    if (selectMode) {
+      listEl.querySelectorAll("[data-receipt-del]").forEach((row) => {
+        row.addEventListener("click", () => {
+          const rid = row.dataset.receiptDel;
+          if (selectedIds.has(rid)) selectedIds.delete(rid);
+          else selectedIds.add(rid);
+          const isSel = selectedIds.has(rid);
+          row.classList.toggle("is-bulk-selected", isSel);
+          const cb = row.querySelector(".bulk-check-hit input");
+          if (cb) cb.checked = isSel;
+          syncBulkUI(filtered);
+        });
+      });
+      return;
+    }
 
     listEl.querySelectorAll("[data-receipt-open]").forEach((btn) => {
       btn.addEventListener("click", () => openReceiptDetailWindow(btn.dataset.receiptOpen));
@@ -1675,17 +1755,42 @@ export async function renderArchive() {
     });
   });
 
-  delAllBtn?.addEventListener("click", async () => {
-    const targets = getDisplayedReceipts();
+  $("#archBulkAllCb")?.addEventListener("change", (e) => {
+    const filtered = getDisplayedReceipts();
+    const checked = Boolean(e.target.checked);
+    selectedIds.clear();
+    if (checked) {
+      for (const r of filtered) selectedIds.add(r.id);
+    }
+    listEl.querySelectorAll("[data-receipt-del]").forEach((row) => {
+      const isSel = selectedIds.has(row.dataset.receiptDel);
+      row.classList.toggle("is-bulk-selected", isSel);
+      const cb = row.querySelector(".bulk-check-hit input");
+      if (cb) cb.checked = isSel;
+    });
+    syncBulkUI(filtered);
+  });
+  $("#archBulkCloseBtn")?.addEventListener("click", () => exitSelectMode());
+  $("#archBulkCancelBtn")?.addEventListener("click", () => exitSelectMode());
+  $("#archBulkConfirmBtn")?.addEventListener("click", async () => {
+    if (showDetailMode) return;
+    const visible = getDisplayedReceipts();
+    const targets = visible.filter((r) => selectedIds.has(r.id));
     if (!targets.length) return;
-    const dlgTitle = anyFilterActive
-      ? (targets.length === 1 ? "Elimina 1 scontrino filtrato" : `Elimina ${targets.length} scontrini filtrati`)
-      : (targets.length === 1 ? "Elimina scontrino" : `Elimina tutti i ${targets.length} scontrini`);
-    const dlgMsg = anyFilterActive
-      ? "Gli scontrini filtrati attualmente in elenco verranno rimossi dall\u2019archivio spese."
-      : "Tutti gli scontrini presenti nell\u2019archivio spese verranno rimossi.";
-    const yes = await confirmDialog(dlgTitle, dlgMsg, anyFilterActive ? "Elimina" : "Elimina tutti", { cancelFirst: true, blueHeader: true });
+    const isAllArchive = !anyFilterActive && targets.length === receipts.length;
+    const dlgTitle = targets.length === 1
+      ? "Elimina scontrino"
+      : (isAllArchive ? `Elimina tutti i ${targets.length} scontrini` : `Elimina ${targets.length} scontrini`);
+    const dlgMsg = targets.length === 1
+      ? `Lo scontrino del <strong>${fmtIsoDate(receiptIsoDate(targets[0]), targets[0].archivedAt)}</strong> verr\xE0 rimosso dall\u2019archivio spese.`
+      : (isAllArchive
+        ? "Tutti gli scontrini presenti nell\u2019archivio spese verranno rimossi."
+        : "Gli scontrini selezionati verranno rimossi dall\u2019archivio spese.");
+    const yes = await confirmDialog(dlgTitle, dlgMsg, isAllArchive ? "Elimina tutti" : "Elimina", { cancelFirst: true, blueHeader: true });
     if (!yes) return;
+    selectMode = false;
+    selectedIds.clear();
+    if (state.activeBulkSelectCancel === exitSelectMode) state.activeBulkSelectCancel = null;
     const deletedSnapshot = targets.map((r) => ({ ...r }));
     const tx = state.db.transaction("archivedReceipts", "readwrite");
     const os = tx.objectStore("archivedReceipts");
@@ -1699,6 +1804,12 @@ export async function renderArchive() {
       await txDone(restoreTx);
       await render();
     });
+  });
+
+  delAllBtn?.addEventListener("click", () => {
+    if (showDetailMode) return;
+    if (selectMode) exitSelectMode();
+    else enterSelectMode();
   });
 
   paint();
