@@ -2506,7 +2506,235 @@ async function openReceiptItemSheet({ mode, receiptId, draftState, itemUid = nul
   recalc();
 }
 
-async function openTransferReceiptItemsModal({ mode, draftState, selectedItems, sMap, storesList }) {
+function extractReceiptItemPricingState(it) {
+  const hasList = it?.listUnitPriceMinor !== null && it?.listUnitPriceMinor !== undefined && !Number.isNaN(Number(it.listUnitPriceMinor)) && Number(it.listUnitPriceMinor) >= 0;
+  const listMinor = hasList ? Number(it.listUnitPriceMinor) : null;
+  const hasEff = !it?.priceMissing && it?.effectiveUnitPriceMinor !== null && it?.effectiveUnitPriceMinor !== undefined && !Number.isNaN(Number(it.effectiveUnitPriceMinor));
+  const effMinor = hasEff ? Number(it.effectiveUnitPriceMinor) : null;
+  const isFree = Boolean(it?.isFreeOffer) || (hasEff && effMinor === 0);
+  const isPromo = Boolean(it?.isPromo) || isFree;
+  const promoMinor = (!isFree && isPromo && hasEff && effMinor > 0) ? effMinor : null;
+  const normalizedListMinor = listMinor !== null ? listMinor : (!isPromo && hasEff ? effMinor : null);
+  const priceMissing = !isFree && promoMinor === null && normalizedListMinor === null;
+  return {
+    listMinor: normalizedListMinor,
+    promoMinor,
+    isFree,
+    isPromo: isFree || promoMinor !== null,
+    priceMissing,
+    effectiveMinor: isFree ? 0 : (promoMinor !== null ? promoMinor : normalizedListMinor)
+  };
+}
+
+function areReceiptItemPricesEqual(pA, pB) {
+  return pA.listMinor === pB.listMinor &&
+    pA.promoMinor === pB.promoMinor &&
+    pA.isFree === pB.isFree &&
+    pA.priceMissing === pB.priceMissing;
+}
+
+function getReceiptItemTransferMatchInfo(it, pMap, cMap) {
+  const res = resolveReceiptItem(it, pMap, cMap);
+  const snap = extractSnapshotParts(it);
+  const packaging = snap.packaging === "sfuso" ? "sfuso" : "confezione";
+  const packUnit = res.resolvedPackUnit || snap.packUnit || "pz";
+  const packQty = packaging === "sfuso"
+    ? 1
+    : (Number.isFinite(Number(res.resolvedPackQty)) && Number(res.resolvedPackQty) > 0
+      ? Math.round(Number(res.resolvedPackQty) * 1e3) / 1e3
+      : null);
+  const packPieces = res.resolvedPackPieces || null;
+  const formatKey = `${packaging}|${packUnit}|${packQty ?? ""}|${packPieces ?? ""}`;
+  const titleKey = norm(res.resolvedTitle);
+  const brandKey = norm(res.resolvedBrand);
+  const deptName = res.categoryIsNone ? "Senza reparto" : (res.resolvedCategoryName || "Senza reparto");
+  const deptNorm = res.categoryIsNone ? "__none__" : norm(deptName);
+  const pricing = extractReceiptItemPricingState(it);
+  return {
+    res,
+    snap,
+    packaging,
+    packUnit,
+    packQty,
+    packPieces,
+    formatKey,
+    titleKey,
+    brandKey,
+    deptName,
+    deptNorm,
+    pricing
+  };
+}
+
+function isSameTransferReceiptItem(infoA, itemA, infoB, itemB) {
+  if (infoA.formatKey !== infoB.formatKey) return false;
+  if (infoA.res.isLiveProduct && infoB.res.isLiveProduct && itemA?.productId && itemA.productId === itemB?.productId) {
+    return true;
+  }
+  return infoA.titleKey === infoB.titleKey && infoA.brandKey === infoB.brandKey;
+}
+
+function formatTransferUnitPriceHtml(pricing, du) {
+  const unitTxt = esc(du);
+  if (pricing.priceMissing) return `<span class="muted">N/D</span>`;
+  if (pricing.isFree) {
+    const listPart = pricing.listMinor !== null ? ` <span class="muted">\u00B7 List. ${money(pricing.listMinor)}</span>` : "";
+    return `<strong style="color:#548235">0,00 \u20AC/${unitTxt}</strong> <span class="muted">(Omaggio)</span>${listPart}`;
+  }
+  if (pricing.promoMinor !== null) {
+    const listPart = pricing.listMinor !== null ? ` <span class="muted">\u00B7 List. ${money(pricing.listMinor)}</span>` : "";
+    return `<strong style="color:#548235">${money(pricing.promoMinor)}/${unitTxt}</strong> <span class="muted">(Scontato)</span>${listPart}`;
+  }
+  return `<strong>${money(pricing.listMinor)}/${unitTxt}</strong>`;
+}
+
+function sumTransferItemQuantities(destItem, srcItem, snap) {
+  const isSfuso = snap.packaging === "sfuso";
+  const qtyUnit = destItem.unitSnapshot || snap.packUnit || "pz";
+  const isIntQty = !isSfuso || qtyUnit === "pz";
+  const raw = (Number(destItem.quantity) || 0) + (Number(srcItem.quantity) || 0);
+  const sum = isIntQty
+    ? Math.min(9999, Math.max(1, Math.round(raw)))
+    : Math.min(9999, Math.round(raw * 1000) / 1000);
+  return { sum, isIntQty, qtyUnit, du: receiptItemDisplayUnit(destItem) };
+}
+
+async function promptTransferDuplicateConflict({ srcItem, destItem, srcInfo, destInfo, destReceiptTitle }) {
+  const samePrice = areReceiptItemPricesEqual(srcInfo.pricing, destInfo.pricing);
+  const sameDept = srcInfo.deptNorm === destInfo.deptNorm;
+  const { sum, isIntQty, qtyUnit, du } = sumTransferItemQuantities(destItem, srcItem, destInfo.snap);
+  const stepUnit = isIntQty ? "pz" : qtyUnit;
+  const destQtyTxt = `${fmtQtyUnit(Number(destItem.quantity) || 0, stepUnit)} ${du}`;
+  const srcQtyTxt = `${fmtQtyUnit(Number(srcItem.quantity) || 0, stepUnit)} ${du}`;
+  const sumQtyTxt = `${fmtQtyUnit(sum, stepUnit)} ${du}`;
+
+  let introHtml = "";
+  let noteHtml = "";
+  if (sameDept && samePrice) {
+    introHtml = `Nella spesa <strong>\u201C${esc(destReceiptTitle)}\u201D</strong> \xE8 gi\xE0 presente questo articolo con lo stesso reparto e lo stesso prezzo unitario.`;
+    noteHtml = `Confermando, le quantit\xE0 verranno sommate.`;
+  } else if (sameDept && !samePrice) {
+    introHtml = `Nella spesa <strong>\u201C${esc(destReceiptTitle)}\u201D</strong> \xE8 gi\xE0 presente questo articolo con lo stesso reparto ma con <strong>prezzo unitario diverso</strong>.`;
+    noteHtml = `I prezzi storici archiviati non vengono modificati: confermando, le quantit\xE0 verranno sommate mantenendo il <strong>prezzo unitario di destinazione</strong>.`;
+  } else if (!sameDept && samePrice) {
+    introHtml = `Nella spesa <strong>\u201C${esc(destReceiptTitle)}\u201D</strong> \xE8 gi\xE0 presente questo articolo con lo stesso prezzo unitario ma abbinato a un <strong>reparto diverso</strong>.`;
+    noteHtml = `Le quantit\xE0 verranno sommate: scegli quale reparto abbinare oppure annulla l'operazione.`;
+  } else {
+    introHtml = `Nella spesa <strong>\u201C${esc(destReceiptTitle)}\u201D</strong> \xE8 gi\xE0 presente questo articolo con <strong>reparto e prezzo unitario diversi</strong>.`;
+    noteHtml = `I prezzi storici archiviati non vengono modificati: le quantit\xE0 verranno sommate mantenendo il <strong>prezzo unitario di destinazione</strong> e il reparto selezionato.`;
+  }
+
+  const priceCmpHtml = !samePrice ? `
+    <div class="rec-dup-cmp">
+      <div class="rec-dup-cmp-row">
+        <span class="rec-dup-cmp-lbl">Prezzo destinazione</span>
+        <span class="rec-dup-cmp-val tnum">${formatTransferUnitPriceHtml(destInfo.pricing, du)}</span>
+      </div>
+      <div class="rec-dup-cmp-row">
+        <span class="rec-dup-cmp-lbl">Prezzo origine</span>
+        <span class="rec-dup-cmp-val tnum">${formatTransferUnitPriceHtml(srcInfo.pricing, du)}</span>
+      </div>
+    </div>
+  ` : "";
+
+  const deptChoiceHtml = !sameDept ? `
+    <div class="rec-dup-dept-opts" role="radiogroup" aria-label="Scegli reparto da abbinare">
+      <label class="rec-dup-dept-opt is-selected">
+        <input type="radio" name="recDupDeptChoice" value="dest" checked>
+        <span class="rec-dup-dept-opt-text">
+          <span class="rec-dup-dept-opt-tag">Reparto spesa di destinazione</span>
+          <span class="rec-dup-dept-opt-name">${esc(destInfo.deptName)}</span>
+        </span>
+      </label>
+      <label class="rec-dup-dept-opt">
+        <input type="radio" name="recDupDeptChoice" value="src">
+        <span class="rec-dup-dept-opt-text">
+          <span class="rec-dup-dept-opt-tag">Reparto articolo di origine</span>
+          <span class="rec-dup-dept-opt-name">${esc(srcInfo.deptName)}</span>
+        </span>
+      </label>
+    </div>
+  ` : "";
+
+  const bodyHtml = `
+    <div class="rec-dup-dialog">
+      <p class="rec-dup-note">${introHtml}</p>
+      <div class="rec-dup-item-box">
+        <div class="rec-dup-item-title">${destInfo.res.resolvedTitleHtml}</div>
+        ${destInfo.res.resolvedBrand ? `<div class="rec-dup-item-brand">${esc(destInfo.res.resolvedBrand)}</div>` : ""}
+        <div class="rec-dup-item-qty tnum">Quantit\xE0: ${esc(destQtyTxt)} + ${esc(srcQtyTxt)} \u2192 <strong>${esc(sumQtyTxt)}</strong></div>
+      </div>
+      ${priceCmpHtml}
+      ${deptChoiceHtml}
+      <p class="rec-dup-note">${noteHtml}</p>
+    </div>
+  `;
+
+  let chosenDept = "dest";
+  const yes = await confirmDialog(
+    "Articolo gi\xE0 presente",
+    bodyHtml,
+    "Somma quantit\xE0",
+    {
+      overlay: true,
+      rawBody: true,
+      cancelFirst: true,
+      confirmClass: "btn-primary",
+      blueHeader: true,
+      onMount: (overlay) => {
+        if (sameDept) return;
+        const radios = overlay.querySelectorAll('input[name="recDupDeptChoice"]');
+        radios.forEach((radio) => {
+          radio.addEventListener("change", () => {
+            if (!radio.checked) return;
+            chosenDept = radio.value === "src" ? "src" : "dest";
+            overlay.querySelectorAll(".rec-dup-dept-opt").forEach((lbl) => {
+              const r = lbl.querySelector('input[name="recDupDeptChoice"]');
+              lbl.classList.toggle("is-selected", Boolean(r?.checked));
+            });
+          });
+        });
+      }
+    }
+  );
+  return { confirmed: Boolean(yes), chosenDept, mergedQty: sum };
+}
+
+function mergeTransferReceiptItems({ destItem, srcItem, destInfo, srcInfo, chosenDept, mergedQty, destStoreId, destStoreName }) {
+  const mergedBase = {
+    ...stripReceiptItemUid(destItem),
+    storeId: destStoreId,
+    storeNameSnapshot: destStoreName
+  };
+  if (chosenDept === "src" && srcInfo.deptNorm !== destInfo.deptNorm) {
+    mergedBase.categoryId = srcInfo.res.resolvedCategoryId;
+    mergedBase.categoryNameSnapshot = srcInfo.deptName;
+    if (destInfo.res.isLiveProduct) {
+      if (srcInfo.res.isLiveProduct) {
+        mergedBase.productId = srcItem.productId;
+      } else {
+        // Congela lo snapshot e scollega dal prodotto vivo per rispettare il reparto scelto
+        mergedBase.productId = srcItem.productId || null;
+        mergedBase.productNameSnapshot = destInfo.res.resolvedTitle;
+        mergedBase.itemNameSnapshot = destInfo.res.resolvedItemName;
+        mergedBase.productBrandSnapshot = destInfo.res.resolvedBrand;
+        mergedBase.packUnitSnapshot = destInfo.res.resolvedPackUnit;
+        mergedBase.packQtySnapshot = destInfo.res.resolvedPackQty;
+        mergedBase.packPiecesSnapshot = destInfo.res.resolvedPackPieces;
+      }
+    } else if (srcInfo.res.isLiveProduct) {
+      mergedBase.productId = srcItem.productId;
+    }
+  }
+  return applyReceiptItemPricing(mergedBase, {
+    qty: mergedQty,
+    listUnitPriceMinor: destInfo.pricing.listMinor,
+    promoUnitMinor: destInfo.pricing.promoMinor,
+    isFreeOffer: destInfo.pricing.isFree
+  });
+}
+
+async function openTransferReceiptItemsModal({ mode, draftState, selectedItems, pMap = {}, cMap = {}, sMap, storesList }) {
   const isMove = mode === "move";
   const draft = draftState.draft;
   const allReceipts = sortReceiptsDesc(await getAll("archivedReceipts"));
@@ -2572,6 +2800,8 @@ async function openTransferReceiptItemsModal({ mode, draftState, selectedItems, 
     let isNewDest = false;
     let destStoreId = null;
     let destStoreName = "Senza negozio";
+    let mergedCount = 0;
+    let addedCount = 0;
 
     if (destMode === "existing") {
       if (!selectedTargetId) {
@@ -2591,14 +2821,54 @@ async function openTransferReceiptItemsModal({ mode, draftState, selectedItems, 
       const targetRs = resolveReceiptStore(targetDb, sMap);
       destStoreId = targetDb.storeId || null;
       destStoreName = targetRs.isNone ? "Senza negozio" : targetRs.name;
-      const clonedItems = selectedItems.map((it) => ({
-        ...stripReceiptItemUid(it),
-        storeId: destStoreId,
-        storeNameSnapshot: destStoreName
-      }));
+      const destReceiptTitle = (targetDb.note || targetDb.sourceListName || destStoreName || "Spesa").trim();
+      const workingItems = (Array.isArray(targetDb.items) ? targetDb.items : []).map((x) => ({ ...x }));
+
+      for (const srcItem of selectedItems) {
+        const srcInfo = getReceiptItemTransferMatchInfo(srcItem, pMap, cMap);
+        let matchIdx = -1;
+        let matchInfo = null;
+        for (let i = 0; i < workingItems.length; i++) {
+          const candInfo = getReceiptItemTransferMatchInfo(workingItems[i], pMap, cMap);
+          if (isSameTransferReceiptItem(srcInfo, srcItem, candInfo, workingItems[i])) {
+            matchIdx = i;
+            matchInfo = candInfo;
+            break;
+          }
+        }
+        if (matchIdx >= 0 && matchInfo) {
+          const dupRes = await promptTransferDuplicateConflict({
+            srcItem,
+            destItem: workingItems[matchIdx],
+            srcInfo,
+            destInfo: matchInfo,
+            destReceiptTitle
+          });
+          if (!dupRes.confirmed) return;
+          workingItems[matchIdx] = mergeTransferReceiptItems({
+            destItem: workingItems[matchIdx],
+            srcItem,
+            destInfo: matchInfo,
+            srcInfo,
+            chosenDept: dupRes.chosenDept,
+            mergedQty: dupRes.mergedQty,
+            destStoreId,
+            destStoreName
+          });
+          mergedCount++;
+        } else {
+          workingItems.push({
+            ...stripReceiptItemUid(srcItem),
+            storeId: destStoreId,
+            storeNameSnapshot: destStoreName
+          });
+          addedCount++;
+        }
+      }
+
       destReceiptNext = {
         ...targetDb,
-        items: [...(Array.isArray(targetDb.items) ? targetDb.items : []), ...clonedItems],
+        items: workingItems,
         updatedAt: now()
       };
     } else {
@@ -2621,6 +2891,7 @@ async function openTransferReceiptItemsModal({ mode, draftState, selectedItems, 
         storeId: destStoreId,
         storeNameSnapshot: destStoreName
       }));
+      addedCount = clonedItems.length;
       isNewDest = true;
       destReceiptNext = {
         id: uuid(),
@@ -2656,16 +2927,19 @@ async function openTransferReceiptItemsModal({ mode, draftState, selectedItems, 
         { overlay: true, cancelFirst: true, blueHeader: true }
       );
       if (!yes) return;
-    } else {
+    } else if (!(destMode === "existing" && mergedCount === selCount)) {
       const destLabel = isNewDest
         ? (destReceiptNext.note ? `la nuova spesa \u201C${esc(destReceiptNext.note)}\u201D` : `una nuova spesa (${esc(fmtIsoDate(destReceiptNext.purchaseDate))})`)
         : `la spesa \u201C${esc((destReceiptNext.note || destReceiptNext.sourceListName || destStoreName || "Spesa").trim())}\u201D`;
       const confirmTitle = isMove
         ? (selCount === 1 ? "Sposta articolo" : "Sposta articoli")
         : (selCount === 1 ? "Copia articolo" : "Copia articoli");
+      const mergeDetail = mergedCount > 0 && addedCount > 0
+        ? `<br><span class="muted small">(${mergedCount} ${mergedCount === 1 ? "unito per somma quantit\xE0" : "uniti per somma quantit\xE0"}, ${addedCount} ${addedCount === 1 ? "aggiunto" : "aggiunti"})</span>`
+        : "";
       const confirmMsg = isMove
-        ? (selCount === 1 ? `Vuoi spostare l'articolo selezionato in <strong>${destLabel}</strong>?` : `Vuoi spostare i <strong>${selCount}</strong> articoli selezionati in <strong>${destLabel}</strong>?`)
-        : (selCount === 1 ? `Vuoi copiare l'articolo selezionato in <strong>${destLabel}</strong>?` : `Vuoi copiare i <strong>${selCount}</strong> articoli selezionati in <strong>${destLabel}</strong>?`);
+        ? (selCount === 1 ? `Vuoi spostare l'articolo selezionato in <strong>${destLabel}</strong>?` : `Vuoi spostare i <strong>${selCount}</strong> articoli selezionati in <strong>${destLabel}</strong>?${mergeDetail}`)
+        : (selCount === 1 ? `Vuoi copiare l'articolo selezionato in <strong>${destLabel}</strong>?` : `Vuoi copiare i <strong>${selCount}</strong> articoli selezionati in <strong>${destLabel}</strong>?${mergeDetail}`);
       const yes = await confirmDialog(
         confirmTitle,
         confirmMsg,
@@ -2840,7 +3114,7 @@ async function openTransferReceiptItemsModal({ mode, draftState, selectedItems, 
           </div>
           <div class="rec-transfer-row-bot">
             <span class="rec-transfer-name">${esc(rTitle)}</span>
-            <span class="muted small tnum">${rTot.itemsCount} art. \u00B7 <strong>${money(rTot.finalTotalMinor)}</strong></span>
+            <span class="muted small tnum rec-transfer-meta">${rTot.itemsCount} art. \u00B7 <strong>${money(rTot.finalTotalMinor)}</strong></span>
           </div>
         </button>
       `;
@@ -3698,13 +3972,13 @@ export async function renderReceiptDetail(receiptId, opts = {}) {
   bulkMoveBtn?.addEventListener("click", async () => {
     const selItems = getSelectedDraftItems();
     if (!selItems.length) return;
-    await openTransferReceiptItemsModal({ mode: "move", draftState: ds, selectedItems: selItems, sMap, storesList });
+    await openTransferReceiptItemsModal({ mode: "move", draftState: ds, selectedItems: selItems, pMap, cMap, sMap, storesList });
   });
 
   bulkCopyBtn?.addEventListener("click", async () => {
     const selItems = getSelectedDraftItems();
     if (!selItems.length) return;
-    await openTransferReceiptItemsModal({ mode: "copy", draftState: ds, selectedItems: selItems, sMap, storesList });
+    await openTransferReceiptItemsModal({ mode: "copy", draftState: ds, selectedItems: selItems, pMap, cMap, sMap, storesList });
   });
 
   bulkDeleteBtn?.addEventListener("click", async () => {

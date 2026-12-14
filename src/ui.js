@@ -536,7 +536,7 @@ function bindBackdropScrollGuard(backdropEl) {
   if (!backdropEl || backdropEl.dataset.scrollGuardBound) return;
   backdropEl.dataset.scrollGuardBound = "1";
   backdropEl.addEventListener("touchmove", (e) => {
-    const scrollable = e.target?.closest?.(".modal-scroll-body, .modal-body, .custom-dropdown-menu, .store-filter-menu, .chip-scroll, .arch-search-suggest, .stats-adv-chips-scroll, .stats-adv-opt-list");
+    const scrollable = e.target?.closest?.(".modal-scroll-body, .modal-body, .rec-transfer-list, .custom-dropdown-menu, .store-filter-menu, .chip-scroll, .arch-search-suggest, .stats-adv-chips-scroll, .stats-adv-opt-list");
     if (!scrollable) {
       if (e.cancelable) e.preventDefault();
       return;
@@ -762,6 +762,7 @@ export async function confirmDialog(title, message, confirmText = "Elimina", opt
       });
       bindBackdropScrollGuard(overlay);
       root.appendChild(overlay);
+      if (typeof opts.onMount === "function") opts.onMount(overlay);
       lockBackgroundScroll();
       return;
     }
