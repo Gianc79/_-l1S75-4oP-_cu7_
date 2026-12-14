@@ -79,6 +79,8 @@ export const state = {
   catScrollY: 0,
   listScrollY: 0,
   restoreListScroll: false,
+  archiveScrollY: 0,
+  restoreArchiveScroll: false,
   activeModalViewportCleanup: null,
   activeModalCloseTimer: null,
   ghostClickShieldCleanup: null,

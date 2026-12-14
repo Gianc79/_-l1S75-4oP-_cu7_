@@ -3,7 +3,7 @@ import { state } from "./state.js";
 import { ICONS, PENCIL_SVG, SVG_FILTER_CLEAR, TRASH_OFFICE } from "./data.js";
 import { $, assignUnit, bindNumericValidation, buildPriceLookup, computeListItemPricing, esc, eurosFromInput, extractProductFields, filterBySearch, fitSingleLineTitles, fmtQtyUnit, formatProductNetParts, formatTitleWithNetHtml, isConfezionePackaging, isPiecePackUnit, money, moneyGrouped, moneyPerUnit, norm, now, parsePackPieces, parseQty, productDisplayParts, qtyValid, quantityStepValue, searchNorm, storeChipHtml, storeHasColors, uuid } from "./calculations.js";
 import { activeItems, allStoresSorted, delOne, getAll, getOne, putOne, txDone } from "./storage.js";
-import { alertDiscountPriceInvalid, attachSearchClear, bindSwipeDelete, bulkSelectBarHtml, closeModal, confirmDialog, customDropdown, getAppScrollTop, goBack, modal, releaseModalKeyboard, resetGlobalInputUndoBaseline, selectAllOnFocus, setAppScrollTop, setPage, showToast, showUndoToast, swipeWrap, syncBulkSelectBarUI, updateHeader, wireCustomDropdown } from "./ui.js";
+import { alertDiscountPriceInvalid, attachSearchClear, bindSwipeDelete, bulkSelectBarHtml, closeModal, confirmDialog, customDropdown, getAppScrollTop, goBack, modal, releaseModalKeyboard, resetGlobalInputUndoBaseline, selectAllOnFocus, setAppScrollTop, setPage, showToast, showUndoToast, swipeWrap, syncBulkSelectBarUI, updateHeader, updateScrollTopButton, wireCustomDropdown } from "./ui.js";
 import { currentSavedListId } from "./history.js";
 import { openProductPickerModal } from "./picker.js";
 import { openProductForm } from "./products.js";
@@ -1813,6 +1813,16 @@ export async function renderArchive() {
   });
 
   paint();
+
+  if (state.restoreArchiveScroll) {
+    state.restoreArchiveScroll = false;
+    const targetY = state.archiveScrollY || 0;
+    setAppScrollTop(targetY, "auto");
+    requestAnimationFrame(() => {
+      setAppScrollTop(targetY, "auto");
+      updateScrollTopButton();
+    });
+  }
 }
 
 export function openDateFilterSheet(receipts, df, onApply, opts = {}) {

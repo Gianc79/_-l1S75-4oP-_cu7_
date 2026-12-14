@@ -853,7 +853,7 @@ export async function renderStoreDetail(storeId) {
         <div class="field">
           <div class="label-row">
             <label for="storeNameInput">Nome <span class="label-hint">(max 20)</span></label>
-            <button type="button" class="btn btn-secondary btn-small btn-icon-label btn-rainbow" id="storeColorBtn" aria-label="Colori negozio">${ICONS.palette}<span>Colori</span></button>
+            <button type="button" class="btn btn-small btn-icon-label btn-rainbow" id="storeColorBtn" aria-label="Colori negozio">${ICONS.palette}<span>Colori</span></button>
           </div>
           <input id="storeNameInput" class="store-name-full-input" type="text" maxlength="20" enterkeyhint="done" value="${esc(s.name)}" autocomplete="off" autocapitalize="characters">
         </div>
@@ -928,7 +928,8 @@ export async function renderStoreDetail(storeId) {
     else if (e.key === "Escape") { e.preventDefault(); nameIn.value = s.name; resetGlobalInputUndoBaseline(nameIn, s.name); nameIn.blur(); }
   });
 
-  $("#storeColorBtn")?.addEventListener("click", () => {
+  $("#storeColorBtn")?.addEventListener("click", (e) => {
+    e.currentTarget?.blur?.();
     openStoreColorModal(s, nameIn.value.trim() || s.name, () => syncNamePreview());
   });
 
@@ -969,16 +970,14 @@ export async function renderStoreDetail(storeId) {
 
     content.innerHTML = `
       <section class="card form-card blue-card">
-        <div class="section-head">
-          <div>
-            <h2 class="section-title">Percorso di spesa <span class="muted tnum">(${used.length})</span></h2>
-            <p class="muted small" style="margin:2px 0 0">${routeSelectMode ? "Seleziona i reparti da rimuovere dal percorso" : "Trascina i reparti per ordinarli<br>Scorri a destra per rimuoverli"}</p>
-          </div>
+        <div class="section-head route-section-head">
+          <h2 class="section-title">Percorso di spesa <span class="muted tnum">(${used.length})</span></h2>
           <div class="row-actions-inline">
             <button type="button" class="icon-btn-subtle" id="copyRouteBtn" aria-label="Copia percorso da altro negozio" title="Copia percorso">${ICONS.copy}</button>
             <button type="button" class="icon-btn-subtle${used.length ? "" : " dim"}${routeSelectMode ? " is-bulk-active" : ""}" id="removeAllStoreCategories" ${used.length ? "" : "disabled"} aria-label="Seleziona reparti da rimuovere dal percorso" title="Rimuovi reparti">${TRASH_OFFICE}</button>
           </div>
         </div>
+        <p class="muted small route-section-sub">${routeSelectMode ? "Seleziona i reparti da rimuovere dal percorso" : "Trascina i reparti per ordinarli o copia il percorso da altro negozio"}</p>
         ${routeSelectMode ? `<div id="routeBulkBarHost">${bulkSelectBarHtml({ idPrefix: "routeBulk", deleteLabel: "Rimuovi" })}</div>` : ""}
         <div class="route-list" id="usedCategoryList">
           ${used.length ? used.map((c, idx) => {

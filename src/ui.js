@@ -1012,7 +1012,18 @@ export function setPage(p, opts = {}) {
   if (state.page === "list" && p !== "list") {
     state.listScrollY = isBgScrollLocked ? lockedScrollY : getAppScrollTop();
   }
+  if (state.page === "archive" && isSubPage(p)) {
+    state.archiveScrollY = isBgScrollLocked ? lockedScrollY : getAppScrollTop();
+  } else if (!isSubPage(p) && p !== "archive") {
+    state.archiveScrollY = 0;
+    state.restoreArchiveScroll = false;
+  }
   const returningToList = p === "list" && state.page !== "list";
+  const returningToArchive = p === "archive" && isSubPage(state.page) && state.archiveScrollY > 0;
+  if (p === "archive" && !isSubPage(state.page)) {
+    state.archiveScrollY = 0;
+    state.restoreArchiveScroll = false;
+  }
   const remember = opts.remember !== false;
   if (p !== state.page && remember) {
     state.pageStack.push({
@@ -1027,8 +1038,9 @@ export function setPage(p, opts = {}) {
   }
   if (!isSubPage(p) && opts.clearStack) state.pageStack = [];
   state.page = p;
-  state.pendingScrollTop = !returningToList;
+  state.pendingScrollTop = !returningToList && !returningToArchive;
   if (returningToList) state.restoreListScroll = true;
+  if (returningToArchive) state.restoreArchiveScroll = true;
   return render();
 }
 

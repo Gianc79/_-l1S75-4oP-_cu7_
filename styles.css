@@ -577,6 +577,15 @@ body.is-subpage {
   margin-bottom: 10px;
 }
 
+.route-section-head {
+  margin-bottom: 4px;
+}
+
+.route-section-sub {
+  margin: 0 0 10px;
+  line-height: 1.3;
+}
+
 .section-title {
   margin: 0;
   font-size: 15.5px;
@@ -665,7 +674,10 @@ body.is-subpage {
   border-color: #fecaca;
 }
 
-.btn-rainbow {
+.btn-rainbow,
+.btn-rainbow:hover:not(:disabled),
+.btn-rainbow:focus:not(:disabled),
+.btn-rainbow:active:not(:disabled) {
   background: linear-gradient(90deg, #e53935 0%, #fb8c00 17%, #fdd835 34%, #43a047 50%, #039be5 67%, #3949ab 84%, #8e24aa 100%);
   color: #ffffff;
   border-color: rgba(15, 23, 42, 0.18);
