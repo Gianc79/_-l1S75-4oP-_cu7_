@@ -636,7 +636,7 @@ export function modal(title, body, buttons = [], opts = {}) {
   state.currentModal = opts.onClose || null;
   state.currentModalKeep = !!opts.keepModalOnClose;
   const closeButton = opts.closeButton ? `<button class="modal-close" id="modalCloseBtn" type="button" aria-label="Chiudi" title="Chiudi">\u00D7</button>` : "";
-  const headerClass = opts.blueHeader ? "modal-header is-blue" : "modal-header";
+  const headerClass = opts.blueHeader !== false ? "modal-header is-blue" : "modal-header";
   const headerHtml = title || opts.closeButton ? `<div class="${headerClass}">${title ? `<h2>${esc(title)}</h2>` : ""}${closeButton}</div>` : "";
   const existingBackdrop = $("#modalBackdrop");
   const isSwitch = !!(existingBackdrop && !existingBackdrop.classList.contains("modal-closing"));
@@ -734,7 +734,7 @@ export async function confirmDialog(title, message, confirmText = "Elimina", opt
     if (opts.overlay || $("#modalBackdrop:not(.modal-closing)")) {
       const root = $("#modalRoot");
       const closeButton = opts.closeButton ? `<button class="modal-close" type="button" aria-label="Chiudi">\u00D7</button>` : "";
-      const headerClass = opts.blueHeader ? "modal-header is-blue" : "modal-header";
+      const headerClass = opts.blueHeader !== false ? "modal-header is-blue" : "modal-header";
       const btns = opts.singleButton
         ? [{ label: confirmText, class: opts.confirmClass || "btn-primary", kind: "confirm" }]
         : (opts.cancelFirst
@@ -792,7 +792,7 @@ export async function confirmDialog(title, message, confirmText = "Elimina", opt
     const btns = opts.singleButton ? [confirmBtn] : (opts.cancelFirst ? [cancelBtn, confirmBtn] : [confirmBtn, cancelBtn]);
     modal(title, opts.rawBody ? message : `<p class="dialog-msg">${message}</p>`, btns, {
       closeButton: !!opts.closeButton,
-      blueHeader: !!opts.blueHeader,
+      blueHeader: opts.blueHeader !== false,
       backdropClose: false,
       keepModalOnClose: !!opts.keepModalOnClose,
       center: true,
