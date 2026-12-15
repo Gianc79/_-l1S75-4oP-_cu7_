@@ -6143,7 +6143,7 @@ input[type="checkbox"].cb-3d:disabled {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 2px;
   padding: 4px 11px;
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.16);
@@ -6155,6 +6155,14 @@ input[type="checkbox"].cb-3d:disabled {
   text-align: center;
   white-space: nowrap;
   flex-shrink: 0;
+}
+
+.stats-hero-count-val {
+  display: block;
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.05;
+  text-align: center;
 }
 
 .stats-eyebrow {
@@ -8934,6 +8942,44 @@ input[type="checkbox"].cb-3d:disabled {
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 10px;
+  overflow: hidden;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.df-cal-stage {
+  will-change: transform, opacity;
+}
+
+@keyframes dfCalSlideNext {
+  from {
+    opacity: 0.45;
+    transform: translate3d(26px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes dfCalSlidePrev {
+  from {
+    opacity: 0.45;
+    transform: translate3d(-26px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.df-cal-stage.is-slide-next {
+  animation: dfCalSlideNext 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.df-cal-stage.is-slide-prev {
+  animation: dfCalSlidePrev 0.18s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .df-cal-head {

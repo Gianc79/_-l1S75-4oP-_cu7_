@@ -977,7 +977,6 @@ export async function renderStatsSection(host, opts = {}) {
   let totalAdditionsMinor = 0;
   let totalDeductionsMinor = 0;
   let totalSavingsMinor = 0;
-  let totalItemsCount = 0;
   let anyAdjustments = false;
 
   const byMonth = new Map();
@@ -992,7 +991,6 @@ export async function renderStatsSection(host, opts = {}) {
     totalAdditionsMinor += ev.additionsMinor;
     totalDeductionsMinor += ev.deductionsMinor;
     totalSavingsMinor += ev.savingsMinor;
-    totalItemsCount += ev.itemsCount;
     if (ev.hasAdjustments) anyAdjustments = true;
 
     if (ev.rec.ym) {
@@ -1324,7 +1322,7 @@ export async function renderStatsSection(host, opts = {}) {
         <span class="stats-insp-val tnum">${fmtSignedMoney(selItem.spentMinor)}</span>
       </div>
       <div class="stats-insp-sub tnum">
-        <span>${selItem.count} ${selItem.count === 1 ? "spesa" : "spese"} <span class="meta-sep" aria-hidden="true">\u00B7</span> ${selItem.itemsCount} ${selItem.itemsCount === 1 ? "articolo" : "articoli"}</span>
+        <span>${selItem.count} ${selItem.count === 1 ? "spesa" : "spese"}</span>
         ${selSavHtml}
       </div>
     `;
@@ -1427,8 +1425,8 @@ export async function renderStatsSection(host, opts = {}) {
               <strong class="stats-hero-amount tnum kpi-val-fit">${fmtSignedMoney(totalSpentMinor)}</strong>
             </div>
             <div class="stats-hero-count-pill tnum">
-              <span>${filteredEval.length} ${filteredEval.length === 1 ? "spesa" : "spese"}</span>
-              <span>${totalItemsCount} ${totalItemsCount === 1 ? "articolo" : "articoli"}</span>
+              <span class="stats-hero-count-lbl">Nr. spese</span>
+              <strong class="stats-hero-count-val">${filteredEval.length}</strong>
             </div>
           </div>
         </div>

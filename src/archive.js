@@ -1952,6 +1952,21 @@ export function openDateFilterSheet(receipts, df, onApply, opts = {}) {
 
   const sheetEl = $("#dfCalSheet");
   const applyBtn = $("#dfApplyBtn");
+  let pendingSlideDir = 0;
+  let wheelLockUntil = 0;
+
+  const stepCalendar = (dir) => {
+    if (!dir) return;
+    if (pickerView === "months") {
+      viewYear += dir;
+    } else {
+      viewMonth += dir;
+      if (viewMonth < 0) { viewMonth = 11; viewYear -= 1; }
+      else if (viewMonth > 11) { viewMonth = 0; viewYear += 1; }
+    }
+    pendingSlideDir = dir;
+    renderCal();
+  };
 
   const renderCal = () => {
     if (!sheetEl) return;
@@ -2067,7 +2082,9 @@ export function openDateFilterSheet(receipts, df, onApply, opts = {}) {
           </button>
           <button type="button" class="df-cal-nav" id="dfCalNext" aria-label="${pickerView === "months" ? "Anno successivo" : "Mese successivo"}">${ICONS.chevronRight}</button>
         </div>
-        ${bodyGridHtml}
+        <div class="df-cal-stage${pendingSlideDir > 0 ? " is-slide-next" : (pendingSlideDir < 0 ? " is-slide-prev" : "")}">
+          ${bodyGridHtml}
+        </div>
       </div>
 
       <div class="df-cal-footer">
@@ -2117,25 +2134,99 @@ export function openDateFilterSheet(receipts, df, onApply, opts = {}) {
       });
     });
 
-    $("#dfCalPrev")?.addEventListener("click", () => {
-      if (pickerView === "months") {
-        viewYear -= 1;
-      } else {
-        viewMonth -= 1;
-        if (viewMonth < 0) { viewMonth = 11; viewYear -= 1; }
-      }
-      renderCal();
-    });
+    pendingSlideDir = 0;
 
-    $("#dfCalNext")?.addEventListener("click", () => {
-      if (pickerView === "months") {
-        viewYear += 1;
-      } else {
-        viewMonth += 1;
-        if (viewMonth > 11) { viewMonth = 0; viewYear += 1; }
-      }
-      renderCal();
-    });
+    $("#dfCalPrev")?.addEventListener("click", () => stepCalendar(-1));
+    $("#dfCalNext")?.addEventListener("click", () => stepCalendar(1));
+
+    const calCardEl = sheetEl.querySelector(".df-cal-card");
+    const calStageEl = calCardEl?.querySelector(".df-cal-stage");
+    if (calCardEl && calStageEl) {
+      calCardEl.addEventListener("pointerdown", (e) => {
+        if (e.pointerType === "mouse" && e.button !== 0) return;
+        const pid = e.pointerId;
+        const startX = e.clientX;
+        const startY = e.clientY;
+        let lastX = startX;
+        let lastT = performance.now();
+        let swipeState = "pending";
+        let offset = 0;
+
+        const onMove = (ev) => {
+          if (ev.pointerId !== pid) return;
+          const dx = ev.clientX - startX;
+          const dy = ev.clientY - startY;
+          if (swipeState === "pending") {
+            if (Math.abs(dy) > 10 && Math.abs(dy) >= Math.abs(dx)) {
+              swipeState = "cancel";
+              cleanup();
+              return;
+            }
+            if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+              swipeState = "swiping";
+              calStageEl.style.transition = "none";
+            } else {
+              return;
+            }
+          }
+          if (swipeState === "swiping") {
+            if (ev.cancelable) ev.preventDefault();
+            const nowT = performance.now();
+            if (nowT - lastT > 40) {
+              lastX = ev.clientX;
+              lastT = nowT;
+            }
+            offset = Math.max(-96, Math.min(96, dx));
+            calStageEl.style.transform = `translate3d(${offset}px, 0, 0)`;
+            calStageEl.style.opacity = String(Math.max(0.55, 1 - Math.abs(offset) / 220));
+          }
+        };
+
+        const onEnd = (ev) => {
+          if (ev.pointerId !== pid) return;
+          cleanup();
+          if (swipeState !== "swiping") return;
+          const suppress = (ce) => { ce.preventDefault(); ce.stopPropagation(); };
+          calCardEl.addEventListener("click", suppress, true);
+          setTimeout(() => calCardEl.removeEventListener("click", suppress, true), 320);
+
+          const dt = Math.max(16, performance.now() - lastT);
+          const vx = (ev.clientX - lastX) / dt;
+          const shouldStep = ev.type === "pointerup" && (Math.abs(offset) >= 42 || (Math.abs(offset) >= 22 && Math.abs(vx) >= 0.35));
+          if (shouldStep) {
+            stepCalendar(offset < 0 ? 1 : -1);
+          } else {
+            calStageEl.style.transition = "transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease";
+            calStageEl.style.transform = "translate3d(0, 0, 0)";
+            calStageEl.style.opacity = "1";
+            setTimeout(() => {
+              calStageEl.style.transition = "";
+              calStageEl.style.transform = "";
+              calStageEl.style.opacity = "";
+            }, 190);
+          }
+        };
+
+        const cleanup = () => {
+          window.removeEventListener("pointermove", onMove);
+          window.removeEventListener("pointerup", onEnd);
+          window.removeEventListener("pointercancel", onEnd);
+        };
+
+        window.addEventListener("pointermove", onMove, { passive: false });
+        window.addEventListener("pointerup", onEnd);
+        window.addEventListener("pointercancel", onEnd);
+      });
+
+      calCardEl.addEventListener("wheel", (e) => {
+        if (Math.abs(e.deltaX) <= Math.abs(e.deltaY) || Math.abs(e.deltaX) < 18) return;
+        e.preventDefault();
+        const nowT = performance.now();
+        if (nowT < wheelLockUntil) return;
+        wheelLockUntil = nowT + 320;
+        stepCalendar(e.deltaX > 0 ? 1 : -1);
+      }, { passive: false });
+    }
 
     $("#dfCalTitle")?.addEventListener("click", () => {
       pickerView = pickerView === "days" ? "months" : "days";
