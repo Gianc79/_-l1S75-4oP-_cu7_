@@ -681,7 +681,7 @@ function openStoreColorModal(s, previewText, onSaved) {
         <div class="cp-in-col"><label for="cpInR">R</label><input id="cpInR" type="number" inputmode="numeric" min="0" max="255"></div>
         <div class="cp-in-col"><label for="cpInG">G</label><input id="cpInG" type="number" inputmode="numeric" min="0" max="255"></div>
         <div class="cp-in-col"><label for="cpInB">B</label><input id="cpInB" type="number" inputmode="numeric" min="0" max="255"></div>
-        <div class="cp-in-col is-hex"><label for="cpInHex">Hex</label><input id="cpInHex" type="text" maxlength="7" autocomplete="off" autocapitalize="characters"></div>
+        <div class="cp-in-col is-hex"><label for="cpInHex">Hex</label><input id="cpInHex" type="text" maxlength="7" enterkeyhint="done" autocomplete="off" autocapitalize="characters"></div>
       </div>
     </div>
   </div>`;
@@ -771,6 +771,19 @@ function openStoreColorModal(s, previewText, onSaved) {
       const rgb = hexToRgb(parsed);
       if (rgb) { inR.value = String(rgb.r); inG.value = String(rgb.g); inB.value = String(rgb.b); }
       renderColorUI(true);
+    });
+    inHex.addEventListener("blur", () => {
+      renderColorUI();
+    });
+    inHex.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.keyCode === 13) {
+        e.preventDefault();
+        const parsed = normHex6(inHex.value);
+        if (parsed) setCurVal(parsed);
+        renderColorUI();
+        inHex.blur();
+        releaseModalKeyboard();
+      }
     });
   }
   renderColorUI();
